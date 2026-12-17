@@ -22,20 +22,61 @@ h1 { margin: 8px 0 0; font-size: 1.8rem; }
 
 .status { margin: 0; color: #a9b8ae; min-height: 1.2em; text-align: center; }
 
-/* The big upload button (it is really a <label> wrapping the file input) */
-.upload-button {
-  display: block;
+/* 3 kartu slot video, berjajar dalam 3 kolom */
+.slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
   width: 100%;
-  padding: 22px;
-  border-radius: 16px;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  border: 2px solid #24332a;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #17221b;
+}
+/* Kartu yang videonya sedang tampil di pemutar diberi garis hijau */
+.slot.active { border-color: #2e9e5b; }
+
+/* Bagian atas kartu: ketuk untuk melihat video slot ini */
+.slot-view {
+  flex: 1; /* isi ruang yang tersisa, supaya tombol Unggah/Ganti selalu rata di bawah */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 4px 10px;
+  border: none;
+  background: transparent;
+  color: white;
+  font: inherit;
+  text-align: center;
+}
+.slot-view:disabled { color: white; opacity: 1; }
+.slot-title { font-size: 1.05rem; font-weight: 700; }
+.slot-hint { font-size: 0.72rem; color: #a9b8ae; line-height: 1.2; }
+.slot-state { margin-top: 4px; font-size: 0.8rem; color: #39ff88; min-height: 1.2em; }
+.slot[data-state="kosong"] .slot-state { color: #6f8277; }
+/* Kuning = perlu perhatian (swing tidak terdeteksi, atau video gagal dibuka) */
+.slot.warning .slot-state { color: #ffcf4a; }
+
+/* Bagian bawah kartu: tombol Unggah / Ganti (sebuah <label> yang membuka galeri) */
+.slot-upload {
+  display: block;
+  padding: 10px 4px;
   background: #2e9e5b;
   color: white;
-  font-size: 1.3rem;
+  font-size: 0.95rem;
   font-weight: 600;
   text-align: center;
   cursor: pointer;
 }
-.upload-button:active { background: #25804a; }
+.slot-upload:active { background: #25804a; }
+/* Setelah slot terisi, tombol Ganti dibuat lebih kalem */
+.slot:not([data-state="kosong"]) .slot-upload { background: #24332a; }
 
 /* The box that holds the video and the canvas.
    --ar is the video's width/height ratio; app.js sets it once the video loads.
@@ -77,5 +118,24 @@ h1 { margin: 8px 0 0; font-size: 1.8rem; }
 }
 /* Slow-motion button turns green while slow motion is on */
 .controls button.active { background: #2e9e5b; }
+
+/* Baris 4 tombol fase swing (Address, Top, Impact, Finish) */
+.phases {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+.phases button {
+  padding: 12px 4px;
+  border: 2px solid #2e9e5b;
+  border-radius: 10px;
+  background: transparent;
+  color: white;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+/* Fase yang sedang dilihat jadi hijau penuh */
+.phases button.active { background: #2e9e5b; }
 
 [hidden] { display: none !important; }

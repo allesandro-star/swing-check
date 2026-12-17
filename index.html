@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <!-- Makes the page fit phone screens instead of looking zoomed out -->
+  <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
   <link rel="stylesheet" href="style.css">
@@ -11,20 +11,55 @@
   <main>
     <h1>Swing Check</h1>
 
-    <!-- Status line: shows "Loading model..." until the AI model is ready -->
+    <!-- Baris status: "Memuat model..." sampai model AI siap, lalu progres analisis -->
     <p id="status" class="status">Memuat model...</p>
 
-    <!-- The <label> is the big button. Tapping it opens the hidden file picker.
-         accept="video/*" tells the iPhone to offer videos from the gallery. -->
-    <label class="upload-button">
-      Unggah video swing
-      <input id="file-input" type="file" accept="video/*" hidden>
-    </label>
+    <!-- 3 slot video, satu per sudut kamera. Semuanya opsional, minimal 1 diisi.
+         Setiap slot punya:
+         - tombol besar (slot-view): ketuk untuk melihat video itu setelah selesai dianalisis
+         - tombol kecil Unggah/Ganti: membuka galeri HP (accept="video/*") -->
+    <div class="slots">
+      <div class="slot" data-slot="samping">
+        <button class="slot-view" type="button" disabled>
+          <span class="slot-title">Samping</span>
+          <span class="slot-hint">di belakang, searah target</span>
+          <span class="slot-state">Belum ada video</span>
+        </button>
+        <label class="slot-upload">
+          <span class="slot-upload-text">Unggah</span>
+          <input type="file" accept="video/*" hidden>
+        </label>
+      </div>
 
-    <!-- The video and the drawing canvas sit in the same box, stacked on top of each other -->
+      <div class="slot" data-slot="depan">
+        <button class="slot-view" type="button" disabled>
+          <span class="slot-title">Depan</span>
+          <span class="slot-hint">menghadap dada</span>
+          <span class="slot-state">Belum ada video</span>
+        </button>
+        <label class="slot-upload">
+          <span class="slot-upload-text">Unggah</span>
+          <input type="file" accept="video/*" hidden>
+        </label>
+      </div>
+
+      <div class="slot" data-slot="belakang">
+        <button class="slot-view" type="button" disabled>
+          <span class="slot-title">Belakang</span>
+          <span class="slot-hint">di belakang punggung</span>
+          <span class="slot-state">Belum ada video</span>
+        </button>
+        <label class="slot-upload">
+          <span class="slot-upload-text">Unggah</span>
+          <input type="file" accept="video/*" hidden>
+        </label>
+      </div>
+    </div>
+
+    <!-- Video dan kanvas gambar ada di kotak yang sama, bertumpuk -->
     <div id="stage" class="stage" hidden>
-      <!-- playsinline: iPhone plays it inside the page, not fullscreen.
-           muted: browsers allow muted videos to start playing on their own. -->
+      <!-- playsinline: iPhone memutar video di dalam halaman, bukan layar penuh.
+           muted: browser mengizinkan video tanpa suara diputar otomatis. -->
       <video id="video" playsinline muted preload="auto"></video>
       <canvas id="overlay"></canvas>
     </div>
@@ -33,9 +68,17 @@
       <button id="play-button" type="button">Jeda</button>
       <button id="slow-button" type="button">Gerak lambat 0.25x</button>
     </div>
+
+    <!-- 4 tombol fase swing: ketuk untuk lompat ke momen itu -->
+    <div id="phases" class="phases" hidden>
+      <button type="button" data-phase="address">Address</button>
+      <button type="button" data-phase="top">Top</button>
+      <button type="button" data-phase="impact">Impact</button>
+      <button type="button" data-phase="finish">Finish</button>
+    </div>
   </main>
 
-  <!-- type="module" lets app.js import MediaPipe straight from the internet (CDN) -->
+  <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
   <script type="module" src="app.js"></script>
 </body>
 </html>
