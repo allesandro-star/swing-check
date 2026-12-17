@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Makes the page fit phone screens instead of looking zoomed out -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Swing Check</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Swing Check</h1>
+
+    <!-- Status line: shows "Loading model..." until the AI model is ready -->
+    <p id="status" class="status">Loading model...</p>
+
+    <!-- The <label> is the big button. Tapping it opens the hidden file picker.
+         accept="video/*" tells the iPhone to offer videos from the gallery. -->
+    <label class="upload-button">
+      Upload swing video
+      <input id="file-input" type="file" accept="video/*" hidden>
+    </label>
+
+    <!-- The video and the drawing canvas sit in the same box, stacked on top of each other -->
+    <div id="stage" class="stage" hidden>
+      <!-- playsinline: iPhone plays it inside the page, not fullscreen.
+           muted: browsers allow muted videos to start playing on their own. -->
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+    </div>
+
+    <div id="controls" class="controls" hidden>
+      <button id="play-button" type="button">Pause</button>
+      <button id="slow-button" type="button">Slow motion 0.25x</button>
+    </div>
+  </main>
+
+  <!-- type="module" lets app.js import MediaPipe straight from the internet (CDN) -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>

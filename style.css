@@ -1,0 +1,81 @@
+/* Basic page look: dark background, phone-friendly font */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #0f1712;
+  color: #f2f5f3;
+}
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px 16px calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+h1 { margin: 8px 0 0; font-size: 1.8rem; }
+
+.status { margin: 0; color: #a9b8ae; min-height: 1.2em; text-align: center; }
+
+/* The big upload button (it is really a <label> wrapping the file input) */
+.upload-button {
+  display: block;
+  width: 100%;
+  padding: 22px;
+  border-radius: 16px;
+  background: #2e9e5b;
+  color: white;
+  font-size: 1.3rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.upload-button:active { background: #25804a; }
+
+/* The box that holds the video and the canvas.
+   --ar is the video's width/height ratio; app.js sets it once the video loads.
+   The box gets exactly the video's shape, so the canvas can cover it perfectly.
+   It is as wide as the screen, but never taller than 70% of the screen height. */
+.stage {
+  --ar: 0.5625;
+  position: relative;
+  width: min(100%, calc(70vh * var(--ar)));
+  aspect-ratio: var(--ar);
+  background: black;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* Video and canvas both fill the box completely, one on top of the other */
+.stage video,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.stage video { object-fit: fill; }
+/* The canvas is on top, but lets taps go through it */
+.stage canvas { pointer-events: none; }
+
+.controls { display: flex; gap: 12px; width: 100%; }
+
+.controls button {
+  flex: 1;
+  padding: 16px;
+  border: none;
+  border-radius: 12px;
+  background: #24332a;
+  color: white;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+/* Slow-motion button turns green while slow motion is on */
+.controls button.active { background: #2e9e5b; }
+
+[hidden] { display: none !important; }
