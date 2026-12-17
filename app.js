@@ -18,9 +18,9 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases } from "./phases.js?v=7";
-import { detectCameraAngle } from "./angle.js?v=7";
-import { scoreSwing, combineScores } from "./score.js?v=7";
+import { findSwingPhases } from "./phases.js?v=10";
+import { detectCameraAngle } from "./angle.js?v=10";
+import { scoreSwing, combineScores } from "./score.js?v=10";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
