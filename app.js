@@ -7,7 +7,9 @@
 //   3. HASIL  : video dianalisis BERGILIRAN. Setiap video mendapat:
 //               - kerangka tubuh di setiap frame (dihaluskan supaya tidak goyang)
 //               - 4 fase swing (Address, Top, Impact, Finish)
-//               - tebakan sudut kamera (Samping, Depan, Belakang, Dari atas, Sudut lain)
+//               - perkiraan sudut kamera (dalam derajat)
+//               - penilaian (tempo, postur address, kepala, pinggul, ...) sesuai sudut kameranya
+//             Setelah semua selesai, semua nilai digabung menjadi satu skor.
 
 // 1. Ambil library MediaPipe dari CDN (server file publik di internet).
 //    Nomor versinya dikunci supaya aplikasi tidak rusak kalau MediaPipe berubah nanti.
@@ -16,8 +18,9 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases } from "./phases.js?v=6";
-import { detectCameraAngle } from "./angle.js?v=6";
+import { findSwingPhases } from "./phases.js?v=7";
+import { detectCameraAngle } from "./angle.js?v=7";
+import { scoreSwing, combineScores } from "./score.js?v=7";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -67,6 +70,11 @@ const playButton = document.getElementById("play-button");
 const slowButton = document.getElementById("slow-button");
 const phasesEl = document.getElementById("phases");
 const phaseButtons = phasesEl.querySelectorAll("button");
+const summaryEl = document.getElementById("summary");
+const scoreEl = document.getElementById("score");
+const scoreTitle = document.getElementById("score-title");
+const scoreTotal = document.getElementById("score-total");
+const scoreList = document.getElementById("score-list");
 
 let poseLandmarker = null; // model AI, setelah selesai dimuat
 let chosenFiles = [];      // file yang dipilih di layar Unggah (null = kotak belum diisi)
@@ -170,6 +178,7 @@ analyzeButton.addEventListener("click", () => {
     poses: [],
     phases: null,
     detected: null,
+    score: null,
     tab: null,
   }));
   buildVideoTabs();
@@ -197,6 +206,8 @@ function clearResults() {
   stage.hidden = true;
   controls.hidden = true;
   phasesEl.hidden = true;
+  scoreEl.hidden = true;
+  summaryEl.hidden = true;
   clearCanvas();
 }
 
@@ -240,7 +251,9 @@ function updateVideoTabs() {
       warning = true;
     } else {
       angle = angleText(entry.detected);
-      note = entry.phases ? "✓ 4 fase" : "Swing tidak terdeteksi";
+      if (!entry.phases) note = "Swing tidak terdeteksi";
+      else if (entry.score) note = `Skor ${entry.score.total}`;
+      else note = "✓ 4 fase · tidak dinilai";
       warning = !entry.phases;
     }
     entry.tab.querySelector(".video-tab-angle").textContent = angle;
@@ -270,6 +283,7 @@ async function processQueue() {
 function finishAll() {
   if (!videos.length || finishedSession === session) return;
   finishedSession = session;
+  showSummary();
   const first = videos.find((v) => v.state === "selesai" && v.detected);
   if (first) {
     showResult(first);
@@ -284,6 +298,7 @@ function loadIntoPlayer(entry) {
   video.pause();
   controls.hidden = true;
   phasesEl.hidden = true;
+  scoreEl.hidden = true;
   markActivePhase(null);
   clearCanvas();
   stage.hidden = false;
@@ -354,7 +369,9 @@ async function analyzeVideo(entry) {
 
   entry.poses = smoothPoses(raw, cuts);
   entry.phases = findSwingPhases(entry.poses, cuts);
-  entry.detected = detectCameraAngle(entry.poses, video.videoWidth / video.videoHeight, entry.phases);
+  const aspect = video.videoWidth / video.videoHeight;
+  entry.detected = detectCameraAngle(entry.poses, aspect, entry.phases);
+  entry.score = scoreSwing(entry.poses, entry.phases, entry.detected, aspect);
   entry.seconds = (performance.now() - startClock) / 1000;
   entry.duration = video.duration;
   entry.state = "selesai";
@@ -362,7 +379,7 @@ async function analyzeVideo(entry) {
   // JSON.stringify menulis angka-angkanya lengkap (bukan cuma "Object") di konsol.
   console.log(
     `[${entry.label}] video ${entry.duration.toFixed(1)} dtk, dianalisis ${entry.seconds.toFixed(1)} dtk ` +
-    JSON.stringify({ sudut: entry.detected, phases: entry.phases, cuts })
+    JSON.stringify({ sudut: entry.detected, phases: entry.phases, cuts, skor: entry.score })
   );
 }
 
@@ -375,7 +392,74 @@ async function showResult(entry) {
     `${entry.label}: sudut ${angle}. Video ${entry.duration.toFixed(1)} detik, ` +
     `dianalisis dalam ${entry.seconds.toFixed(1)} detik (model ${MODEL_TYPE}).` +
     (entry.phases ? "" : " Fase swing tidak terdeteksi.");
+  showScore(entry);
   startPlayback();
+}
+
+// Warna untuk sebuah nilai: hijau (baik), kuning (cukup), merah (perlu latihan).
+function scoreClass(score) {
+  if (score >= 70) return "good";
+  if (score >= 50) return "ok";
+  return "bad";
+}
+
+// Kotak skor gabungan di atas daftar video.
+function showSummary() {
+  const combined = combineScores(videos.map((v) => v.score));
+  if (!combined) {
+    summaryEl.hidden = true;
+    return;
+  }
+  const scored = videos.filter((v) => v.score).length;
+  summaryEl.innerHTML = `
+    <div class="summary-number ${scoreClass(combined.total)}">${combined.total}</div>
+    <div class="summary-text">Skor gabungan · ${combined.grade} ·
+      ${combined.count} ukuran dari ${scored} video</div>`;
+  summaryEl.hidden = false;
+}
+
+// Daftar penilaian untuk video yang sedang tampil.
+function showScore(entry) {
+  scoreList.innerHTML = "";
+  if (!entry.phases) {
+    scoreEl.hidden = true;
+    return;
+  }
+  scoreEl.hidden = false;
+  if (!entry.score) {
+    scoreTitle.textContent = `Penilaian ${entry.label}`;
+    scoreTotal.textContent = "";
+    const item = document.createElement("li");
+    item.className = "metric";
+    item.textContent = entry.detected && entry.detected.angle === "atas"
+      ? "Video dari atas belum bisa dinilai: saat downswing tangan bergerak menjauhi kamera, " +
+        "jadi gerakannya tidak terlihat jelas. Fase swing tetap bisa dilihat."
+      : "Belum ada yang bisa diukur dari video ini.";
+    scoreList.appendChild(item);
+    return;
+  }
+  scoreTitle.textContent = `Penilaian ${entry.label}`;
+  scoreTotal.textContent = `${entry.score.total} · ${entry.score.grade}`;
+  scoreTotal.className = `score-total ${scoreClass(entry.score.total)}`;
+  for (const metric of entry.score.metrics) {
+    const color = scoreClass(metric.score);
+    const item = document.createElement("li");
+    item.className = "metric";
+    item.innerHTML = `
+      <div class="metric-top"><span></span><span class="${color}">${metric.score}</span></div>
+      <div class="metric-value"></div>
+      <div class="metric-bar ${color}"><span style="width:${metric.score}%"></span></div>
+      ${metric.score < 85 ? `<div class="metric-tip ${color}"></div>` : ""}
+      <div class="metric-explain"></div>`;
+    // textContent (bukan innerHTML) untuk teks, supaya aman dan rapi.
+    item.querySelector(".metric-top span").textContent = metric.name;
+    item.querySelector(".metric-value").textContent = `${metric.value} · ideal ${metric.ideal}`;
+    if (metric.score < 85) item.querySelector(".metric-tip").textContent = metric.tip;
+    item.querySelector(".metric-explain").textContent = metric.explain;
+    // Ketuk baris → lompat ke fase yang diukur.
+    item.addEventListener("click", () => jumpToPhase(metric.phase));
+    scoreList.appendChild(item);
+  }
 }
 
 // Tampilkan tombol-tombol, lalu putar video dari awal.
@@ -514,13 +598,17 @@ video.addEventListener("ended", updatePlayButton);
 // Nomor frame dibagi jumlah frame per detik = waktu dalam detik.
 for (const button of phaseButtons) {
   button.addEventListener("click", () => {
-    const phases = activeVideo && activeVideo.phases;
-    if (!phases) return;
-    const name = button.dataset.phase;
-    video.pause();
-    video.currentTime = phases[name] / SAMPLES_PER_SECOND;
-    markActivePhase(name);
+    jumpToPhase(button.dataset.phase);
   });
+}
+
+function jumpToPhase(name) {
+  const phases = activeVideo && activeVideo.phases;
+  if (!phases) return;
+  video.pause();
+  video.currentTime = phases[name] / SAMPLES_PER_SECOND;
+  markActivePhase(name);
+  stage.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function markActivePhase(name) {

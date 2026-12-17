@@ -207,4 +207,41 @@ h2 { margin: 0; font-size: 1.25rem; text-align: center; }
 /* Fase yang sedang dilihat jadi hijau penuh */
 .phases button.active { background: #2e9e5b; }
 
+/* ---------- PENILAIAN ---------- */
+/* Warna nilai: hijau = baik, kuning = cukup, merah = perlu latihan */
+.good { color: #39ff88; }
+.ok { color: #ffcf4a; }
+.bad { color: #ff6b6b; }
+
+/* Kotak skor gabungan di atas daftar video */
+.summary {
+  width: 100%;
+  padding: 14px;
+  border-radius: 14px;
+  background: #17221b;
+  text-align: center;
+}
+.summary-number { font-size: 2.4rem; font-weight: 800; line-height: 1.1; }
+.summary-text { color: #a9b8ae; font-size: 0.9rem; }
+
+.score { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+.score-head { display: flex; justify-content: space-between; align-items: baseline; }
+.score-head h2 { margin: 0; font-size: 1.15rem; }
+.score-total { font-size: 1.4rem; font-weight: 800; }
+.score-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* Satu baris penilaian: nama, angka, garis nilai, dan saran */
+.metric {
+  padding: 12px;
+  border-radius: 12px;
+  background: #17221b;
+  cursor: pointer;
+}
+.metric-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.metric-value { font-size: 0.85rem; color: #a9b8ae; margin-top: 2px; }
+.metric-bar { height: 6px; margin-top: 8px; border-radius: 3px; background: #24332a; overflow: hidden; }
+.metric-bar span { display: block; height: 100%; border-radius: 3px; background: currentColor; }
+.metric-tip { margin-top: 8px; font-size: 0.9rem; line-height: 1.4; }
+.metric-explain { margin-top: 4px; font-size: 0.8rem; color: #a9b8ae; line-height: 1.4; }
+
 [hidden] { display: none !important; }

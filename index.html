@@ -5,9 +5,9 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=6" = nomor versi. Naikkan angkanya (di sini, di bawah, dan di import app.js)
+  <!-- "?v=7" = nomor versi. Naikkan angkanya (di sini, di bawah, dan di import app.js)
        setiap kali file diubah, supaya browser tidak memakai salinan lama yang tersimpan. -->
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <main>
@@ -52,6 +52,9 @@
     <section id="screen-result" class="screen" hidden>
       <button type="button" id="restart-button" class="link-button">← Mulai lagi</button>
 
+      <!-- Skor gabungan dari semua video. Diisi oleh app.js setelah semua selesai. -->
+      <div id="summary" class="summary" hidden></div>
+
       <!-- Daftar video: ketuk untuk menampilkan. Dibuat oleh app.js. -->
       <div id="video-tabs" class="video-tabs"></div>
 
@@ -75,10 +78,21 @@
         <button type="button" data-phase="impact">Impact</button>
         <button type="button" data-phase="finish">Finish</button>
       </div>
+
+      <!-- Penilaian video yang sedang tampil. Diisi oleh app.js. -->
+      <section id="score" class="score" hidden>
+        <div class="score-head">
+          <h2 id="score-title">Penilaian</h2>
+          <span id="score-total" class="score-total"></span>
+        </div>
+        <ul id="score-list" class="score-list"></ul>
+        <p class="hint">Ketuk sebuah baris untuk melihat momennya di video.
+          Penilaian ini perkiraan dari kamera HP, bukan pengganti pelatih.</p>
+      </section>
     </section>
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>
