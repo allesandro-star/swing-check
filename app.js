@@ -1,18 +1,36 @@
-// Swing Check — finds the body pose in each video frame and draws a skeleton on top.
-// Everything happens inside the browser. The video never leaves the phone.
+// Swing Check — mencari posisi tubuh di setiap frame video, lalu menggambar kerangka di atasnya.
+// Semua proses terjadi di dalam browser. Video tidak pernah keluar dari HP.
+//
+// Cara kerja:
+//   1. Setelah video dipilih, kita ANALISIS DULU semua frame satu per satu dan menyimpan hasilnya.
+//   2. Hasilnya DIHALUSKAN supaya titik tidak goyang.
+//   3. Saat video diputar, kita tinggal mengambil hasil yang tersimpan untuk waktu video
+//      yang sedang tampil. Karena tidak perlu berpikir lagi, kerangka tidak terlambat.
 
-// 1. Load the MediaPipe library from a CDN (a public file server on the internet).
-//    The version number is pinned so the app doesn't break if MediaPipe changes later.
+// 1. Ambil library MediaPipe dari CDN (server file publik di internet).
+//    Nomor versinya dikunci supaya aplikasi tidak rusak kalau MediaPipe berubah nanti.
 import {
   FilesetResolver,
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 
+// ---- Pengaturan yang bisa kamu ubah ----
+// Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
+const MODEL_TYPE = "full";
+// Berapa frame yang dianalisis untuk setiap 1 detik video.
+const SAMPLES_PER_SECOND = 30;
+// Penghalusan: rata-rata dengan berapa frame sebelum & sesudahnya (0 = tanpa penghalusan).
+const SMOOTH_RADIUS = 2;
+// Titik dengan tingkat keyakinan di bawah ini tidak digambar (0 sampai 1).
+const MIN_VISIBILITY = 0.5;
+// ----------------------------------------
+
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm";
 const MODEL_URL =
-  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+  `https://storage.googleapis.com/mediapipe-models/pose_landmarker/` +
+  `pose_landmarker_${MODEL_TYPE}/float16/1/pose_landmarker_${MODEL_TYPE}.task`;
 
-// 2. Grab the page elements we need to work with.
+// 2. Ambil elemen-elemen halaman yang kita perlukan.
 const statusEl = document.getElementById("status");
 const fileInput = document.getElementById("file-input");
 const stage = document.getElementById("stage");
@@ -23,13 +41,16 @@ const controls = document.getElementById("controls");
 const playButton = document.getElementById("play-button");
 const slowButton = document.getElementById("slow-button");
 
-let poseLandmarker = null; // the AI model, once it has loaded
-let lastPose = null;       // the most recent skeleton we found
-let lastVideoTime = -1;    // which video moment we last analyzed
-let videoUrl = null;       // temporary link to the chosen video file
+let poseLandmarker = null;  // model AI, setelah selesai dimuat
+let poses = [];             // hasil analisis: satu kerangka (atau null) untuk setiap frame
+let analyzed = false;       // apakah video sekarang sudah selesai dianalisis
+let waitingForModel = false; // video sudah siap, tapi model belum
+let runId = 0;              // nomor analisis; berubah kalau pengguna memilih video baru
+let lastTimestamp = 0;      // MediaPipe butuh waktu (timestamp) yang selalu naik
+let videoUrl = null;        // link sementara ke file video yang dipilih
 
-// 3. Load the pose model. We try the phone's graphics chip (GPU) first because it is
-//    faster, and fall back to the normal processor (CPU) if that fails.
+// 3. Muat model pose. Coba pakai chip grafis HP (GPU) dulu karena lebih cepat,
+//    kalau gagal pakai prosesor biasa (CPU).
 async function loadModel() {
   const vision = await FilesetResolver.forVisionTasks(WASM_URL);
   const options = (delegate) => ({
@@ -40,7 +61,7 @@ async function loadModel() {
   try {
     return await PoseLandmarker.createFromOptions(vision, options("GPU"));
   } catch (err) {
-    console.warn("GPU not available, using CPU instead.", err);
+    console.warn("GPU tidak tersedia, memakai CPU.", err);
     return await PoseLandmarker.createFromOptions(vision, options("CPU"));
   }
 }
@@ -48,45 +69,162 @@ async function loadModel() {
 loadModel()
   .then((model) => {
     poseLandmarker = model;
-    statusEl.textContent = video.src ? "" : "Model siap. Unggah video swing.";
+    if (waitingForModel) analyzeVideo();
+    else if (!video.src) statusEl.textContent = "Model siap. Unggah video swing.";
   })
   .catch((err) => {
     console.error(err);
     statusEl.textContent = "Gagal memuat model. Periksa koneksi internet lalu muat ulang halaman.";
   });
 
-// 4. When the user picks a video, show it and start playing.
+// 4. Saat pengguna memilih video: tampilkan, lalu tunggu sampai video siap dianalisis.
 fileInput.addEventListener("change", () => {
   const file = fileInput.files[0];
   if (!file) return;
 
-  // Make a temporary local link to the file. Nothing is uploaded anywhere.
+  // Buat link sementara ke file di HP. Tidak ada yang diunggah ke mana pun.
   if (videoUrl) URL.revokeObjectURL(videoUrl);
   videoUrl = URL.createObjectURL(file);
 
-  lastPose = null;
-  lastVideoTime = -1;
+  runId++; // hentikan analisis video sebelumnya (kalau masih berjalan)
+  analyzed = false;
+  poses = [];
+  waitingForModel = false;
+  controls.hidden = true;
   video.playbackRate = 1;
   slowButton.classList.remove("active");
+  slowButton.textContent = "Gerak lambat 0.25x";
+  clearCanvas();
+
   video.src = videoUrl;
   stage.hidden = false;
-  controls.hidden = false;
-  if (poseLandmarker) statusEl.textContent = "";
+  statusEl.textContent = "Membuka video...";
 
-  // Allow picking the same file again later.
+  // Di iPhone, video baru boleh diputar/dilompati setelah ada sentuhan pengguna.
+  // Ketukan tombol unggah ini dihitung sebagai sentuhan, jadi kita "buka kunci" di sini.
+  video.play().then(() => { if (!analyzed) video.pause(); }).catch(() => {});
+
+  // Supaya file yang sama bisa dipilih lagi nanti.
   fileInput.value = "";
 });
 
-// 5. Once the video knows its size, shape the box and the canvas to match it exactly.
+// 5. Setelah ukuran video diketahui, bentuk kotak dan kanvas persis sama dengan video.
 video.addEventListener("loadedmetadata", () => {
   stage.style.setProperty("--ar", video.videoWidth / video.videoHeight);
-  // The canvas draws at the video's real resolution, so points land on the right pixels.
+  // Kanvas menggambar di resolusi asli video, jadi titik jatuh di piksel yang tepat.
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
-  video.play().catch(() => updatePlayButton());
 });
 
-// 6. Play/Pause and slow-motion buttons.
+// Saat frame pertama video sudah tersedia, mulai analisis (atau tunggu model).
+video.addEventListener("loadeddata", () => {
+  if (analyzed || video.currentTime > 0.5) return; // hanya sekali per video
+  if (poseLandmarker) {
+    analyzeVideo();
+  } else {
+    waitingForModel = true;
+    statusEl.textContent = "Memuat model... analisis dimulai setelah model siap.";
+  }
+});
+
+// 6. ANALISIS: lompat ke setiap frame, minta model mencari posisi tubuh, simpan hasilnya.
+async function analyzeVideo() {
+  waitingForModel = false;
+  const myRun = runId;
+  video.pause();
+
+  const total = Math.max(1, Math.floor(video.duration * SAMPLES_PER_SECOND));
+  const raw = new Array(total).fill(null);
+  const startClock = performance.now();
+  // Timestamp untuk MediaPipe harus selalu naik, juga saat video baru dimulai.
+  const baseTimestamp = lastTimestamp + 1000;
+
+  for (let i = 0; i < total; i++) {
+    const time = i / SAMPLES_PER_SECOND;
+    await seekTo(time);
+    if (myRun !== runId) return; // pengguna sudah memilih video lain
+
+    // Waktu di sini mengikuti waktu VIDEO, sehingga pelacakan internal MediaPipe
+    // tahu seberapa cepat tubuh bergerak di antara frame.
+    lastTimestamp = baseTimestamp + time * 1000;
+    const result = poseLandmarker.detectForVideo(video, lastTimestamp);
+    raw[i] = result.landmarks[0] || null;
+
+    drawSkeleton(raw[i]); // tampilkan sambil jalan, supaya terlihat prosesnya
+    const percent = Math.round(((i + 1) / total) * 100);
+    statusEl.textContent = `Menganalisis... ${percent}% (model ${MODEL_TYPE})`;
+  }
+
+  poses = smoothPoses(raw);
+  analyzed = true;
+
+  const seconds = (performance.now() - startClock) / 1000;
+  const videoSeconds = video.duration.toFixed(1);
+  statusEl.textContent =
+    `Selesai: video ${videoSeconds} detik, ${total} frame, ` +
+    `dianalisis dalam ${seconds.toFixed(1)} detik (model ${MODEL_TYPE}).`;
+  console.log(statusEl.textContent);
+
+  controls.hidden = false;
+  video.currentTime = 0;
+  video.play().catch(() => updatePlayButton());
+}
+
+// Lompat ke waktu tertentu di video, lalu tunggu sampai frame itu siap.
+function seekTo(time) {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(safety);
+      video.removeEventListener("seeked", done);
+      resolve();
+    };
+    // Pengaman: kalau browser tidak memberi kabar, lanjut saja setelah 1 detik.
+    const safety = setTimeout(done, 1000);
+    video.addEventListener("seeked", done);
+    video.currentTime = time;
+  });
+}
+
+// 7. PENGHALUSAN: setiap titik dirata-rata dengan beberapa frame sebelum & sesudahnya.
+//    Frame yang lebih dekat diberi bobot lebih besar. Karena frame "sesudahnya" sudah
+//    kita analisis, penghalusan ini tidak membuat kerangka terlambat.
+function smoothPoses(raw) {
+  return raw.map((pose, i) => {
+    if (!pose) return null;
+    return pose.map((_, j) => {
+      let x = 0, y = 0, vis = 0, totalWeight = 0;
+      for (let k = i - SMOOTH_RADIUS; k <= i + SMOOTH_RADIUS; k++) {
+        const other = raw[k];
+        if (!other) continue;
+        const weight = SMOOTH_RADIUS + 1 - Math.abs(k - i);
+        x += other[j].x * weight;
+        y += other[j].y * weight;
+        vis += (other[j].visibility ?? 1) * weight;
+        totalWeight += weight;
+      }
+      return { x: x / totalWeight, y: y / totalWeight, visibility: vis / totalWeight };
+    });
+  });
+}
+
+// Cari kerangka untuk waktu video tertentu. Kalau waktunya di antara dua frame yang
+// dianalisis, kita ambil posisi di tengah-tengahnya (interpolasi), supaya gerakan mulus.
+function poseAt(time) {
+  if (!poses.length) return null;
+  const position = Math.max(0, time * SAMPLES_PER_SECOND);
+  const i = Math.min(Math.floor(position), poses.length - 1);
+  const a = poses[i];
+  const b = poses[Math.min(i + 1, poses.length - 1)];
+  if (!a || !b) return a || b;
+  const t = Math.min(1, position - i);
+  return a.map((p, j) => ({
+    x: p.x + (b[j].x - p.x) * t,
+    y: p.y + (b[j].y - p.y) * t,
+    visibility: p.visibility + (b[j].visibility - p.visibility) * t,
+  }));
+}
+
+// 8. Tombol Putar/Jeda dan gerak lambat.
 playButton.addEventListener("click", () => {
   if (video.paused) video.play();
   else video.pause();
@@ -106,58 +244,61 @@ video.addEventListener("play", updatePlayButton);
 video.addEventListener("pause", updatePlayButton);
 video.addEventListener("ended", updatePlayButton);
 
-// 7. The main loop: on every frame, ask the model where the body is, then draw it.
-function processFrame() {
-  if (poseLandmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-    lastVideoTime = video.currentTime;
-    // In VIDEO mode, MediaPipe needs a timestamp that always goes up,
-    // so we use the page clock (performance.now) rather than the video's own time.
-    const result = poseLandmarker.detectForVideo(video, performance.now());
-    lastPose = result.landmarks[0] || null;
+// 9. Putaran utama saat video diputar: gambar kerangka yang tersimpan untuk frame
+//    yang sedang tampil di layar. Safari & Chrome bisa memberi tahu waktu persis
+//    frame yang tampil (requestVideoFrameCallback → mediaTime).
+function renderLoop(now, frameInfo) {
+  if (analyzed) {
+    const time = frameInfo ? frameInfo.mediaTime : video.currentTime;
+    drawSkeleton(poseAt(time));
   }
-  drawSkeleton(lastPose);
   scheduleNextFrame();
 }
 
-// Safari and Chrome can tell us exactly when a new video frame appears
-// (requestVideoFrameCallback). Older browsers just use the screen refresh.
 function scheduleNextFrame() {
   if ("requestVideoFrameCallback" in video && !video.paused) {
-    video.requestVideoFrameCallback(processFrame);
+    video.requestVideoFrameCallback(renderLoop);
   } else {
-    requestAnimationFrame(processFrame);
+    requestAnimationFrame(() => renderLoop());
   }
 }
 scheduleNextFrame();
 
-// 8. Draw the skeleton. Each landmark has x and y from 0 to 1 (a fraction of the
-//    picture's width and height), so we multiply by the canvas size to get pixels.
-function drawSkeleton(landmarks) {
+// 10. Gambar kerangka. Setiap titik punya x dan y dari 0 sampai 1 (bagian dari lebar
+//     dan tinggi gambar), jadi kita kalikan dengan ukuran kanvas untuk dapat pikselnya.
+function clearCanvas() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function drawSkeleton(landmarks) {
+  clearCanvas();
   if (!landmarks) return;
 
-  // Thickness scales with the video size, so it looks the same on any resolution.
+  const visible = (p) => p && (p.visibility ?? 1) >= MIN_VISIBILITY;
+
+  // Ketebalan mengikuti ukuran video, supaya terlihat sama di resolusi apa pun.
   const size = Math.min(canvas.width, canvas.height);
   const lineWidth = Math.max(2, size / 150);
   const radius = Math.max(3, size / 120);
 
-  // Bones: lines between pairs of joints (shoulder to elbow, elbow to wrist, ...).
+  // Tulang: garis antara pasangan sendi (bahu ke siku, siku ke pergelangan, ...).
   ctx.strokeStyle = "#39ff88";
   ctx.lineWidth = lineWidth;
   ctx.lineCap = "round";
   for (const { start, end } of PoseLandmarker.POSE_CONNECTIONS) {
     const a = landmarks[start];
     const b = landmarks[end];
-    if (!a || !b) continue;
+    if (!visible(a) || !visible(b)) continue;
     ctx.beginPath();
     ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
     ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
     ctx.stroke();
   }
 
-  // Joints: small dots on each landmark.
+  // Sendi: titik putih kecil di setiap titik tubuh.
   ctx.fillStyle = "#ffffff";
   for (const point of landmarks) {
+    if (!visible(point)) continue;
     ctx.beginPath();
     ctx.arc(point.x * canvas.width, point.y * canvas.height, radius, 0, Math.PI * 2);
     ctx.fill();
