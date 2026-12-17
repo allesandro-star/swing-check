@@ -5,7 +5,9 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <link rel="stylesheet" href="style.css">
+  <!-- "?v=6" = nomor versi. Naikkan angkanya (di sini, di bawah, dan di import app.js)
+       setiap kali file diubah, supaya browser tidak memakai salinan lama yang tersimpan. -->
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <main>
@@ -14,71 +16,69 @@
     <!-- Baris status: "Memuat model..." sampai model AI siap, lalu progres analisis -->
     <p id="status" class="status">Memuat model...</p>
 
-    <!-- 3 slot video, satu per sudut kamera. Semuanya opsional, minimal 1 diisi.
-         Setiap slot punya:
-         - tombol besar (slot-view): ketuk untuk melihat video itu setelah selesai dianalisis
-         - tombol kecil Unggah/Ganti: membuka galeri HP (accept="video/*") -->
-    <div class="slots">
-      <div class="slot" data-slot="samping">
-        <button class="slot-view" type="button" disabled>
-          <span class="slot-title">Samping</span>
-          <span class="slot-hint">di belakang, searah target</span>
-          <span class="slot-state">Belum ada video</span>
+    <!-- Aplikasi punya 3 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
+         "Pindah layar" = JavaScript menyembunyikan satu <section> dan menampilkan yang lain. -->
+
+    <!-- LAYAR 1: pilih berapa video -->
+    <section id="screen-start" class="screen">
+      <h2>Berapa video yang mau dianalisis?</h2>
+      <p class="hint">Rekam swing dari sudut mana saja: depan, samping, belakang, atau serong. Makin banyak sudut, makin lengkap.</p>
+      <div class="count-options">
+        <button type="button" class="count-button" data-count="1">
+          <span class="count-number">1</span>
+          <span class="count-text"><b>1 video</b><br>Cepat, satu sudut</span>
         </button>
-        <label class="slot-upload">
-          <span class="slot-upload-text">Unggah</span>
-          <input type="file" accept="video/*" hidden>
-        </label>
+        <button type="button" class="count-button" data-count="2">
+          <span class="count-number">2</span>
+          <span class="count-text"><b>2 video</b><br>Lebih lengkap</span>
+        </button>
+        <button type="button" class="count-button" data-count="3">
+          <span class="count-number">3</span>
+          <span class="count-text"><b>3 video</b><br>Paling lengkap</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- LAYAR 2: unggah video. Kotak unggahnya dibuat oleh app.js sesuai jumlah yang dipilih. -->
+    <section id="screen-upload" class="screen" hidden>
+      <button type="button" id="back-button" class="link-button">← Kembali</button>
+      <h2 id="upload-title">Unggah video</h2>
+      <p class="hint">Sudut kamera setiap video dihitung otomatis (0° = depan, 90° = samping, 180° = belakang).</p>
+      <div id="upload-boxes" class="upload-boxes"></div>
+      <button type="button" id="analyze-button" class="primary-button" disabled>Analisis</button>
+    </section>
+
+    <!-- LAYAR 3: hasil analisis -->
+    <section id="screen-result" class="screen" hidden>
+      <button type="button" id="restart-button" class="link-button">← Mulai lagi</button>
+
+      <!-- Daftar video: ketuk untuk menampilkan. Dibuat oleh app.js. -->
+      <div id="video-tabs" class="video-tabs"></div>
+
+      <!-- Video dan kanvas gambar ada di kotak yang sama, bertumpuk -->
+      <div id="stage" class="stage" hidden>
+        <!-- playsinline: iPhone memutar video di dalam halaman, bukan layar penuh.
+             muted: browser mengizinkan video tanpa suara diputar otomatis. -->
+        <video id="video" playsinline muted preload="auto"></video>
+        <canvas id="overlay"></canvas>
       </div>
 
-      <div class="slot" data-slot="depan">
-        <button class="slot-view" type="button" disabled>
-          <span class="slot-title">Depan</span>
-          <span class="slot-hint">menghadap dada</span>
-          <span class="slot-state">Belum ada video</span>
-        </button>
-        <label class="slot-upload">
-          <span class="slot-upload-text">Unggah</span>
-          <input type="file" accept="video/*" hidden>
-        </label>
+      <div id="controls" class="controls" hidden>
+        <button id="play-button" type="button">Jeda</button>
+        <button id="slow-button" type="button">Gerak lambat 0.25x</button>
       </div>
 
-      <div class="slot" data-slot="belakang">
-        <button class="slot-view" type="button" disabled>
-          <span class="slot-title">Belakang</span>
-          <span class="slot-hint">di belakang punggung</span>
-          <span class="slot-state">Belum ada video</span>
-        </button>
-        <label class="slot-upload">
-          <span class="slot-upload-text">Unggah</span>
-          <input type="file" accept="video/*" hidden>
-        </label>
+      <!-- 4 tombol fase swing: ketuk untuk lompat ke momen itu -->
+      <div id="phases" class="phases" hidden>
+        <button type="button" data-phase="address">Address</button>
+        <button type="button" data-phase="top">Top</button>
+        <button type="button" data-phase="impact">Impact</button>
+        <button type="button" data-phase="finish">Finish</button>
       </div>
-    </div>
-
-    <!-- Video dan kanvas gambar ada di kotak yang sama, bertumpuk -->
-    <div id="stage" class="stage" hidden>
-      <!-- playsinline: iPhone memutar video di dalam halaman, bukan layar penuh.
-           muted: browser mengizinkan video tanpa suara diputar otomatis. -->
-      <video id="video" playsinline muted preload="auto"></video>
-      <canvas id="overlay"></canvas>
-    </div>
-
-    <div id="controls" class="controls" hidden>
-      <button id="play-button" type="button">Jeda</button>
-      <button id="slow-button" type="button">Gerak lambat 0.25x</button>
-    </div>
-
-    <!-- 4 tombol fase swing: ketuk untuk lompat ke momen itu -->
-    <div id="phases" class="phases" hidden>
-      <button type="button" data-phase="address">Address</button>
-      <button type="button" data-phase="top">Top</button>
-      <button type="button" data-phase="impact">Impact</button>
-      <button type="button" data-phase="finish">Finish</button>
-    </div>
+    </section>
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=6"></script>
 </body>
 </html>

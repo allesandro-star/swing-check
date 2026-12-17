@@ -1,13 +1,13 @@
 // Mencari 4 fase swing dari hasil analisis pose (satu pose per frame).
 //
-//   Address = posisi awal, diam sebelum mengayun
-//   Top     = puncak backswing (tangan paling tinggi)
-//   Impact  = saat stik mengenai bola (tangan kembali paling rendah)
-//   Finish  = posisi akhir, diam setelah follow-through
+//   Address = posisi awal, tangan diam
+//   Top     = puncak backswing: tangan sudah jauh, lalu berhenti sesaat dan berbalik arah
+//   Impact  = tangan kembali paling dekat ke posisi awal (saat stik mengenai bola)
+//   Finish  = tangan jauh lagi dan diam cukup lama
 //
-// Kita hanya melacak satu hal: titik tengah kedua pergelangan tangan.
-// Catatan: di gambar, y = 0 berarti paling ATAS dan y = 1 paling BAWAH.
-// Jadi "tangan paling tinggi" = nilai y paling KECIL.
+// Kita hanya melacak satu hal: titik tengah kedua pergelangan tangan, dan JARAKNYA
+// dari posisi awal. Cara ini tidak bergantung pada "atas/bawah" di gambar, jadi
+// berlaku untuk sudut kamera mana pun: depan, samping, belakang, serong, bahkan dari atas.
 
 const LEFT_WRIST = 15;
 const RIGHT_WRIST = 16;
@@ -16,6 +16,10 @@ const RIGHT_WRIST = 16;
 const STILL_RATIO = 0.15;
 // Kalau tangan hampir tidak bergerak sama sekali, tidak ada swing di video ini.
 const MIN_PEAK_SPEED = 0.005;
+// Tangan dianggap "jauh" dari posisi awal kalau jaraknya lebih dari 30% jarak terjauh.
+const AWAY_RATIO = 0.3;
+// Berapa frame berturut-turut tangan harus diam supaya dihitung "benar-benar diam".
+const STILL_FRAMES = 6;
 
 // `cuts` = nomor frame tempat video berganti adegan (misalnya video gabungan dari media sosial).
 // Video dipotong di titik-titik itu, setiap potongan dianalisis sendiri, lalu kita pilih
@@ -62,59 +66,74 @@ function findInSegment(poses) {
   const n = hands.length;
   if (n < 10) return null;
 
-  // 2. Kecepatan tangan: seberapa jauh tangan berpindah dari frame sebelumnya.
-  const speed = hands.map((h, i) =>
+  // 2. Kecepatan tangan: seberapa jauh tangan berpindah dari frame sebelumnya
+  //    (dirata-rata dengan frame tetangga supaya tidak terlalu bergetar).
+  const rawSpeed = hands.map((h, i) =>
     i === 0 ? 0 : Math.hypot(h.x - hands[i - 1].x, h.y - hands[i - 1].y)
   );
+  const speed = rawSpeed.map((_, i) => {
+    const a = rawSpeed[Math.max(0, i - 1)], b = rawSpeed[i], c = rawSpeed[Math.min(n - 1, i + 1)];
+    return (a + b + c) / 3;
+  });
+  const peakSpeed = Math.max(...speed);
+  if (peakSpeed < MIN_PEAK_SPEED) return null;
+  const still = peakSpeed * STILL_RATIO;
 
-  // 3. Puncak kecepatan = bagian tercepat dari downswing.
-  const peak = indexOfMax(speed, 0, n - 1);
-  if (speed[peak] < MIN_PEAK_SPEED) return null;
-  const still = speed[peak] * STILL_RATIO;
-
-  // 4. Top = tangan paling tinggi (y terkecil) sebelum puncak kecepatan.
-  const top = indexOfMin(hands.map((h) => h.y), 0, peak);
-
-  // 5. Impact = tangan paling rendah (y terbesar) setelah Top.
-  //    Kita cari tidak terlalu jauh setelah puncak kecepatan, supaya tidak
-  //    salah ambil momen lain di akhir video.
-  const searchEnd = Math.min(n - 1, peak + (peak - top));
-  const impact = indexOfMax(hands.map((h) => h.y), top, searchEnd);
-
-  const topY = hands[top].y;
-  const impactY = hands[impact].y;
-  const swingHeight = impactY - topY;
-  if (swingHeight <= 0) return null;
-
-  // 6. Address. Dua langkah:
-  //    a. Mundur dari Top sampai tangan sudah di bawah dan pelan. Ini perkiraan kasar,
-  //       karena awal backswing sangat pelan sehingga tangan bisa sudah bergerak sedikit.
-  let roughAddress = 0;
-  for (let i = top; i > 0; i--) {
-    const handsLow = hands[i].y > topY + swingHeight * 0.7;
-    if (handsLow && speed[i] < still) { roughAddress = i; break; }
-  }
-  //    b. Cari posisi "istirahat" tangan (nilai tengah beberapa frame sebelumnya),
-  //       lalu Address = frame terakhir di mana tangan masih sangat dekat dengan posisi itu.
-  const window = Math.max(5, 2 * (impact - top));
-  const restFrames = hands.slice(Math.max(0, roughAddress - window), roughAddress + 1);
+  // 3. Posisi awal: bagian pertama video di mana tangan diam beberapa frame berturut-turut.
+  const restStart = findStillRun(speed, still, 0, n - 1);
+  if (restStart === -1) return null;
+  const restFrames = hands.slice(restStart, restStart + STILL_FRAMES);
   const rest = { x: median(restFrames.map((h) => h.x)), y: median(restFrames.map((h) => h.y)) };
-  const tolerance = swingHeight * 0.03;
-  let address = roughAddress;
-  for (let i = roughAddress; i >= 0; i--) {
-    if (Math.hypot(hands[i].x - rest.x, hands[i].y - rest.y) < tolerance) { address = i; break; }
+
+  // 4. Jarak tangan dari posisi awal di setiap frame.
+  const dist = hands.map((h) => Math.hypot(h.x - rest.x, h.y - rest.y));
+  const farthest = Math.max(...dist.slice(restStart));
+  const away = farthest * AWAY_RATIO;
+
+  // 5. Backswing: tangan mulai menjauh ... lalu kembali dekat (downswing).
+  let backStart = -1;
+  for (let i = restStart; i < n; i++) if (dist[i] > away) { backStart = i; break; }
+  if (backStart === -1) return null;
+  let backEnd = -1;
+  for (let i = backStart; i < n; i++) if (dist[i] <= away) { backEnd = i; break; }
+  if (backEnd === -1) return null;
+  // Follow-through: tangan menjauh lagi.
+  let throughStart = n - 1;
+  for (let i = backEnd; i < n; i++) if (dist[i] > away) { throughStart = i; break; }
+
+  // 6. Top = saat tangan paling pelan di tengah backswing (berhenti lalu berbalik arah).
+  const top = indexOfMin(speed, backStart, backEnd);
+
+  // 7. Impact = tangan paling dekat ke posisi awal di antara backswing dan follow-through.
+  const impact = indexOfMin(dist, backEnd, throughStart);
+
+  // 8. Address = frame terakhir sebelum backswing di mana tangan masih di posisi awal.
+  const tolerance = farthest * 0.03;
+  let address = restStart;
+  for (let i = backStart; i >= restStart; i--) {
+    if (dist[i] < tolerance) { address = i; break; }
   }
 
-  // 7. Finish = maju dari Impact, cari frame pertama di mana tangan sudah di atas
-  //    dan berhenti bergerak. Kalau tidak ketemu, ambil posisi tangan tertinggi setelah Impact.
+  // 9. Finish = setelah Impact, tangan jauh dan diam beberapa frame berturut-turut.
+  //    Kalau tidak ketemu, ambil saat tangan paling jauh setelah Impact.
   let finish = -1;
-  for (let i = impact + 1; i < n; i++) {
-    const handsHigh = hands[i].y < impactY - swingHeight * 0.5;
-    if (handsHigh && speed[i] < still) { finish = i; break; }
+  for (let i = findStillRun(speed, still, impact, n - 1); i !== -1; i = findStillRun(speed, still, i + 1, n - 1)) {
+    if (dist[i] > away) { finish = i; break; }
   }
-  if (finish === -1) finish = indexOfMin(hands.map((h) => h.y), impact, n - 1);
+  if (finish === -1) finish = indexOfMax(dist, impact, n - 1);
 
-  return { address, top, impact, finish, peakSpeed: speed[peak] };
+  return { address, top, impact, finish, peakSpeed };
+}
+
+// Frame pertama (mulai dari `from`) di mana tangan diam STILL_FRAMES frame berturut-turut.
+// Hasilnya -1 kalau tidak ada.
+function findStillRun(speed, still, from, to) {
+  let run = 0;
+  for (let i = from; i <= to; i++) {
+    run = speed[i] < still ? run + 1 : 0;
+    if (run === STILL_FRAMES) return i - STILL_FRAMES + 1;
+  }
+  return -1;
 }
 
 // Nilai tengah: urutkan angka-angkanya, lalu ambil yang di tengah.
