@@ -48,11 +48,11 @@ async function loadModel() {
 loadModel()
   .then((model) => {
     poseLandmarker = model;
-    statusEl.textContent = video.src ? "" : "Model ready. Upload a swing video.";
+    statusEl.textContent = video.src ? "" : "Model siap. Unggah video swing.";
   })
   .catch((err) => {
     console.error(err);
-    statusEl.textContent = "Could not load the model. Check your internet and reload.";
+    statusEl.textContent = "Gagal memuat model. Periksa koneksi internet lalu muat ulang halaman.";
   });
 
 // 4. When the user picks a video, show it and start playing.
@@ -96,11 +96,11 @@ slowButton.addEventListener("click", () => {
   const slow = video.playbackRate !== 0.25;
   video.playbackRate = slow ? 0.25 : 1;
   slowButton.classList.toggle("active", slow);
-  slowButton.textContent = slow ? "Normal speed" : "Slow motion 0.25x";
+  slowButton.textContent = slow ? "Kecepatan normal" : "Gerak lambat 0.25x";
 });
 
 function updatePlayButton() {
-  playButton.textContent = video.paused ? "Play" : "Pause";
+  playButton.textContent = video.paused ? "Putar" : "Jeda";
 }
 video.addEventListener("play", updatePlayButton);
 video.addEventListener("pause", updatePlayButton);
