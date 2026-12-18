@@ -18,15 +18,20 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases } from "./phases.js?v=13";
-import { detectCameraAngle } from "./angle.js?v=13";
-import { scoreSwing, combineScores } from "./score.js?v=13";
+import { findSwingPhases } from "./phases.js?v=15";
+import { detectCameraAngle } from "./angle.js?v=15";
+import { scoreSwing, combineScores } from "./score.js?v=15";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
 const MODEL_TYPE = "full";
 // Berapa frame yang dianalisis untuk setiap 1 detik video.
 const SAMPLES_PER_SECOND = 30;
+// Setiap sampel diambil sedikit SETELAH batas antar-frame (sepertiga jarak antar-sampel),
+// bukan persis di batasnya. Kalau persis di batas, browser kadang menampilkan frame
+// sebelumnya: satu frame terbaca dua kali dan frame lain terlewat. Sepertiga aman untuk
+// video 30 fps maupun 60 fps.
+const SAMPLE_OFFSET = 1 / 3;
 // Penghalusan: rata-rata dengan berapa frame sebelum & sesudahnya (0 = tanpa penghalusan).
 const SMOOTH_RADIUS = 2;
 // Titik dengan tingkat keyakinan di bawah ini tidak digambar (0 sampai 1).
@@ -40,6 +45,11 @@ const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/was
 const MODEL_URL =
   `https://storage.googleapis.com/mediapipe-models/pose_landmarker/` +
   `pose_landmarker_${MODEL_TYPE}/float16/1/pose_landmarker_${MODEL_TYPE}.task`;
+
+// Waktu video (dalam detik) untuk sampel nomor `i`.
+function sampleTime(i) {
+  return (i + SAMPLE_OFFSET) / SAMPLES_PER_SECOND;
+}
 
 // Teks sudut kamera untuk ditampilkan, misalnya "Serong depan-kanan · ±40°".
 function angleText(detected) {
@@ -347,7 +357,7 @@ async function analyzeVideo(entry) {
   const baseTimestamp = lastTimestamp + 1000;
 
   for (let i = 0; i < total; i++) {
-    const time = i / SAMPLES_PER_SECOND;
+    const time = sampleTime(i);
     await seekTo(time);
     if (!stillCurrent()) return;
 
@@ -578,7 +588,8 @@ function smoothPoses(raw, cuts) {
 // dianalisis, kita ambil posisi di tengah-tengahnya (interpolasi), supaya gerakan mulus.
 function poseAt(poses, time) {
   if (!poses.length) return null;
-  const position = Math.max(0, time * SAMPLES_PER_SECOND);
+  // Kebalikan dari sampleTime(): dari waktu video ke nomor sampel (boleh pecahan).
+  const position = Math.max(0, time * SAMPLES_PER_SECOND - SAMPLE_OFFSET);
   const i = Math.min(Math.floor(position), poses.length - 1);
   const a = poses[i];
   const b = poses[Math.min(i + 1, poses.length - 1)];
@@ -615,7 +626,7 @@ video.addEventListener("pause", updatePlayButton);
 video.addEventListener("ended", updatePlayButton);
 
 // Tombol fase: jeda video, lalu lompat ke frame fase itu.
-// Nomor frame dibagi jumlah frame per detik = waktu dalam detik.
+// sampleTime() mengubah nomor frame menjadi waktu video dalam detik.
 for (const button of phaseButtons) {
   button.addEventListener("click", () => {
     jumpToPhase(button.dataset.phase);
@@ -626,7 +637,7 @@ function jumpToPhase(name) {
   const phases = activeVideo && activeVideo.phases;
   if (!phases) return;
   video.pause();
-  video.currentTime = phases[name] / SAMPLES_PER_SECOND;
+  video.currentTime = sampleTime(phases[name]);
   markActivePhase(name);
   stage.scrollIntoView({ behavior: "smooth", block: "start" });
 }
