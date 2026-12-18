@@ -224,6 +224,28 @@ h2 { margin: 0; font-size: 1.25rem; text-align: center; }
 .summary-number { font-size: 2.4rem; font-weight: 800; line-height: 1.1; }
 .summary-text { color: #a9b8ae; font-size: 0.9rem; }
 
+/* "Fokus latihan": kesalahan yang paling perlu diperhatikan */
+.focus {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #ff6b6b;
+  background: rgba(255, 107, 107, 0.08);
+  text-align: left;
+  font-size: 0.9rem;
+}
+.focus-title { font-weight: 700; color: #ff6b6b; margin-bottom: 4px; }
+.focus-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.focus-tags span {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #2a1d1d;
+  color: #ffb3b3;
+  font-weight: 600;
+}
+.focus.clean { border-color: #2e9e5b; background: rgba(57, 255, 136, 0.06); }
+.focus.clean .focus-title { color: #39ff88; }
+
 .score { width: 100%; display: flex; flex-direction: column; gap: 10px; }
 .score-head { display: flex; justify-content: space-between; align-items: baseline; }
 .score-head h2 { margin: 0; font-size: 1.15rem; }

@@ -1,9 +1,11 @@
 // Penilaian swing: mengukur beberapa hal dari kerangka tubuh, lalu memberi nilai 0–100.
 //
 // Tidak semua hal bisa diukur dari semua sudut kamera:
-//   - Dari SAMPING  : kita bisa melihat bungkuk punggung, tekukan lutut, dan apakah pinggul maju.
-//   - Dari DEPAN/BELAKANG: kita bisa melihat lebar kaki, geser kepala, geser pinggul, finish.
-//   - Dari SERONG   : hanya tempo dan kepala.
+//   - Dari sudut mana pun (kecuali atas): tempo, overswing, chicken wing, finish ditahan.
+//     (Lengan yang lurus selalu tampak lurus dari sudut mana pun, jadi lengan yang tampak
+//     MENEKUK memang menekuk.)
+//   - Dari SAMPING  : bungkuk punggung, tekukan lutut, early extension, over the top, lutut belakang.
+//   - Dari DEPAN/BELAKANG: lebar kaki, sway, reverse pivot, geser pinggul, finish di kaki depan.
 //   - Dari ATAS     : TIDAK dinilai. Dari atas, tangan bergerak menjauhi kamera saat downswing,
 //                     jadi di gambar tangan tampak diam dan waktunya terukur salah.
 //
@@ -12,6 +14,7 @@
 
 const NOSE = 0;
 const L_SHOULDER = 11, R_SHOULDER = 12;
+const L_ELBOW = 13, R_ELBOW = 14;
 const L_WRIST = 15, R_WRIST = 16;
 const L_HIP = 23, R_HIP = 24;
 const L_KNEE = 25, R_KNEE = 26;
@@ -43,6 +46,7 @@ export function scoreSwing(poses, phases, angle, aspect) {
     const ratio = backFrames / downFrames;
     metrics.push({
       name: "Tempo (backswing : downswing)",
+      short: ratio < 2.5 ? "Tempo terburu-buru" : "Tempo terlalu lambat",
       value: `${ratio.toFixed(1)} : 1`,
       ideal: "2,5–3,5 : 1",
       score: rangeScore(ratio, 2.5, 3.5, 1.5, 5),
@@ -63,6 +67,7 @@ export function scoreSwing(poses, phases, angle, aspect) {
     const moved = dist(address[NOSE], impact[NOSE]) / torso;
     metrics.push({
       name: "Kepala stabil (Address → Impact)",
+      short: "Kepala bergerak",
       value: `bergeser ${percent(moved)} panjang badan`,
       ideal: "di bawah 10%",
       score: rangeScore(moved, 0, 0.1, 0, 0.35),
@@ -72,12 +77,67 @@ export function scoreSwing(poses, phases, angle, aspect) {
     });
   }
 
+  // ---------- KESALAHAN UMUM (semua sudut dari darat) ----------
+  // Sisi DEPAN (lead) = sisi badan yang menghadap target: kiri untuk pegolf kanan, kanan untuk
+  // pegolf kidal. Dideteksi otomatis: saat Top, tangan berada di atas bahu BELAKANG.
+  const lead = leadSide(top);
+  const LS = lead === "kiri"
+    ? { shoulder: L_SHOULDER, elbow: L_ELBOW, wrist: L_WRIST }
+    : { shoulder: R_SHOULDER, elbow: R_ELBOW, wrist: R_WRIST };
+  const trailKnee = lead === "kiri" ? [R_HIP, R_KNEE, R_ANKLE] : [L_HIP, L_KNEE, L_ANKLE];
+
+  const armTop = armAngle(top, LS);
+  if (armTop !== null) {
+    metrics.push({
+      name: "Lengan depan lurus saat Top",
+      short: "Overswing",
+      value: `${Math.round(armTop)}°`,
+      ideal: "di atas 145° (180° = lurus)",
+      score: rangeScore(armTop, 145, 180, 100, 180),
+      phase: "top",
+      tip: "Lengan depan menekuk di Top. Ini tanda overswing: ayunan jadi terlalu panjang dan sulit dikontrol. Berhenti di Top saat lengan depan masih lurus, dan dapatkan panjang ayunan dari putaran badan.",
+      explain: "Lengan depan yang lurus menjaga lebar ayunan dan jarak tangan ke bola tetap sama.",
+    });
+  }
+
+  // Di sekitar Impact gerakan sangat cepat, sehingga di video 30 fps gambar lengan kabur dan
+  // titik siku sering melompat-lompat. Jadi kita hanya menilai kalau titik lengan JELAS dan
+  // STABIL di beberapa frame setelah Impact. Kalau tidak, ukuran ini dilewati.
+  const armAfter = steadyArmAngle(poses, phases.impact + 1, phases.impact + 6, LS, aspect);
+  if (armAfter !== null) {
+    metrics.push({
+      name: "Lengan depan lurus setelah Impact",
+      short: "Chicken wing",
+      value: `${Math.round(armAfter)}°`,
+      ideal: "di atas 145° (180° = lurus)",
+      score: rangeScore(armAfter, 145, 180, 100, 180),
+      phase: "impact",
+      tip: "Siku depan menekuk dan 'keluar' setelah Impact (chicken wing). Biasanya karena badan berhenti berputar. Teruskan putaran badan ke arah target dan biarkan kedua lengan memanjang setelah bola.",
+      explain: "Chicken wing membuat muka stik terbuka sehingga bola sering melenceng ke kanan (slice) dan kehilangan jarak.",
+    });
+  }
+
+  const hold = finishHold(poses, phases.finish, torso, aspect);
+  if (hold !== null) {
+    metrics.push({
+      name: "Finish ditahan dengan seimbang",
+      short: "Keseimbangan finish",
+      value: `diam ${hold.toFixed(1)} detik`,
+      ideal: "1 detik atau lebih",
+      score: rangeScore(hold, 1, 99, 0.2, 99),
+      phase: "finish",
+      tip: "Finish tidak ditahan, badan masih bergerak atau goyang. Latih menahan posisi Finish sampai bola mendarat.",
+      explain: "Kalau kamu bisa diam di Finish, berarti keseimbangan terjaga sepanjang ayunan.",
+    });
+  }
+
   // ---------- DARI SAMPING ----------
   if (view === "samping") {
     const tiltAddress = spineTilt(address);
     const tiltImpact = spineTilt(impact);
     metrics.push({
       name: "Bungkuk punggung saat Address",
+      short: "Postur Address",
       value: `${Math.round(tiltAddress)}°`,
       ideal: "25°–45°",
       score: rangeScore(tiltAddress, 25, 45, 5, 65),
@@ -92,6 +152,7 @@ export function scoreSwing(poses, phases, angle, aspect) {
     if (flex !== null) {
       metrics.push({
         name: "Tekukan lutut saat Address",
+        short: "Lutut saat Address",
         value: `${Math.round(flex)}°`,
         ideal: "15°–30°",
         score: rangeScore(flex, 15, 30, 0, 50),
@@ -106,6 +167,7 @@ export function scoreSwing(poses, phases, angle, aspect) {
     const change = Math.abs(tiltImpact - tiltAddress);
     metrics.push({
       name: "Sudut punggung terjaga sampai Impact",
+      short: tiltImpact < tiltAddress ? "Early extension" : "Kehilangan postur",
       value: `berubah ${Math.round(change)}°`,
       ideal: "di bawah 6°",
       score: rangeScore(change, 0, 6, 0, 20),
@@ -124,6 +186,7 @@ export function scoreSwing(poses, phases, angle, aspect) {
     const forward = ((hipI.x - hipA.x) * towardBall) / torso;
     metrics.push({
       name: "Pinggul tidak maju ke bola",
+      short: "Pinggul maju (early extension)",
       value: forward > 0 ? `maju ${percent(forward)} panjang badan` : "tidak maju",
       ideal: "di bawah 10%",
       score: rangeScore(forward, -1, 0.1, -1, 0.4),
@@ -131,6 +194,40 @@ export function scoreSwing(poses, phases, angle, aspect) {
       tip: "Pinggul maju ke arah bola saat Impact. Bayangkan bokong tetap menempel di dinding di belakangmu.",
       explain: "Pinggul yang maju membuat ruang untuk tangan hilang dan sering menyebabkan pukulan melenceng.",
     });
+
+    // Over the top: bandingkan posisi tangan saat NAIK dan saat TURUN di ketinggian yang sama
+    // (setengah jalan antara Address dan Top). Kalau saat turun tangan lebih ke arah bola
+    // (lebih "ke luar"), itu over the top.
+    const path = handPathGap(poses, phases, aspect);
+    if (path !== null) {
+      const outward = (path * towardBall) / torso;
+      metrics.push({
+        name: "Jalur tangan saat downswing",
+        short: "Over the top",
+        value: outward > 0 ? `${percent(outward)} lebih ke luar daripada saat naik` : "turun dari dalam",
+        ideal: "tidak lebih ke luar (di bawah 5%)",
+        score: rangeScore(outward, -1, 0.05, -1, 0.35),
+        phase: "top",
+        tip: "Tangan turun lebih ke luar (ke arah bola) daripada saat naik: over the top. Ini penyebab utama slice dan pull. Mulai downswing dengan pinggul, biarkan tangan 'jatuh' dulu ke bawah sebelum berputar.",
+        explain: "Ayunan yang turun dari dalam membuat stik datang ke bola dengan jalur yang benar.",
+      });
+    }
+
+    const kneeA = jointFlex(address, trailKnee);
+    const kneeT = jointFlex(top, trailKnee);
+    if (kneeA !== null && kneeT !== null) {
+      const lost = kneeA - kneeT;
+      metrics.push({
+        name: "Lutut belakang tetap ditekuk saat Top",
+        short: "Lutut belakang lurus",
+        value: lost > 0 ? `tekukan berkurang ${Math.round(lost)}°` : "tetap ditekuk",
+        ideal: "berkurang kurang dari 8°",
+        score: rangeScore(lost, -90, 8, -90, 25),
+        phase: "top",
+        tip: "Lutut belakang menjadi lurus saat backswing. Pinggul jadi berputar terlalu banyak dan badan naik. Jaga tekukan lutut belakang seperti saat Address.",
+        explain: "Lutut belakang yang tetap ditekuk menjadi 'pegas' tempat badan berputar dan menyimpan tenaga.",
+      });
+    }
   }
 
   // ---------- DARI DEPAN / BELAKANG ----------
@@ -143,6 +240,7 @@ export function scoreSwing(poses, phases, angle, aspect) {
     const stance = Math.abs(address[L_ANKLE].x - address[R_ANKLE].x) / shoulderWidth;
     metrics.push({
       name: "Lebar kaki saat Address",
+      short: "Lebar kaki",
       value: `${stance.toFixed(1)}× lebar bahu`,
       ideal: "1,0–1,6×",
       score: rangeScore(stance, 1.0, 1.6, 0.5, 2.4),
@@ -154,23 +252,45 @@ export function scoreSwing(poses, phases, angle, aspect) {
     });
 
     if (view === "depan") {
-      const sway = Math.abs(top[NOSE].x - address[NOSE].x) / shoulderWidth;
+      // Positif = kepala bergeser KE ARAH target saat backswing (reverse pivot).
+      // Negatif = menjauhi target. Sedikit menjauhi target masih wajar.
+      const head = ((top[NOSE].x - address[NOSE].x) * toTarget) / shoulderWidth;
       metrics.push({
-        name: "Kepala tidak bergeser saat backswing",
-        value: `bergeser ${percent(sway)} lebar bahu`,
-        ideal: "di bawah 20%",
-        score: rangeScore(sway, 0, 0.2, 0, 0.6),
+        name: "Kepala saat backswing",
+        short: head > 0.1 ? "Reverse pivot" : "Kepala sway",
+        value: head > 0
+          ? `bergeser ${percent(head)} lebar bahu ke arah target`
+          : `bergeser ${percent(-head)} lebar bahu menjauhi target`,
+        ideal: "sedikit menjauhi target (0–25%)",
+        score: rangeScore(head, -0.25, 0.1, -0.7, 0.45),
         phase: "top",
-        tip: "Kepala bergeser ke samping saat backswing (sway). Putar badan di tempat, jangan menggeser badan.",
-        explain: "Badan yang bergeser harus kembali tepat ke posisi semula, dan itu sulit dilakukan dengan konsisten.",
+        tip: head > 0.1
+          ? "Kepala dan badan atas condong ke arah target saat Top (reverse pivot). Berat badan jadi di kaki depan saat backswing. Biarkan badan berputar di atas kaki belakang."
+          : "Kepala bergeser jauh menjauhi target saat backswing (sway). Putar badan di tempat, jangan menggeser badan ke samping.",
+        explain: "Kepala yang hampir diam di backswing memudahkan kembali ke posisi yang sama saat Impact.",
       });
     }
+
+    const hipT = mid(top[L_HIP], top[R_HIP]);
+    const hipA0 = mid(address[L_HIP], address[R_HIP]);
+    const hipSway = ((hipT.x - hipA0.x) * -toTarget) / shoulderWidth;
+    metrics.push({
+      name: "Pinggul tidak bergeser ke belakang saat backswing",
+      short: "Sway pinggul",
+      value: hipSway > 0 ? `bergeser ${percent(hipSway)} lebar bahu menjauhi target` : "tidak bergeser",
+      ideal: "di bawah 15%",
+      score: rangeScore(hipSway, -1, 0.15, -1, 0.5),
+      phase: "top",
+      tip: "Pinggul bergeser menjauhi target saat backswing (sway). Bayangkan ada dinding di sisi luar kaki belakang, lalu putar pinggul tanpa menyentuh dinding itu.",
+      explain: "Pinggul yang bergeser harus bergeser kembali, sehingga titik terendah ayunan jadi tidak konsisten.",
+    });
 
     const hipA = mid(address[L_HIP], address[R_HIP]);
     const hipI = mid(impact[L_HIP], impact[R_HIP]);
     const shift = ((hipI.x - hipA.x) * toTarget) / shoulderWidth;
     metrics.push({
       name: "Pinggul bergeser ke arah target saat Impact",
+      short: shift < 0.05 ? "Berat badan tertinggal" : "Pinggul terlalu bergeser",
       value: `${shift >= 0 ? "" : "mundur "}${percent(Math.abs(shift))} lebar bahu`,
       ideal: "5%–45%",
       score: rangeScore(shift, 0.05, 0.45, -0.3, 0.9),
@@ -187,6 +307,7 @@ export function scoreSwing(poses, phases, angle, aspect) {
     const overLead = Math.abs(hipF.x - leadAnkle.x) / shoulderWidth;
     metrics.push({
       name: "Berat badan di kaki depan saat Finish",
+      short: "Finish di kaki belakang",
       value: `pinggul ${percent(overLead)} lebar bahu dari kaki depan`,
       ideal: "di bawah 30%",
       score: rangeScore(overLead, 0, 0.3, 0, 1),
@@ -199,7 +320,18 @@ export function scoreSwing(poses, phases, angle, aspect) {
   if (!metrics.length) return null;
   for (const m of metrics) m.score = Math.round(m.score);
   const total = Math.round(metrics.reduce((sum, m) => sum + m.score, 0) / metrics.length);
-  return { total, grade: gradeText(total), metrics };
+  return { total, grade: gradeText(total), metrics, focus: focusList(metrics), lead };
+}
+
+// Kesalahan yang paling perlu diperhatikan: nilai di bawah 70, yang terburuk dulu (maksimal 3).
+export function focusList(metrics) {
+  const names = [];
+  for (const m of [...metrics].sort((a, b) => a.score - b.score)) {
+    if (m.score >= 70 || names.includes(m.short)) continue;
+    names.push(m.short);
+    if (names.length === 3) break;
+  }
+  return names;
 }
 
 // Gabungkan nilai dari beberapa video menjadi satu nilai (rata-rata semua ukuran).
@@ -207,7 +339,7 @@ export function combineScores(scores) {
   const all = scores.filter(Boolean).flatMap((s) => s.metrics);
   if (!all.length) return null;
   const total = Math.round(all.reduce((sum, m) => sum + m.score, 0) / all.length);
-  return { total, grade: gradeText(total), count: all.length };
+  return { total, grade: gradeText(total), count: all.length, focus: focusList(all) };
 }
 
 export function gradeText(score) {
@@ -244,6 +376,101 @@ function kneeFlex(pose) {
   if (!legs.length) return null;
   const flexes = legs.map(([h, k, a]) => 180 - angleAt(pose[h], pose[k], pose[a]));
   return flexes.reduce((s, f) => s + f, 0) / flexes.length;
+}
+
+// Sisi depan pemain ("kiri" untuk pegolf kanan). Saat Top, tangan dekat bahu BELAKANG.
+// Kalau tidak jelas, anggap pegolf kanan (paling umum).
+function leadSide(top) {
+  const hands = mid(top[L_WRIST], top[R_WRIST]);
+  const toLeft = dist(hands, top[L_SHOULDER]);
+  const toRight = dist(hands, top[R_SHOULDER]);
+  const shoulders = dist(top[L_SHOULDER], top[R_SHOULDER]);
+  if (Math.abs(toLeft - toRight) < shoulders * 0.2) return "kiri";
+  return toRight < toLeft ? "kiri" : "kanan";
+}
+
+// Sudut siku (180° = lengan lurus). null kalau lengan tidak terlihat jelas.
+function armAngle(pose, side) {
+  const ids = [side.shoulder, side.elbow, side.wrist];
+  if (ids.some((i) => (pose[i].visibility ?? 1) < 0.5)) return null;
+  return angleAt(pose[side.shoulder], pose[side.elbow], pose[side.wrist]);
+}
+
+// Tekukan sendi (0° = lurus) untuk [pangkal, sendi, ujung], null kalau tidak terlihat jelas.
+function jointFlex(pose, [a, b, c]) {
+  if ([a, b, c].some((i) => (pose[i].visibility ?? 1) < 0.5)) return null;
+  return 180 - angleAt(pose[a], pose[b], pose[c]);
+}
+
+// Sudut siku rata-rata (nilai tengah) di frame `from`..`to`, hanya kalau titik lengan jelas
+// (keyakinan ≥ 0,6) di minimal 3 frame dan angkanya tidak melompat-lompat lebih dari 40°.
+function steadyArmAngle(poses, from, to, side, aspect) {
+  const angles = [];
+  for (let i = from; i <= to; i++) {
+    const p = poses[i];
+    if (!p) continue;
+    const ids = [side.shoulder, side.elbow, side.wrist];
+    if (ids.some((j) => (p[j].visibility ?? 1) < 0.6)) continue;
+    const scaled = ids.map((j) => ({ x: p[j].x * aspect, y: p[j].y }));
+    angles.push(angleAt(scaled[0], scaled[1], scaled[2]));
+  }
+  if (angles.length < 3) return null;
+  if (Math.max(...angles) - Math.min(...angles) > 40) return null;
+  return median(angles);
+}
+
+// Berapa detik tangan diam di posisi Finish. null kalau video berakhir terlalu cepat untuk tahu.
+// Posisi Finish = nilai tengah 10 frame pertama. Tangan boleh bergerak sedikit (sepertiga
+// panjang badan), dan gangguan 1–2 frame diabaikan.
+function finishHold(poses, finish, torso, aspect) {
+  const FPS = 30;
+  const handAt = (i) => poses[i] && {
+    x: ((poses[i][L_WRIST].x + poses[i][R_WRIST].x) / 2) * aspect,
+    y: (poses[i][L_WRIST].y + poses[i][R_WRIST].y) / 2,
+  };
+  const first = [];
+  for (let i = finish; i < Math.min(poses.length, finish + 10); i++) if (handAt(i)) first.push(handAt(i));
+  if (!first.length) return null;
+  const anchor = { x: median(first.map((h) => h.x)), y: median(first.map((h) => h.y)) };
+  const tolerance = Math.max(0.03, torso * 0.35);
+  let lastInside = finish;
+  let misses = 0;
+  for (let i = finish + 1; i < poses.length; i++) {
+    const h = handAt(i);
+    const inside = h && Math.hypot(h.x - anchor.x, h.y - anchor.y) <= tolerance;
+    if (inside) { lastInside = i; misses = 0; }
+    else if (++misses >= 3) break;
+  }
+  const seconds = (lastInside - finish) / FPS;
+  // Video habis padahal tangan masih diam dan belum 1 detik: tidak bisa dinilai.
+  if (lastInside >= poses.length - 3 && seconds < 1) return null;
+  return seconds;
+}
+
+// Selisih posisi mendatar tangan saat TURUN dibanding saat NAIK, di ketinggian setengah jalan
+// antara Address dan Top. Positif = saat turun tangan lebih ke kanan gambar.
+function handPathGap(poses, phases, aspect) {
+  const hand = (i) => poses[i] && {
+    x: ((poses[i][L_WRIST].x + poses[i][R_WRIST].x) / 2) * aspect,
+    y: (poses[i][L_WRIST].y + poses[i][R_WRIST].y) / 2,
+  };
+  const a = hand(phases.address), t = hand(phases.top);
+  if (!a || !t || a.y - t.y < 0.05) return null;
+  const level = (a.y + t.y) / 2;
+  // Cari titik saat tangan melewati `level`, lalu ambil posisi x di antara dua frame.
+  const cross = (from, to, goingUp) => {
+    for (let i = from; i < to; i++) {
+      const p = hand(i), q = hand(i + 1);
+      if (!p || !q) continue;
+      const crossed = goingUp ? p.y > level && q.y <= level : p.y < level && q.y >= level;
+      if (crossed) return p.x + ((q.x - p.x) * (level - p.y)) / (q.y - p.y);
+    }
+    return null;
+  };
+  const up = cross(phases.address, phases.top, true);
+  const down = cross(phases.top, phases.impact, false);
+  if (up === null || down === null) return null;
+  return down - up;
 }
 
 // Sudut di titik b, antara garis b→a dan b→c (dalam derajat).

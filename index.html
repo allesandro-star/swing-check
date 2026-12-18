@@ -5,9 +5,9 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=10" = nomor versi. Naikkan angkanya (di sini, di bawah, dan di import app.js)
+  <!-- "?v=13" = nomor versi. Naikkan angkanya (di sini, di bawah, dan di import app.js)
        setiap kali file diubah, supaya browser tidak memakai salinan lama yang tersimpan. -->
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <main>
@@ -85,6 +85,8 @@
           <h2 id="score-title">Penilaian</h2>
           <span id="score-total" class="score-total"></span>
         </div>
+        <!-- Kesalahan yang paling perlu diperhatikan -->
+        <div id="score-focus" class="focus" hidden></div>
         <ul id="score-list" class="score-list"></ul>
         <p class="hint">Ketuk sebuah baris untuk melihat momennya di video.
           Penilaian ini perkiraan dari kamera HP, bukan pengganti pelatih.</p>
@@ -93,6 +95,6 @@
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=10"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>

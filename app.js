@@ -18,9 +18,9 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases } from "./phases.js?v=10";
-import { detectCameraAngle } from "./angle.js?v=10";
-import { scoreSwing, combineScores } from "./score.js?v=10";
+import { findSwingPhases } from "./phases.js?v=13";
+import { detectCameraAngle } from "./angle.js?v=13";
+import { scoreSwing, combineScores } from "./score.js?v=13";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -75,6 +75,7 @@ const scoreEl = document.getElementById("score");
 const scoreTitle = document.getElementById("score-title");
 const scoreTotal = document.getElementById("score-total");
 const scoreList = document.getElementById("score-list");
+const scoreFocus = document.getElementById("score-focus");
 
 let poseLandmarker = null; // model AI, setelah selesai dimuat
 let chosenFiles = [];      // file yang dipilih di layar Unggah (null = kotak belum diisi)
@@ -414,13 +415,31 @@ function showSummary() {
   summaryEl.innerHTML = `
     <div class="summary-number ${scoreClass(combined.total)}">${combined.total}</div>
     <div class="summary-text">Skor gabungan · ${combined.grade} ·
-      ${combined.count} ukuran dari ${scored} video</div>`;
+      ${combined.count} ukuran dari ${scored} video</div>
+    <div class="focus"></div>`;
+  fillFocus(summaryEl.querySelector(".focus"), combined.focus);
   summaryEl.hidden = false;
+}
+
+// Kotak "Fokus latihan": daftar kesalahan terpenting, atau pesan hijau kalau tidak ada.
+function fillFocus(box, focus) {
+  box.hidden = false;
+  box.classList.toggle("clean", !focus.length);
+  box.innerHTML = focus.length
+    ? `<div class="focus-title">Fokus latihan</div><div class="focus-tags"></div>`
+    : `<div class="focus-title">Tidak ada kesalahan besar yang terdeteksi 👍</div>`;
+  const tags = box.querySelector(".focus-tags");
+  for (const name of focus) {
+    const tag = document.createElement("span");
+    tag.textContent = name;
+    tags.appendChild(tag);
+  }
 }
 
 // Daftar penilaian untuk video yang sedang tampil.
 function showScore(entry) {
   scoreList.innerHTML = "";
+  scoreFocus.hidden = true;
   if (!entry.phases) {
     scoreEl.hidden = true;
     return;
@@ -441,6 +460,7 @@ function showScore(entry) {
   scoreTitle.textContent = `Penilaian ${entry.label}`;
   scoreTotal.textContent = `${entry.score.total} · ${entry.score.grade}`;
   scoreTotal.className = `score-total ${scoreClass(entry.score.total)}`;
+  fillFocus(scoreFocus, entry.score.focus);
   for (const metric of entry.score.metrics) {
     const color = scoreClass(metric.score);
     const item = document.createElement("li");
