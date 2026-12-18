@@ -5,9 +5,11 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=16" = nomor versi. Naikkan angkanya (di sini, di bawah, dan di import app.js)
-       setiap kali file diubah, supaya browser tidak memakai salinan lama yang tersimpan. -->
-  <link rel="stylesheet" href="style.css?v=16">
+  <!-- "?v=17" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+       memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (2 tempat), dan
+       di baris "import" app.js, phases.js, angle.js, score.js. Halaman tes (tests/) memeriksa
+       bahwa semuanya sama. -->
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <main>
@@ -69,7 +71,7 @@
 
       <div id="controls" class="controls" hidden>
         <button id="play-button" type="button">Jeda</button>
-        <button id="slow-button" type="button">Gerak lambat 0.25x</button>
+        <button id="slow-button" type="button">Gerak lambat 0,25×</button>
       </div>
 
       <!-- 4 tombol fase swing: ketuk untuk lompat ke momen itu -->
@@ -106,6 +108,6 @@
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>

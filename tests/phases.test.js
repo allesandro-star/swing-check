@@ -4,19 +4,22 @@
 // Setiap baris hijau = lulus, merah = gagal. Jalankan lagi setiap kali phases.js diubah,
 // supaya ketahuan kalau perubahan itu merusak sesuatu yang tadinya sudah benar.
 //
-// Ada tiga kelompok tes:
+// Ada empat kelompok tes:
 //   1. Swing BUATAN: gerakan tangan yang kita karang sendiri, jadi jawabannya pasti.
 //   2. Video ASLI: angka posisi tubuh dari tiga video sungguhan (folder data/). Yang disimpan
 //      hanya ANGKA posisi 6 titik tubuh per frame, bukan videonya. Hasilnya dibandingkan
 //      dengan patokan yang dilihat frame demi frame di video aslinya.
 //   3. KETAHANAN: data video asli diberi gangguan kecil secara acak. Hasilnya harus tetap
 //      swing yang sama. Ini menjaga supaya hasil yang benar bukan karena kebetulan.
+//   4. DUA TAHAP: aplikasi membaca video secara kasar dulu (1 dari setiap 3 frame), lalu
+//      rapat hanya di sekitar swing. Hasilnya harus sama dengan membaca semua frame.
 
 // `h` = alat bantu dari helper.js. `fresh` = tambahan "?t=..." supaya browser selalu
 // mengambil phases.js yang terbaru, bukan salinan lama.
 export default async function run(h, fresh) {
-  const { findSwingPhases, findSwingCandidates } = await import("../phases.js" + fresh);
-  const { test, expectNear, round, ADDRESS, FINISH, hold, move, easeIn, swingPath, expected } = h;
+  const { findSwingPhases, findSwingCandidates, fillGaps, denseWindow, insideWindow } =
+    await import("../phases.js" + fresh);
+  const { test, expectNear, expectEqual, round, ADDRESS, FINISH, hold, move, easeIn, swingPath, expected } = h;
 
   // ---------- 1. SWING BUATAN ----------
   // Ubah jalur tangan menjadi "pose" seperti keluaran MediaPipe (hanya titik yang dipakai).
@@ -102,6 +105,69 @@ export default async function run(h, fresh) {
     const far = { x: 0.9, y: 0.6 };
     const got = findSwingPhases(toPoses([...hold(ADDRESS, 30), ...move(ADDRESS, far, 20), ...hold(far, 30)]));
     if (got) throw new Error("seharusnya null, dapat " + JSON.stringify(got));
+  });
+
+  // ---------- 4. DUA TAHAP ----------
+  // Meniru app.js. `poses` = hasil kalau SEMUA frame dibaca.
+  //   Tahap 1: hanya 1 dari setiap 3 frame yang "dibaca" (mulai dari frame `offset`), sisanya
+  //            diisi oleh fillGaps. Dari situ dicari kira-kira di mana swing-nya.
+  //   Tahap 2: frame di sekitar swing dibaca semua; di luar itu tetap kasar.
+  // Hasilnya: { got: fase dari data campuran itu, range: bagian yang dibaca rapat, read: jumlah frame dibaca }.
+  function twoPass(poses, aspect, offset) {
+    const total = poses.length;
+    const sampled = new Array(total);
+    let read = 0;
+    for (let i = offset; i < total; i += 3) { sampled[i] = poses[i]; read++; }
+    const rough = findSwingPhases(fillGaps(sampled), [], aspect);
+    if (!rough) return { got: null, range: null, read };
+    const range = denseWindow(rough, total);
+    for (let i = range.from; i <= range.to; i++) sampled[i] = poses[i];
+    read += range.to - range.from + 1;
+    return { got: findSwingPhases(fillGaps(sampled), [], aspect), range, read };
+  }
+  // Periksa dua tahap untuk ketiga kemungkinan frame awal. Hasilnya teks ringkasan.
+  function checkTwoPass(poses, aspect) {
+    const full = findSwingPhases(poses, [], aspect);
+    if (!full) throw new Error("swing tidak terdeteksi walau semua frame dibaca");
+    const total = poses.length;
+    let most = 0;
+    for (let offset = 0; offset < 3; offset++) {
+      const { got, range, read } = twoPass(poses, aspect, offset);
+      const where = `(tahap kasar mulai frame ${offset})`;
+      if (!got) throw new Error(`swing tidak ketemu ${where}`);
+      if (!insideWindow(got, range, total)) throw new Error(`swing di luar bagian yang dibaca rapat ${where}`);
+      // Waktu teliti harus sama dengan hasil membaca semua frame (selisih di bawah 0,2 frame).
+      for (const phase of ["address", "top", "impact"]) {
+        expectNear(`${phase} ${where}`, got.timing[phase], full.timing[phase], 0.2);
+      }
+      most = Math.max(most, read);
+    }
+    return `hasil sama; paling banyak ${most} dari ${total} frame dibaca ` +
+      `(hemat ${Math.round((1 - most / total) * 100)}%)`;
+  }
+
+  test("Dua tahap: frame yang belum dibaca diisi di antara dua tetangganya", () => {
+    const at = (x) => { const pose = []; pose[15] = { x, y: 0.5 }; pose[16] = { x, y: 0.5 }; return pose; };
+    const poses = new Array(8);
+    poses[1] = at(0.1);
+    poses[4] = at(0.4);
+    poses[5] = null;   // sudah dibaca, tapi tidak ada orang
+    const filled = fillGaps(poses);
+    expectEqual("jumlah frame", filled.length, 8);
+    expectNear("frame 0 (sebelum yang pertama dibaca)", filled[0][15].x, 0.1, 1e-9);
+    expectNear("frame 2 (sepertiga jalan)", filled[2][15].x, 0.2, 1e-9);
+    expectNear("frame 3 (dua pertiga jalan)", filled[3][15].x, 0.3, 1e-9);
+    expectEqual("frame 5 tetap kosong", filled[5], null);
+    expectEqual("frame 7 (setelah yang terakhir dibaca) ikut kosong", filled[7], null);
+    if (poses[2] !== undefined) throw new Error("daftar aslinya ikut berubah");
+  });
+
+  test("Dua tahap: swing buatan memberi hasil yang sama dengan membaca semua frame", () =>
+    checkTwoPass(toPoses([...hold(ADDRESS, 90), ...swingPath(), ...hold(FINISH, 90)]), 1));
+
+  test("Dua tahap: tidak ada swing → tahap kasar juga tidak menemukan apa-apa", () => {
+    const { got, range } = twoPass(toPoses(hold(ADDRESS, 240)), 1, 0);
+    if (got || range) throw new Error("seharusnya tidak ada swing");
   });
 
   // ---------- VIDEO SLOW-MOTION ----------
@@ -211,6 +277,20 @@ export default async function run(h, fresh) {
         if (candidate.impactDist > 0.35) throw new Error(`tangan tidak jelas kembali (${round(candidate.impactDist)})`);
         return `tangan kembali sampai ${Math.round(candidate.impactDist * 100)}% dari jarak Top`;
       });
+
+      test(`${label}, data "${variant}": Finish ketemu segera setelah swing`, () => {
+        // Finish = tangan sampai di atas dan melambat, biasanya 0,3–0,6 detik setelah Impact.
+        // Tes ini menjaga supaya Finish tidak "ketemu" jauh kemudian (misalnya saat pemain
+        // sudah menurunkan stik), yang pernah terjadi di Video 1.
+        const got = findSwingPhases(data.poses, [], data.aspek);
+        const after = (got.finish - got.impact) / data.sampelPerDetik;
+        if (!(after >= 0.2 && after <= 0.8)) throw new Error(`Finish ${round(after)} detik setelah Impact`);
+        return `Finish ${round(after)} detik setelah Impact`;
+      });
+
+      // ---------- 4. DUA TAHAP ----------
+      test(`${label}, data "${variant}": analisis dua tahap memberi hasil yang sama`, () =>
+        checkTwoPass(data.poses, data.aspek));
     }
   }
 }

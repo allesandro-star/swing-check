@@ -1,0 +1,38 @@
+// Tes untuk hal-hal yang menyangkut SELURUH proyek, bukan satu file saja.
+
+export default async function run(h, fresh) {
+  const { test, expectEqual } = h;
+  const { SAMPLES_PER_SECOND } = await import("../util.js" + fresh);
+
+  // Nomor versi "?v=17" ditulis di beberapa file (lihat keterangan di index.html). Kalau ada
+  // satu yang lupa dinaikkan, browser bisa mencampur file baru dengan salinan lama.
+  const files = ["index.html", "app.js", "phases.js", "angle.js", "score.js"];
+  let texts = null;
+  try {
+    texts = await Promise.all(files.map((file) => fetch(`../${file}${fresh}`).then((r) => r.text())));
+  } catch (err) {
+    // Biarkan null: tes di bawah akan melaporkannya.
+  }
+
+  test("Proyek: nomor versi (?v=) sama di semua file", () => {
+    if (!texts) throw new Error("file aplikasi tidak bisa dibuka");
+    const found = []; // misalnya "app.js: 17"
+    const versions = new Set();
+    files.forEach((file, i) => {
+      for (const match of texts[i].matchAll(/\?v=(\d+)/g)) {
+        found.push(`${file}: ${match[1]}`);
+        versions.add(match[1]);
+      }
+    });
+    if (versions.size !== 1) throw new Error("nomor versi tidak sama: " + found.join(", "));
+    // index.html (keterangan, style.css, app.js) + 4 import di app.js + 3 file lain.
+    if (found.length < 10) throw new Error(`hanya ketemu di ${found.length} tempat: ` + found.join(", "));
+    return `v=${[...versions][0]} di ${found.length} tempat`;
+  });
+
+  // Semua angka "sekian frame" di phases.js, angle.js, dan score.js disetel untuk 30 sampel
+  // per detik, dan data video asli di folder data/ juga direkam dengan angka itu.
+  test("Proyek: jumlah sampel per detik masih 30 (angka lain belum disetel)", () => {
+    expectEqual("SAMPLES_PER_SECOND di util.js", SAMPLES_PER_SECOND, 30);
+  });
+}

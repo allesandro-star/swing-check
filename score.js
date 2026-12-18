@@ -14,14 +14,22 @@
 //
 // Ukuran yang bertanda `experimental` ditampilkan tapi TIDAK ikut dihitung di skor, karena
 // cara mengukurnya belum cukup teruji.
+//
+// SKOR = rata-rata nilai semua ukuran (yang bukan eksperimental). Setiap ukuran berbobot 1,
+// kecuali yang punya `weight`. Saat ini hanya ada satu pengecualian: "early extension"
+// (badan berdiri dan pinggul maju saat Impact) diukur dengan DUA ukuran, jadi masing-masing
+// diberi bobot setengah. Tanpa itu, satu kesalahan yang sama dihitung dua kali.
+// Bobot lain sengaja tidak dibuat: mana yang "lebih penting" adalah penilaian pelatih, dan
+// angka karangan hanya akan membuat skor terlihat lebih pasti daripada yang sebenarnya.
 
-const NOSE = 0;
-const L_SHOULDER = 11, R_SHOULDER = 12;
-const L_ELBOW = 13, R_ELBOW = 14;
-const L_WRIST = 15, R_WRIST = 16;
-const L_HIP = 23, R_HIP = 24;
-const L_KNEE = 25, R_KNEE = 26;
-const L_ANKLE = 27, R_ANKLE = 28;
+import {
+  SAMPLES_PER_SECOND, median,
+  NOSE, L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST,
+  L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
+} from "./util.js?v=17";
+
+// Label untuk dua ukuran early extension (lihat penjelasan SKOR di atas).
+const HALF_WEIGHT_TAG = "Bobot ½ · bagian dari early extension";
 
 // Downswing sungguhan berlangsung 0,2–0,45 detik. Kalau di video lebih lama dari ini,
 // videonya hampir pasti slow-motion.
@@ -32,11 +40,11 @@ const SLOW_MOTION_DOWNSWING = 0.6;
 // angle   = hasil detectCameraAngle (kita pakai angle.angle: "samping", "depan", ...)
 // aspect  = lebar ÷ tinggi video
 // options = { fps, handed }
-//   fps    : berapa frame yang dianalisis per detik video (bawaan 30)
+//   fps    : berapa frame yang dianalisis per detik video (bawaan: SAMPLES_PER_SECOND di util.js)
 //   handed : "kanan" atau "kidal" kalau pengguna memilih sendiri; kosong = dideteksi otomatis
 export function scoreSwing(poses, phases, angle, aspect, options = {}) {
   if (!phases || !angle || angle.angle === "atas") return null;
-  const fps = options.fps || 30;
+  const fps = options.fps || SAMPLES_PER_SECOND;
 
   // Ambil kerangka di sekitar sebuah frame (nilai tengah 5 frame, supaya tidak goyang),
   // dengan x sudah dikalikan aspect supaya satuannya sama dengan y.
@@ -208,6 +216,10 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       });
     }
 
+    // Early extension punya dua gejala yang kita ukur sendiri-sendiri: badan berdiri (ukuran
+    // ini) dan pinggul maju ke bola (ukuran berikutnya). Keduanya memakai nama pendek yang
+    // sama, supaya di "Fokus latihan" hanya muncul satu kali, dan masing-masing berbobot
+    // setengah, supaya di skor dihitung sebagai satu kesalahan.
     const change = Math.abs(tiltImpact - tiltAddress);
     metrics.push({
       name: "Sudut punggung terjaga sampai Impact",
@@ -215,6 +227,8 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       value: `berubah ${Math.round(change)}°`,
       ideal: "di bawah 6°",
       score: rangeScore(change, 0, 6, 0, 20),
+      weight: 0.5,
+      tag: HALF_WEIGHT_TAG,
       phase: "impact",
       tip: tiltImpact < tiltAddress
         ? "Badan berdiri saat Impact (early extension). Coba pertahankan bungkuk badan sampai bola dipukul."
@@ -230,12 +244,14 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
     const forward = ((hipI.x - hipA.x) * towardBall) / torso;
     metrics.push({
       name: "Pinggul tidak maju ke bola",
-      short: "Pinggul maju (early extension)",
+      short: "Early extension",
       value: forward > 0 ? `maju ${percent(forward)} panjang badan` : "tidak maju",
       ideal: "di bawah 10%",
       score: rangeScore(forward, -1, 0.1, -1, 0.4),
+      weight: 0.5,
+      tag: HALF_WEIGHT_TAG,
       phase: "impact",
-      tip: "Pinggul maju ke arah bola saat Impact. Bayangkan bokong tetap menempel di dinding di belakangmu.",
+      tip: "Pinggul maju ke arah bola saat Impact (early extension). Bayangkan bokong tetap menempel di dinding di belakangmu.",
       explain: "Pinggul yang maju membuat ruang untuk tangan hilang dan sering menyebabkan pukulan melenceng.",
     });
 
@@ -369,9 +385,8 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
   }
 
   for (const m of metrics) m.score = Math.round(m.score);
-  const counted = metrics.filter((m) => !m.experimental); // yang ikut dihitung di skor
-  if (!counted.length) return null;
-  const total = Math.round(counted.reduce((sum, m) => sum + m.score, 0) / counted.length);
+  const total = averageScore(metrics);
+  if (total === null) return null; // tidak ada ukuran yang ikut dihitung
   return {
     total,
     grade: gradeText(total),
@@ -398,12 +413,28 @@ export function focusList(metrics) {
   return names;
 }
 
+// Rata-rata nilai semua ukuran yang ikut dihitung (bukan eksperimental), dengan bobotnya.
+// Contoh: nilai 100 (bobot 1), 40 (bobot ½), 60 (bobot ½) → (100 + 20 + 30) ÷ 2 = 75.
+// Hasilnya null kalau tidak ada ukuran yang ikut dihitung.
+export function averageScore(metrics) {
+  let sum = 0;
+  let weights = 0;
+  for (const m of metrics) {
+    if (m.experimental) continue;
+    const weight = m.weight ?? 1;
+    sum += m.score * weight;
+    weights += weight;
+  }
+  return weights > 0 ? Math.round(sum / weights) : null;
+}
+
 // Gabungkan nilai dari beberapa video menjadi satu nilai (rata-rata semua ukuran).
 export function combineScores(scores) {
-  const all = scores.filter(Boolean).flatMap((s) => s.metrics).filter((m) => !m.experimental);
-  if (!all.length) return null;
-  const total = Math.round(all.reduce((sum, m) => sum + m.score, 0) / all.length);
-  return { total, grade: gradeText(total), count: all.length, focus: focusList(all) };
+  const all = scores.filter(Boolean).flatMap((s) => s.metrics);
+  const total = averageScore(all);
+  if (total === null) return null;
+  const count = all.filter((m) => !m.experimental).length;
+  return { total, grade: gradeText(total), count, focus: focusList(all) };
 }
 
 export function gradeText(score) {
@@ -589,10 +620,6 @@ function mid(a, b) {
 }
 function dist(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
-}
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
 }
 function clamp01(v) {
   return Math.max(0, Math.min(1, v));

@@ -6,7 +6,7 @@
 
 export default async function run(h, fresh) {
   const { findSwingPhases } = await import("../phases.js" + fresh);
-  const { scoreSwing, detectHanded } = await import("../score.js" + fresh);
+  const { scoreSwing, detectHanded, averageScore, combineScores, focusList } = await import("../score.js" + fresh);
   const { test, expectNear, expectEqual, ADDRESS, TOP, swingPath } = h;
 
   // Nomor titik tubuh di MediaPipe.
@@ -65,6 +65,13 @@ export default async function run(h, fresh) {
     return score;
   }
   const metric = (score, short) => score.metrics.find((m) => m.short === short);
+  // Rata-rata berbobot, dihitung sendiri di sini (bukan memakai fungsi dari score.js),
+  // supaya tes ini benar-benar memeriksa hitungannya. Ukuran eksperimental tidak dihitung.
+  const weightedAverage = (metrics) => {
+    const counted = metrics.filter((m) => !m.experimental);
+    const weights = counted.reduce((sum, m) => sum + (m.weight ?? 1), 0);
+    return Math.round(counted.reduce((sum, m) => sum + m.score * (m.weight ?? 1), 0) / weights);
+  };
 
   // ---------- Skor dan ukuran eksperimental ----------
   test("Penilaian: swing buatan dari samping mendapat skor", () => {
@@ -79,10 +86,40 @@ export default async function run(h, fresh) {
     const experimental = score.metrics.filter((m) => m.experimental);
     if (!experimental.length) throw new Error("tidak ada ukuran eksperimental di swing ini");
     for (const m of experimental) if (!m.tag) throw new Error(`"${m.short}" tidak punya label`);
-    const counted = score.metrics.filter((m) => !m.experimental);
-    const average = Math.round(counted.reduce((sum, m) => sum + m.score, 0) / counted.length);
-    expectEqual("skor total", score.total, average);
+    expectEqual("skor total", score.total, weightedAverage(score.metrics));
     return `eksperimental: ${experimental.map((m) => m.short).join(", ")}`;
+  });
+
+  // ---------- Bobot: satu kesalahan tidak dihitung dua kali ----------
+  test("Skor: rata-rata memakai bobot, ukuran eksperimental tidak dihitung", () => {
+    const metrics = [
+      { score: 100 },
+      { score: 40, weight: 0.5 },
+      { score: 60, weight: 0.5 },
+      { score: 0, experimental: true },
+    ];
+    // (100 + 40 × ½ + 60 × ½) ÷ (1 + ½ + ½) = 75
+    expectEqual("rata-rata", averageScore(metrics), 75);
+    expectEqual("hanya eksperimental → tidak ada skor", averageScore([{ score: 50, experimental: true }]), null);
+    const combined = combineScores([{ metrics }, null, { metrics: [{ score: 25 }] }]);
+    // Dua video digabung: (100 + 20 + 30 + 25) ÷ 3 = 58,3 → 58
+    expectEqual("skor gabungan", combined.total, 58);
+    expectEqual("jumlah ukuran yang dihitung", combined.count, 4);
+  });
+
+  test("Skor: dua ukuran early extension berbobot setengah dan muncul sekali di Fokus latihan", () => {
+    const score = analyze(sideFigure(swingPath()));
+    const half = score.metrics.filter((m) => m.weight === 0.5);
+    expectEqual("jumlah ukuran berbobot setengah", half.length, 2);
+    for (const m of half) if (!m.tag) throw new Error(`"${m.name}" tidak punya label`);
+    // Kalau keduanya bernilai rendah, di Fokus latihan cukup muncul satu kali.
+    const focus = focusList([
+      { short: "Early extension", score: 20 },
+      { short: "Early extension", score: 35 },
+      { short: "Overswing", score: 50 },
+    ]);
+    expectEqual("isi Fokus latihan", focus.join(" | "), "Early extension | Overswing");
+    return half.map((m) => m.name).join(" + ");
   });
 
   test("Penilaian: video dari atas tidak dinilai", () => {
@@ -133,9 +170,7 @@ export default async function run(h, fresh) {
     // Tempo tetap ditampilkan (sebagai perkiraan), tapi tidak ikut dihitung di skor.
     const tempo = score.metrics[0];
     expectEqual("tempo eksperimental", tempo.experimental, true);
-    const counted = score.metrics.filter((m) => !m.experimental);
-    const average = Math.round(counted.reduce((sum, m) => sum + m.score, 0) / counted.length);
-    expectEqual("skor total", score.total, average);
+    expectEqual("skor total", score.total, weightedAverage(score.metrics));
     return `tempo ${tempo.value}`;
   });
 

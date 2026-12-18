@@ -18,13 +18,7 @@
 //     - Bukti kedua: model juga memperkirakan kedalaman (z). Kalau pemain menghadap
 //       kamera, hidung lebih dekat ke kamera daripada bahu (z hidung lebih kecil).
 
-const NOSE = 0;
-const LEFT_SHOULDER = 11;
-const RIGHT_SHOULDER = 12;
-const LEFT_HIP = 23;
-const RIGHT_HIP = 24;
-const LEFT_ANKLE = 27;
-const RIGHT_ANKLE = 28;
+import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=17";
 
 // Batas-batas angka (bisa disetel ulang setelah dicoba dengan lebih banyak video):
 // Kaki lebih pendek dari ini (dibanding badan) = dilihat dari atas.
@@ -56,8 +50,8 @@ export function detectCameraAngle(poses, aspect, phases) {
   for (let i = from; i <= to; i++) {
     const p = poses[i];
     if (!p) continue;
-    const ls = p[LEFT_SHOULDER], rs = p[RIGHT_SHOULDER];
-    const lh = p[LEFT_HIP], rh = p[RIGHT_HIP];
+    const ls = p[L_SHOULDER], rs = p[R_SHOULDER];
+    const lh = p[L_HIP], rh = p[R_HIP];
 
     // Ubah x ke satuan yang sama dengan y (dikalikan aspect), supaya jarak tidak miring.
     const shoulderWidth = Math.abs(ls.x - rs.x) * aspect;
@@ -68,7 +62,7 @@ export function detectCameraAngle(poses, aspect, phases) {
 
     ratios.push(shoulderWidth / torso);
     // Panjang kaki (pinggul ke pergelangan kaki) dibanding panjang badan.
-    const la = p[LEFT_ANKLE], ra = p[RIGHT_ANKLE];
+    const la = p[L_ANKLE], ra = p[R_ANKLE];
     const midAnkle = { x: ((la.x + ra.x) / 2) * aspect, y: (la.y + ra.y) / 2 };
     legRatios.push(Math.hypot(midAnkle.x - midHip.x, midAnkle.y - midHip.y) / torso);
     facingVotes += ls.x > rs.x ? 1 : -1;
@@ -126,9 +120,4 @@ export function detectCameraAngle(poses, aspect, phases) {
     depth: +depth.toFixed(2),
     sideScore: +sideScore.toFixed(2),
   };
-}
-
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
 }
