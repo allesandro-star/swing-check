@@ -18,12 +18,12 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=17";
-import { detectCameraAngle } from "./angle.js?v=17";
-import { scoreSwing, combineScores } from "./score.js?v=17";
+import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=18";
+import { detectCameraAngle } from "./angle.js?v=18";
+import { scoreSwing, combineScores } from "./score.js?v=18";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=17";
+import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=18";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -600,10 +600,15 @@ function showSummary() {
     return;
   }
   const scored = videos.filter((v) => v.score).length;
+  // Cincin skor di kiri (terisi sebesar skornya), keterangan di kanan.
   summaryEl.innerHTML = `
-    <div class="summary-number ${scoreClass(combined.total)}">${combined.total}</div>
-    <div class="summary-text">Skor gabungan · ${combined.grade} ·
-      ${combined.count} ukuran dari ${scored} video</div>
+    <div class="summary-top">
+      <div class="ring ${scoreClass(combined.total)}" style="--p:${combined.total}"><span>${combined.total}</span></div>
+      <div>
+        <div class="summary-grade">${combined.grade}</div>
+        <div class="summary-text">Skor gabungan dari ${combined.count} ukuran di ${scored} video</div>
+      </div>
+    </div>
     <div class="focus"></div>`;
   fillFocus(summaryEl.querySelector(".focus"), combined.focus);
   summaryEl.hidden = false;
@@ -650,34 +655,116 @@ function showScore(entry) {
   scoreTitle.textContent = `Penilaian ${entry.label}`;
   scoreTotal.textContent = `${entry.score.total} · ${entry.score.grade}`;
   scoreTotal.className = `score-total ${scoreClass(entry.score.total)}`;
-  fillFocus(scoreFocus, entry.score.focus);
   if (entry.score.notes.length) {
     scoreNotes.textContent = entry.score.notes.join(" ");
     scoreNotes.hidden = false;
   }
-  for (const metric of entry.score.metrics) {
-    const color = scoreClass(metric.score);
-    const item = document.createElement("li");
-    item.className = metric.experimental ? "metric experimental" : "metric";
-    // Label kecil di bawah nama: ukuran eksperimental, atau ukuran berbobot setengah.
-    const tag = metric.experimental ? `${metric.tag} · tidak masuk skor` : metric.tag;
-    item.innerHTML = `
-      <div class="metric-top"><span></span><span class="${color}">${metric.score}</span></div>
-      ${tag ? `<span class="metric-tag"></span>` : ""}
-      <div class="metric-value"></div>
-      <div class="metric-bar ${color}"><span style="width:${metric.score}%"></span></div>
-      ${metric.score < 85 ? `<div class="metric-tip ${color}"></div>` : ""}
-      <div class="metric-explain"></div>`;
-    // textContent (bukan innerHTML) untuk teks, supaya aman dan rapi.
-    item.querySelector(".metric-top span").textContent = metric.name;
-    if (tag) item.querySelector(".metric-tag").textContent = tag;
-    item.querySelector(".metric-value").textContent = `${metric.value} · ideal ${metric.ideal}`;
-    if (metric.score < 85) item.querySelector(".metric-tip").textContent = metric.tip;
-    item.querySelector(".metric-explain").textContent = metric.explain;
-    // Ketuk baris → lompat ke fase yang diukur.
-    item.addEventListener("click", () => jumpToPhase(metric.phase));
-    scoreList.appendChild(item);
+
+  // Bagi ukuran ke dalam kelompok, supaya yang penting terlihat lebih dulu dan yang sudah
+  // bagus tidak memenuhi layar.
+  const groups = METRIC_GROUPS.map((group) => ({
+    ...group,
+    // Di dalam satu kelompok: nilai paling rendah di atas.
+    metrics: entry.score.metrics.filter(group.test).sort((a, b) => a.score - b.score),
+  }));
+
+  // Tiga angka ringkasan di atas daftar.
+  scoreFocus.className = "overview";
+  scoreFocus.innerHTML = groups.slice(0, 3)
+    .map((g) => `<div><b class="${groupColor(g)}">${g.metrics.length}</b><span>${g.title.toLowerCase()}</span></div>`)
+    .join("");
+  scoreFocus.hidden = false;
+
+  for (const group of groups) {
+    if (!group.metrics.length) continue;
+    const title = document.createElement("li");
+    title.className = "group-title";
+    title.innerHTML = `${group.title} <small>${group.hint}</small>`;
+    scoreList.appendChild(title);
+    for (const metric of group.metrics) {
+      scoreList.appendChild(group.compact ? compactRow(metric) : fullCard(metric, groupColor(group)));
+    }
   }
+}
+
+// Kelompok penilaian. "test" menentukan ukuran mana yang masuk kelompok itu.
+const METRIC_GROUPS = [
+  { title: "Perlu dilatih", hint: "Mulai dari sini.", color: "bad",
+    test: (m) => !m.experimental && m.score < 70 },
+  { title: "Hampir", hint: "Tinggal sedikit lagi.", color: "ok",
+    test: (m) => !m.experimental && m.score >= 70 && m.score < 85 },
+  { title: "Sudah bagus", hint: "Pertahankan. Ketuk untuk detail.", color: "good", compact: true,
+    test: (m) => !m.experimental && m.score >= 85 },
+  { title: "Eksperimental", hint: "Belum cukup teliti, tidak masuk skor.", color: "",
+    test: (m) => m.experimental },
+];
+
+// Warna sebuah kelompok. "Perlu dilatih" jadi merah hanya kalau ada nilai di bawah 50;
+// kalau tidak, kuning tua. Kelompok lain punya warna tetap.
+function groupColor(group) {
+  if (group.color !== "bad") return group.color;
+  return group.metrics.some((m) => m.score < 50) ? "bad" : "ok";
+}
+
+const PHASE_NAMES = { address: "Address", top: "Top", impact: "Impact", finish: "Finish" };
+
+// Tombol kecil "Lihat saat Top": lompat ke momen itu dan gulir ke videonya.
+function seeButton(metric) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "see-button";
+  button.textContent = `▶ Lihat saat ${PHASE_NAMES[metric.phase] || metric.phase}`;
+  button.addEventListener("click", () => {
+    jumpToPhase(metric.phase);
+    stage.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  return button;
+}
+
+// KARTU LENGKAP: nama, nilai, garis nilai, saran, dan "Kenapa penting?" yang bisa dibuka.
+function fullCard(metric, groupColor) {
+  // Warna mengikuti kelompoknya; di "Perlu dilatih", nilai di bawah 50 tetap merah.
+  const color = metric.score < 70 || !groupColor ? scoreClass(metric.score) : groupColor;
+  const item = document.createElement("li");
+  item.className = metric.experimental ? "metric experimental" : "metric";
+  // Label "Eksperimental" tidak perlu diulang: judul kelompoknya sudah mengatakan itu.
+  const tag = metric.tag === "Eksperimental" ? "" : metric.tag;
+  item.innerHTML = `
+    <div class="metric-top"><span class="metric-name"></span><span class="metric-score ${color}">${metric.score}</span></div>
+    <div class="metric-value"><b></b><span></span></div>
+    ${tag ? `<span class="metric-tag"></span>` : ""}
+    <div class="metric-bar ${color}"><span style="width:${metric.score}%"></span></div>
+    ${metric.score < 85 ? `<p class="metric-tip ${color}"><span></span></p>` : ""}
+    <div class="metric-foot">
+      <details class="why"><summary>Kenapa penting?</summary><p></p></details>
+    </div>`;
+  // textContent (bukan innerHTML) untuk teks, supaya aman dan rapi.
+  item.querySelector(".metric-name").textContent = metric.name;
+  item.querySelector(".metric-value b").textContent = metric.value;
+  item.querySelector(".metric-value span").textContent = ` · ideal ${metric.ideal}`;
+  if (tag) item.querySelector(".metric-tag").textContent = tag;
+  if (metric.score < 85) item.querySelector(".metric-tip span").textContent = metric.tip;
+  item.querySelector(".why p").textContent = metric.explain;
+  item.querySelector(".metric-foot").prepend(seeButton(metric));
+  return item;
+}
+
+// BARIS RINGKAS untuk ukuran yang sudah bagus: centang, nama, angka. Ketuk untuk detail.
+function compactRow(metric) {
+  const item = document.createElement("li");
+  item.innerHTML = `
+    <details class="metric compact">
+      <summary><span class="check">✓</span><span class="metric-name"></span><span class="compact-value"></span></summary>
+      <div class="compact-body"><p class="compact-ideal"></p><p class="compact-why"></p></div>
+    </details>`;
+  item.querySelector(".metric-name").textContent = metric.name;
+  // Angka yang panjang hanya ditampilkan di detailnya, supaya nama ukuran tidak terdesak.
+  item.querySelector(".compact-value").textContent = metric.value.length <= 12 ? metric.value : "";
+  item.querySelector(".compact-ideal").textContent =
+    `${metric.value} · ideal ${metric.ideal} · nilai ${metric.score}${metric.tag ? ` · ${metric.tag}` : ""}`;
+  item.querySelector(".compact-why").textContent = metric.explain;
+  item.querySelector(".compact-body").appendChild(seeButton(metric));
+  return item;
 }
 
 // Baris "Pegolf: Otomatis / Kanan / Kidal" dan keterangan di bawahnya.

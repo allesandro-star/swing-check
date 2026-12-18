@@ -5,11 +5,11 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=17" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+  <!-- "?v=18" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
        memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (2 tempat), dan
        di baris "import" app.js, phases.js, angle.js, score.js. Halaman tes (tests/) memeriksa
        bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
   <main>
@@ -101,13 +101,12 @@
         <!-- Catatan tentang video ini (misalnya: video slow-motion). Diisi oleh app.js. -->
         <div id="score-notes" class="notes" hidden></div>
         <ul id="score-list" class="score-list"></ul>
-        <p class="hint">Ketuk sebuah baris untuk melihat momennya di video.
-          Penilaian ini perkiraan dari kamera HP, bukan pengganti pelatih.</p>
+        <p class="hint">Penilaian ini perkiraan dari kamera HP, bukan pengganti pelatih.</p>
       </section>
     </section>
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=17"></script>
+  <script type="module" src="app.js?v=18"></script>
 </body>
 </html>
