@@ -18,9 +18,9 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases } from "./phases.js?v=15";
-import { detectCameraAngle } from "./angle.js?v=15";
-import { scoreSwing, combineScores } from "./score.js?v=15";
+import { findSwingPhases } from "./phases.js?v=16";
+import { detectCameraAngle } from "./angle.js?v=16";
+import { scoreSwing, combineScores } from "./score.js?v=16";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -86,6 +86,9 @@ const scoreTitle = document.getElementById("score-title");
 const scoreTotal = document.getElementById("score-total");
 const scoreList = document.getElementById("score-list");
 const scoreFocus = document.getElementById("score-focus");
+const scoreNotes = document.getElementById("score-notes");
+const handedButtons = document.querySelectorAll("#handed button");
+const handedNote = document.getElementById("handed-note");
 
 let poseLandmarker = null; // model AI, setelah selesai dimuat
 let chosenFiles = [];      // file yang dipilih di layar Unggah (null = kotak belum diisi)
@@ -97,6 +100,26 @@ let busy = false;          // sedang menganalisis sebuah video?
 let session = 0;           // naik setiap kali analisis baru dimulai, supaya analisis lama berhenti
 let finishedSession = -1;  // sesi terakhir yang semua videonya sudah selesai
 let lastTimestamp = 0;     // MediaPipe butuh waktu (timestamp) yang selalu naik
+
+// Pegolf kanan atau kidal: "auto" (ditebak dari video), "kanan", atau "kidal".
+// Pilihan ini disimpan di browser HP ini saja (localStorage), supaya tidak perlu memilih
+// lagi setiap kali membuka aplikasi. Tidak ada yang dikirim ke mana pun.
+const HANDED_KEY = "swing-check-pegolf";
+let handedChoice = "auto";
+try {
+  const saved = localStorage.getItem(HANDED_KEY);
+  if (saved === "kanan" || saved === "kidal") handedChoice = saved;
+} catch (err) {
+  // Penyimpanan browser tidak tersedia (misalnya mode privat): pakai "auto" saja.
+}
+
+// Hitung penilaian sebuah video dengan pilihan pegolf yang sekarang.
+function scoreEntry(entry) {
+  return scoreSwing(entry.poses, entry.phases, entry.detected, entry.aspect, {
+    fps: SAMPLES_PER_SECOND,
+    handed: handedChoice === "auto" ? null : handedChoice,
+  });
+}
 
 // 3. Muat model pose sejak awal (di latar belakang), supaya siap saat dibutuhkan.
 //    Coba pakai chip grafis HP (GPU) dulu karena lebih cepat, kalau gagal pakai CPU.
@@ -187,6 +210,7 @@ analyzeButton.addEventListener("click", () => {
     state: "antri", // "antri" → "analisis" → "selesai" (atau "gagal")
     progress: 0,
     poses: [],
+    aspect: 1,   // lebar ÷ tinggi video, diisi saat dianalisis
     phases: null,
     detected: null,
     score: null,
@@ -379,10 +403,10 @@ async function analyzeVideo(entry) {
   }
 
   entry.poses = smoothPoses(raw, cuts);
-  entry.phases = findSwingPhases(entry.poses, cuts);
-  const aspect = video.videoWidth / video.videoHeight;
-  entry.detected = detectCameraAngle(entry.poses, aspect, entry.phases);
-  entry.score = scoreSwing(entry.poses, entry.phases, entry.detected, aspect);
+  entry.aspect = video.videoWidth / video.videoHeight;
+  entry.phases = findSwingPhases(entry.poses, cuts, entry.aspect);
+  entry.detected = detectCameraAngle(entry.poses, entry.aspect, entry.phases);
+  entry.score = scoreEntry(entry);
   entry.seconds = (performance.now() - startClock) / 1000;
   entry.duration = video.duration;
   entry.state = "selesai";
@@ -399,9 +423,11 @@ async function showResult(entry) {
   const loaded = await loadIntoPlayer(entry);
   if (!loaded) return;
   const angle = entry.detected ? angleText(entry.detected) : "tidak ada orang";
+  // toFixed(1) = satu angka di belakang koma; titik diganti koma (cara menulis di Indonesia).
+  const seconds = (value) => value.toFixed(1).replace(".", ",");
   statusEl.textContent =
-    `${entry.label}: sudut ${angle}. Video ${entry.duration.toFixed(1)} detik, ` +
-    `dianalisis dalam ${entry.seconds.toFixed(1)} detik (model ${MODEL_TYPE}).` +
+    `${entry.label}: sudut ${angle}. Video ${seconds(entry.duration)} detik, ` +
+    `dianalisis dalam ${seconds(entry.seconds)} detik (model ${MODEL_TYPE}).` +
     (entry.phases ? "" : " Fase swing tidak terdeteksi.");
   showScore(entry);
   startPlayback();
@@ -450,6 +476,8 @@ function fillFocus(box, focus) {
 function showScore(entry) {
   scoreList.innerHTML = "";
   scoreFocus.hidden = true;
+  scoreNotes.hidden = true;
+  showHanded(entry);
   if (!entry.phases) {
     scoreEl.hidden = true;
     return;
@@ -471,12 +499,17 @@ function showScore(entry) {
   scoreTotal.textContent = `${entry.score.total} · ${entry.score.grade}`;
   scoreTotal.className = `score-total ${scoreClass(entry.score.total)}`;
   fillFocus(scoreFocus, entry.score.focus);
+  if (entry.score.notes.length) {
+    scoreNotes.textContent = entry.score.notes.join(" ");
+    scoreNotes.hidden = false;
+  }
   for (const metric of entry.score.metrics) {
     const color = scoreClass(metric.score);
     const item = document.createElement("li");
-    item.className = "metric";
+    item.className = metric.experimental ? "metric experimental" : "metric";
     item.innerHTML = `
       <div class="metric-top"><span></span><span class="${color}">${metric.score}</span></div>
+      ${metric.experimental ? `<span class="metric-tag">${metric.tag} · tidak masuk skor</span>` : ""}
       <div class="metric-value"></div>
       <div class="metric-bar ${color}"><span style="width:${metric.score}%"></span></div>
       ${metric.score < 85 ? `<div class="metric-tip ${color}"></div>` : ""}
@@ -490,6 +523,43 @@ function showScore(entry) {
     item.addEventListener("click", () => jumpToPhase(metric.phase));
     scoreList.appendChild(item);
   }
+}
+
+// Baris "Pegolf: Otomatis / Kanan / Kidal" dan keterangan di bawahnya.
+function showHanded(entry) {
+  for (const button of handedButtons) {
+    button.classList.toggle("active", button.dataset.handed === handedChoice);
+  }
+  const score = entry.score;
+  if (!score) {
+    handedNote.textContent = "";
+  } else if (score.handedChosen) {
+    handedNote.textContent = `Dinilai sebagai pegolf ${score.handed} (pilihanmu).`;
+  } else if (score.handedSure) {
+    handedNote.textContent = `Terdeteksi: pegolf ${score.handed}. Kalau salah, pilih sendiri di atas.`;
+  } else {
+    handedNote.textContent =
+      `Kurang yakin pegolf kanan atau kidal, jadi dianggap ${score.handed}. Pilih sendiri di atas supaya pasti.`;
+  }
+}
+
+// Pilihan pegolf diganti: simpan, lalu hitung ulang penilaian SEMUA video. Videonya tidak
+// perlu dianalisis ulang, karena kerangkanya sudah tersimpan.
+for (const button of handedButtons) {
+  button.addEventListener("click", () => {
+    handedChoice = button.dataset.handed;
+    try {
+      localStorage.setItem(HANDED_KEY, handedChoice);
+    } catch (err) {
+      // Tidak bisa disimpan: pilihan tetap berlaku sampai halaman ditutup.
+    }
+    for (const entry of videos) {
+      if (entry.state === "selesai") entry.score = scoreEntry(entry);
+    }
+    updateVideoTabs();
+    if (finishedSession === session) showSummary();
+    if (activeVideo && activeVideo.state === "selesai") showScore(activeVideo);
+  });
 }
 
 // Tampilkan tombol-tombol, lalu putar video dari awal.

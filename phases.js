@@ -1,8 +1,10 @@
 // Mencari 4 fase swing dari hasil analisis pose (satu pose per frame).
 //
-//   Address = tangan diam di bawah (sekitar pinggul), tepat sebelum swing dimulai
-//   Top     = puncak backswing: tangan sudah jauh, lalu berhenti sesaat dan berbalik arah
-//   Impact  = tangan kembali paling dekat ke posisi Address (saat stik mengenai bola)
+//   Address = saat tangan TERAKHIR benar-benar diam di bawah (sekitar pinggul), tepat sebelum
+//             backswing dimulai
+//   Top     = puncak backswing: tangan sudah jauh dan berhenti, lalu MULAI turun
+//   Impact  = tangan kembali ke dekat posisi Address dan berada di titik terendah
+//             (saat stik mengenai bola)
 //   Finish  = tangan jauh lagi dan diam cukup lama
 //
 // Patokan utamanya adalah momen tangan bergerak CEPAT (downswing), karena itu selalu ada di
@@ -15,6 +17,9 @@
 // CALON (gerakan-gerakan cepat di video, mulai dari yang tercepat), dan hanya menerima calon
 // yang bentuknya masuk akal sebagai swing. Kalau tidak ada yang masuk akal, hasilnya null
 // ("swing tidak terdeteksi"), lebih baik daripada memberi nilai dari momen yang salah.
+//
+// Caranya dua tahap: pertama cari swing-nya dengan waktu yang masih kasar (langkah 1–4),
+// lalu perhalus waktu Address, Top, dan Impact (langkah 5), karena tempo dihitung dari situ.
 
 const LEFT_WRIST = 15;
 const RIGHT_WRIST = 16;
@@ -64,21 +69,37 @@ const CLEAN_IMPACT_DIST = 0.35;
 // kembali sampai kurang dari 60% jarak terjauhnya, itu bukan backswing (lihat backDip di bawah).
 const MIN_BACK_DIP = 0.6;
 
+// --- Waktu yang lebih teliti (dipakai untuk tempo) ---
+// Tangan dianggap "benar-benar diam" kalau kecepatannya di bawah 5% dari kecepatan tertinggi
+// (sepertiga dari batas "diam" biasa di atas).
+const REALLY_STILL_RATIO = 0.05;
+
 // `cuts` = nomor frame tempat video berganti adegan (misalnya video gabungan dari media sosial).
 // Video dipotong di titik-titik itu, setiap potongan dianalisis sendiri, lalu kita pilih
 // potongan dengan swing paling jelas (gerakan tangan tercepat).
-export function findSwingPhases(poses, cuts = []) {
+//
+// `aspect` = lebar ÷ tinggi video. Posisi dari MediaPipe berupa bagian dari lebar (x) dan
+// bagian dari tinggi (y) gambar, jadi di video tegak (lebar < tinggi) jarak mendatar tampak
+// lebih besar daripada aslinya. Dengan mengalikan x dengan `aspect`, jarak mendatar dan
+// tegak memakai satuan yang sama.
+export function findSwingPhases(poses, cuts = [], aspect = 1) {
   const bounds = [0, ...cuts.filter((c) => c > 0 && c < poses.length), poses.length];
   let best = null;
   for (let s = 0; s < bounds.length - 1; s++) {
     const start = bounds[s];
-    const result = findInSegment(poses.slice(start, bounds[s + 1]));
+    const result = findInSegment(poses.slice(start, bounds[s + 1]), aspect);
     if (result && (!best || result.peakSpeed > best.peakSpeed)) {
       best = {
         address: result.address + start,
         top: result.top + start,
         impact: result.impact + start,
         finish: result.finish + start,
+        // Waktu yang lebih teliti (boleh pecahan, misalnya 104,3), dipakai untuk tempo.
+        timing: {
+          address: result.timing.address + start,
+          top: result.timing.top + start,
+          impact: result.timing.impact + start,
+        },
         peakSpeed: result.peakSpeed,
       };
     }
@@ -90,8 +111,8 @@ export function findSwingPhases(poses, cuts = []) {
 
 // Untuk pengecekan: semua calon di satu potongan video, dari yang tercepat, beserta alasan
 // kalau ditolak (`problem`).
-export function findSwingCandidates(poses) {
-  const track = trackHands(poses);
+export function findSwingCandidates(poses, aspect = 1) {
+  const track = trackHands(poses, aspect);
   if (!track) return [];
   const { speed } = track;
   const fastest = speed[indexOfMax(speed, 0, speed.length - 1)];
@@ -103,13 +124,13 @@ export function findSwingCandidates(poses) {
 // Mencari fase swing di satu potongan video (tanpa pergantian adegan):
 // calon tercepat yang "bersih" (tangan jelas kembali ke posisi Address saat Impact).
 // Kalau tidak ada yang bersih, calon tercepat yang masih masuk akal.
-function findInSegment(poses) {
-  const sensible = findSwingCandidates(poses).filter((c) => !c.problem);
+function findInSegment(poses, aspect) {
+  const sensible = findSwingCandidates(poses, aspect).filter((c) => !c.problem);
   return sensible.find((c) => c.impactDist <= CLEAN_IMPACT_DIST) || sensible[0] || null;
 }
 
 // 1. Posisi tangan di setiap frame, seberapa RENDAH tangan dibanding badan, dan kecepatannya.
-function trackHands(poses) {
+function trackHands(poses, aspect) {
   //    low = 0 di bahu, 1 di pinggul (lebih dari 1 = di bawah pinggul, kurang dari 0 = di atas bahu).
   //    Frame tanpa pose memakai nilai terakhir yang diketahui.
   const hands = [];
@@ -119,7 +140,7 @@ function trackHands(poses) {
   for (const pose of poses) {
     if (pose) {
       last = {
-        x: (pose[LEFT_WRIST].x + pose[RIGHT_WRIST].x) / 2,
+        x: ((pose[LEFT_WRIST].x + pose[RIGHT_WRIST].x) / 2) * aspect,
         y: (pose[LEFT_WRIST].y + pose[RIGHT_WRIST].y) / 2,
       };
       const shoulderY = (pose[LEFT_SHOULDER].y + pose[RIGHT_SHOULDER].y) / 2;
@@ -145,7 +166,8 @@ function trackHands(poses) {
     const a = rawSpeed[Math.max(0, i - 1)], b = rawSpeed[i], c = rawSpeed[Math.min(n - 1, i + 1)];
     return (a + b + c) / 3;
   });
-  return { hands, low, speed };
+  // `step` = kecepatan tanpa dirata-rata, untuk mencari waktu yang lebih teliti.
+  return { hands, low, speed, step: rawSpeed };
 }
 
 // 2. Calon downswing: puncak-puncak kecepatan tangan, dari yang tercepat.
@@ -234,7 +256,8 @@ function phasesAroundPeak(track, peak) {
 
 // 4. Cari Top, Impact, dan Finish kalau Address adalah bagian diam `runStart`..`runEnd`
 //    dan momen tercepatnya `peak`. Lalu periksa: masuk akal sebagai swing?
-function phasesFromAddress({ hands, speed }, peak, runStart, runEnd) {
+function phasesFromAddress(track, peak, runStart, runEnd) {
+  const { hands, speed } = track;
   const n = hands.length;
   const peakSpeed = speed[peak];
   const still = peakSpeed * STILL_RATIO;
@@ -300,7 +323,124 @@ function phasesFromAddress({ hands, speed }, peak, runStart, runEnd) {
   else if (backDip < MIN_BACK_DIP) problem = "tangan sudah bolak-balik sebelum Top";
   else if (impactDist > MAX_IMPACT_DIST) problem = "tangan tidak kembali ke posisi awal";
 
-  return { peak, peakSpeed, address, top, impact, finish, problem, tooClose, backDip, impactDist };
+  const result = { peak, peakSpeed, address, top, impact, finish, problem, tooClose, backDip, impactDist };
+  if (problem) return result;
+
+  // Swing-nya masuk akal. Sekarang perhalus ketiga waktunya (lihat exactTiming di bawah).
+  // Nomor frame yang ditampilkan adalah pembulatan dari waktu teliti itu.
+  const timing = exactTiming(track, { address, top, impact, peakSpeed });
+  result.timing = timing;
+  result.address = Math.min(runEnd, Math.max(0, Math.round(timing.address)));
+  result.top = Math.round(timing.top);
+  result.impact = Math.round(timing.impact);
+  result.finish = Math.max(finish, result.impact);
+  return result;
+}
+
+// 5. WAKTU YANG LEBIH TELITI untuk Address, Top, dan Impact.
+//
+//    Langkah-langkah di atas menemukan swing-nya, tapi waktunya masih kasar. Diperiksa frame
+//    demi frame di video asli, ada tiga kesalahan yang selalu ke arah yang sama:
+//      - Address terlambat: awal backswing sangat pelan, jadi baru terhitung "bergerak"
+//        setelah 0,1–0,2 detik.
+//      - Top terlalu awal: tangan sampai di atas lalu "mengambang" sebentar sementara stik
+//        masih bergerak. Stik baru berbalik arah di AKHIR jeda itu, bukan di awalnya.
+//      - Impact meleset: tangan paling dekat ke posisi Address tidak persis saat stik
+//        mengenai bola. Yang lebih tepat: saat tangan berada di titik TERENDAH.
+//    Hasilnya boleh pecahan (misalnya 104,3 = sepertiga jalan dari frame 104 ke 105).
+//    Kalau salah satu tidak bisa dihitung dengan baik, dipakai waktu kasarnya.
+function exactTiming({ hands, step }, { address, top, impact, peakSpeed }) {
+  const timing = {
+    address: takeawayStart(hands, address, top - address, peakSpeed * REALLY_STILL_RATIO),
+    top: downswingStart(step, top, impact),
+    impact: lowestPoint(hands, top, impact),
+  };
+  const inOrder = timing.address < timing.top - 1 && timing.top < timing.impact - 1;
+  return inOrder ? timing : { address, top, impact };
+}
+
+// Address = saat tangan TERAKHIR benar-benar diam sebelum backswing.
+// Kita mundur dari `runEnd` (saat tangan masih "cukup diam") melewati bagian awal backswing
+// yang pelan, sampai ketemu dua frame berturut-turut yang benar-benar diam.
+// Mundurnya dibatasi: paling jauh selama backswing (kasar) itu sendiri, minimal 10 frame.
+// Dengan begitu gerakan persiapan jauh sebelum swing tidak ikut terhitung.
+//
+// "Diam" di sini diukur dari PERPINDAHAN BERSIH selama 4 frame (dari 2 frame sebelum sampai
+// 2 frame sesudah), bukan dari kecepatan frame ke frame. Alasannya: titik tangan dari
+// MediaPipe selalu sedikit bergetar. Getaran itu bolak-balik, jadi perpindahan bersihnya
+// hampir nol, sedangkan gerakan sungguhan (walau pelan) terus menumpuk ke satu arah.
+function takeawayStart(hands, runEnd, backFrames, reallyStill) {
+  const last = hands.length - 1;
+  const net = (i) => {
+    const a = hands[Math.max(0, i - 2)], b = hands[Math.min(last, i + 2)];
+    return Math.hypot(b.x - a.x, b.y - a.y) / 4;
+  };
+  // Waktu (pecahan) saat perpindahan melewati `level`, di antara frame i dan i + 1.
+  const crossing = (i, level) => i + (level - net(i)) / (net(i + 1) - net(i));
+
+  const limit = Math.max(1, runEnd - Math.max(10, backFrames));
+  for (let i = runEnd; i >= limit; i--) {
+    if (net(i) > reallyStill || net(i - 1) > reallyStill) continue;
+    if (!(net(i + 1) > reallyStill)) return i + 1;
+    const moving = crossing(i, reallyStill); // saat gerakan melewati batas "benar-benar diam"
+
+    // Saat batas itu terlewati, tangan sebenarnya sudah mulai bergerak sedikit sebelumnya.
+    // Makin pelan awal backswing-nya, makin jauh selisihnya. Jadi kita lihat berapa lama
+    // gerakannya naik dari 1× batas ke 2× batas, lalu mundur SETENGAH dari waktu itu
+    // (paling banyak 1,5 frame).
+    let j = i;
+    while (j < last && net(j + 1) < 2 * reallyStill) j++;
+    if (j === last) return moving;
+    const doubled = crossing(j, 2 * reallyStill);
+    return Math.max(limit - 1, moving - Math.min(3, doubled - moving) / 2);
+  }
+  return runEnd;
+}
+
+// Top = saat tangan MULAI turun.
+// Saat downswing, kecepatan tangan naik hampir lurus dari nol sampai tercepat. Kita ambil
+// dua titik di kenaikan itu (saat kecepatannya 25% dan 75% dari yang tercepat), tarik garis
+// lurus lewat keduanya, dan lihat di mana garis itu menyentuh nol: itulah awal downswing.
+function downswingStart(step, top, impact) {
+  let fastest = top + 1;
+  for (let i = top + 1; i <= impact; i++) if (step[i] > step[fastest]) fastest = i;
+  const max = step[fastest];
+  if (!(max > 0)) return top;
+
+  // Mundur dari frame `from` sampai kecepatannya turun di bawah `level`, lalu hitung waktu
+  // persisnya di antara dua frame. (step[i] adalah kecepatan di sekitar waktu "i − 0,5".)
+  const crossing = (level, from) => {
+    for (let i = from; i >= 1; i--) {
+      if (step[i - 1] < level) {
+        return { frame: i, time: i - 1.5 + (level - step[i - 1]) / (step[i] - step[i - 1]) };
+      }
+    }
+    return null;
+  };
+  const high = crossing(max * 0.75, fastest);
+  const low = high && crossing(max * 0.25, high.frame);
+  if (!low) return top;
+  const start = low.time - (high.time - low.time) / 2;
+  // Tidak mungkin sebelum tangan berhenti di atas, atau setelah momen tercepat.
+  return Math.min(fastest - 1, Math.max(top - 1, start));
+}
+
+// Impact = saat tangan di titik TERENDAH (y paling besar; y = 0 ada di atas gambar),
+// dicari di sekitar saat tangan paling dekat ke posisi Address.
+// Kalau di situ tidak ada titik terendah yang jelas (misalnya video dari atas, di mana
+// "bawah" di gambar bukan bawah sungguhan), dipakai waktu kasarnya.
+function lowestPoint(hands, top, impact) {
+  const reach = Math.max(3, Math.ceil((impact - top) * 0.35));
+  const from = Math.max(top + 1, impact - reach);
+  const to = Math.min(hands.length - 1, impact + reach);
+  let lowest = from;
+  for (let i = from; i <= to; i++) if (hands[i].y > hands[lowest].y) lowest = i;
+  if (lowest === from || lowest === to) return impact;
+  // Titik terendah yang sebenarnya ada di antara frame: perkirakan dengan lengkungan
+  // (parabola) lewat tiga frame di sekitarnya.
+  const before = hands[lowest - 1].y, here = hands[lowest].y, after = hands[lowest + 1].y;
+  const bend = before - 2 * here + after;
+  return bend < 0 ? lowest + (0.5 * (before - after)) / bend : lowest;
 }
 
 // Frame pertama (mulai dari `from`) di mana tangan diam STILL_FRAMES frame berturut-turut.

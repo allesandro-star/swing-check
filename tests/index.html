@@ -29,12 +29,26 @@
 </head>
 <body>
   <h1>Tes Swing Check</h1>
-  <p>Halaman ini memeriksa pencari fase swing (<code>phases.js</code>) dengan swing buatan dan
-     data dari video asli. Buka lagi setiap kali <code>phases.js</code> diubah.
+  <p>Halaman ini memeriksa pencari fase swing (<code>phases.js</code>) dan penilaian
+     (<code>score.js</code>) dengan swing buatan dan data dari video asli. Buka lagi setiap
+     kali salah satu file itu diubah.
      <a href="../">← Kembali ke aplikasi</a></p>
   <div id="summary">Menjalankan tes...</div>
   <ul id="results"></ul>
-  <!-- "?t=..." supaya browser selalu mengambil file tes yang terbaru, bukan salinan lama -->
-  <script type="module">import("./phases.test.js?t=" + Date.now());</script>
+  <script type="module">
+    // "?t=..." supaya browser selalu mengambil file yang terbaru, bukan salinan lama.
+    const fresh = "?t=" + Date.now();
+    const helper = await import("./helper.js" + fresh);
+    try {
+      for (const file of ["phases.test.js", "score.test.js"]) {
+        const tests = await import("./" + file + fresh);
+        await tests.default(helper, fresh);
+      }
+    } catch (err) {
+      // File tesnya sendiri rusak (misalnya salah ketik): tampilkan sebagai tes yang gagal.
+      helper.test("Menjalankan file tes", () => { throw err; });
+    }
+    helper.showResults();
+  </script>
 </body>
 </html>

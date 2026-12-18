@@ -247,6 +247,41 @@ h2 { margin: 0; font-size: 1.25rem; text-align: center; }
 .focus.clean .focus-title { color: #39ff88; }
 
 .score { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+/* Pilihan pegolf kanan / kidal */
+.handed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.9rem; color: #a9b8ae; }
+.handed button {
+  padding: 6px 12px;
+  border: 1px solid #2e9e5b;
+  border-radius: 999px;
+  background: transparent;
+  color: #f2f5f3;
+  font: inherit;
+}
+.handed button.active { background: #2e9e5b; font-weight: 700; }
+#handed-note { text-align: left; }
+
+/* Catatan tentang video (misalnya slow-motion) */
+.notes {
+  padding: 10px 12px;
+  border: 1px solid #b58a1b;
+  border-radius: 12px;
+  background: rgba(255, 200, 60, 0.07);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+/* Ukuran eksperimental: tampil lebih redup, dengan label kecil */
+.metric.experimental { opacity: 0.75; }
+.metric-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #24332a;
+  font-size: 0.75rem;
+  color: #a9b8ae;
+}
+
 .score-head { display: flex; justify-content: space-between; align-items: baseline; }
 .score-head h2 { margin: 0; font-size: 1.15rem; }
 .score-total { font-size: 1.4rem; font-weight: 800; }

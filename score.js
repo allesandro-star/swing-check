@@ -11,6 +11,9 @@
 //
 // Setiap ukuran punya "rentang ideal". Di dalam rentang = 100. Makin jauh di luar, makin kecil
 // nilainya sampai 0. Angka-angka ideal ini adalah patokan umum pelatih golf, bukan aturan mutlak.
+//
+// Ukuran yang bertanda `experimental` ditampilkan tapi TIDAK ikut dihitung di skor, karena
+// cara mengukurnya belum cukup teruji.
 
 const NOSE = 0;
 const L_SHOULDER = 11, R_SHOULDER = 12;
@@ -20,12 +23,20 @@ const L_HIP = 23, R_HIP = 24;
 const L_KNEE = 25, R_KNEE = 26;
 const L_ANKLE = 27, R_ANKLE = 28;
 
-// poses  = kerangka per frame
-// phases = { address, top, impact, finish } (nomor frame)
-// angle  = hasil detectCameraAngle (kita pakai angle.angle: "samping", "depan", ...)
-// aspect = lebar ÷ tinggi video
-export function scoreSwing(poses, phases, angle, aspect) {
+// Downswing sungguhan berlangsung 0,2–0,45 detik. Kalau di video lebih lama dari ini,
+// videonya hampir pasti slow-motion.
+const SLOW_MOTION_DOWNSWING = 0.6;
+
+// poses   = kerangka per frame
+// phases  = { address, top, impact, finish } (nomor frame), plus `timing` (waktu lebih teliti)
+// angle   = hasil detectCameraAngle (kita pakai angle.angle: "samping", "depan", ...)
+// aspect  = lebar ÷ tinggi video
+// options = { fps, handed }
+//   fps    : berapa frame yang dianalisis per detik video (bawaan 30)
+//   handed : "kanan" atau "kidal" kalau pengguna memilih sendiri; kosong = dideteksi otomatis
+export function scoreSwing(poses, phases, angle, aspect, options = {}) {
   if (!phases || !angle || angle.angle === "atas") return null;
+  const fps = options.fps || 30;
 
   // Ambil kerangka di sekitar sebuah frame (nilai tengah 5 frame, supaya tidak goyang),
   // dengan x sudah dikalikan aspect supaya satuannya sama dengan y.
@@ -39,19 +50,49 @@ export function scoreSwing(poses, phases, angle, aspect) {
   const metrics = [];
   const view = angle.angle;
 
+  const notes = []; // catatan untuk pengguna, ditampilkan di atas daftar penilaian
+
   // ---------- TEMPO (semua sudut) ----------
-  const backFrames = phases.top - phases.address;
-  const downFrames = phases.impact - phases.top;
-  if (backFrames > 0 && downFrames > 0) {
+  // Dihitung dari waktu yang lebih teliti (phases.timing), yang boleh berupa pecahan frame.
+  const timing = phases.timing || phases;
+  const backFrames = timing.top - timing.address;
+  const downFrames = timing.impact - timing.top;
+  // Video slow-motion? Di video seperti itu:
+  //   - lama (detik) bukan lama yang sebenarnya, jadi "Finish ditahan" tidak bisa diukur;
+  //   - tempo kurang bisa dipercaya: gerakan per frame sangat kecil sehingga awal backswing
+  //     sulit ditentukan (diuji dengan video asli yang diperlambat 4×), dan di iPhone efek
+  //     slow-motion bisa mulai atau berakhir di tengah swing.
+  // Jadi tempo tetap ditampilkan sebagai perkiraan, tapi tidak ikut dihitung di skor.
+  const slowMotion = downFrames / fps > SLOW_MOTION_DOWNSWING;
+  if (slowMotion) {
+    notes.push(
+      "Video ini tampaknya slow-motion (downswing " + num(downFrames / fps) + " detik; biasanya " +
+      "0,2–0,4 detik). Di video seperti ini waktu sulit diukur dengan tepat, jadi tempo hanya " +
+      "perkiraan dan tidak masuk skor, dan \"Finish ditahan\" tidak dinilai. Untuk hasil " +
+      "paling akurat, pakai video kecepatan normal."
+    );
+  }
+  if (backFrames > 0 && downFrames > 1) {
     const ratio = backFrames / downFrames;
+    // Ketelitian: Top dan Impact masing-masing bisa meleset kira-kira setengah frame, jadi
+    // lama downswing bisa meleset 1 frame. Di video 30 frame per detik downswing hanya
+    // 7–9 frame, jadi 1 frame itu besar pengaruhnya. Kita hitung tempo untuk kedua
+    // kemungkinan (`low` dan `high`), lalu memberi nilai dari angka yang PALING DEKAT ke
+    // rentang ideal. Jadi nilai hanya turun kalau tempo jelas-jelas di luar ideal.
+    const low = backFrames / (downFrames + 1);
+    const high = backFrames / (downFrames - 1);
+    let fair = 3;                    // sebagian kemungkinan ada di dalam rentang ideal
+    if (high < 2.5) fair = high;     // semua kemungkinan di bawah ideal
+    else if (low > 3.5) fair = low;  // semua kemungkinan di atas ideal
     metrics.push({
       name: "Tempo (backswing : downswing)",
-      short: ratio < 2.5 ? "Tempo terburu-buru" : "Tempo terlalu lambat",
-      value: `${ratio.toFixed(1)} : 1`,
+      short: ratio < 3 ? "Tempo terburu-buru" : "Tempo terlalu lambat",
+      value: `${num(ratio)} : 1 (kira-kira ${num(low)}–${num(high)})`,
       ideal: "2,5–3,5 : 1",
-      score: rangeScore(ratio, 2.5, 3.5, 1.5, 5),
+      score: rangeScore(fair, 2.5, 3.5, 1.5, 5),
+      ...(slowMotion ? { experimental: true, tag: "Perkiraan (video slow-motion)" } : {}),
       phase: "top",
-      tip: ratio < 2.5
+      tip: ratio < 3
         ? "Backswing terlalu cepat. Ayunkan ke atas lebih pelan dan tenang, lalu baru percepat ke bawah."
         : "Backswing sangat lambat dibanding downswing. Coba ayunan ke atas yang lebih mengalir.",
       explain: "Pemain profesional rata-rata butuh waktu 3 kali lebih lama untuk naik daripada turun.",
@@ -79,8 +120,10 @@ export function scoreSwing(poses, phases, angle, aspect) {
 
   // ---------- KESALAHAN UMUM (semua sudut dari darat) ----------
   // Sisi DEPAN (lead) = sisi badan yang menghadap target: kiri untuk pegolf kanan, kanan untuk
-  // pegolf kidal. Dideteksi otomatis: saat Top, tangan berada di atas bahu BELAKANG.
-  const lead = leadSide(top);
+  // pegolf kidal. Pengguna bisa memilih sendiri; kalau tidak, dideteksi otomatis.
+  const guess = guessHanded(address, top, torso);
+  const handed = options.handed === "kanan" || options.handed === "kidal" ? options.handed : guess.handed;
+  const lead = handed === "kidal" ? "kanan" : "kiri";
   const LS = lead === "kiri"
     ? { shoulder: L_SHOULDER, elbow: L_ELBOW, wrist: L_WRIST }
     : { shoulder: R_SHOULDER, elbow: R_ELBOW, wrist: R_WRIST };
@@ -117,12 +160,13 @@ export function scoreSwing(poses, phases, angle, aspect) {
     });
   }
 
-  const hold = finishHold(poses, phases.finish, torso, aspect);
+  // Di video slow-motion lama Finish tidak bisa diukur (lihat catatan di atas).
+  const hold = slowMotion ? null : finishHold(poses, phases.finish, torso, aspect, fps);
   if (hold !== null) {
     metrics.push({
       name: "Finish ditahan dengan seimbang",
       short: "Keseimbangan finish",
-      value: `diam ${hold.toFixed(1)} detik`,
+      value: `diam ${num(hold)} detik`,
       ideal: "1 detik atau lebih",
       score: rangeScore(hold, 1, 99, 0.2, 99),
       phase: "finish",
@@ -198,6 +242,9 @@ export function scoreSwing(poses, phases, angle, aspect) {
     // Over the top: bandingkan posisi tangan saat NAIK dan saat TURUN di ketinggian yang sama
     // (setengah jalan antara Address dan Top). Kalau saat turun tangan lebih ke arah bola
     // (lebih "ke luar"), itu over the top.
+    // EKSPERIMENTAL: over the top sebenarnya soal jalur STIK, sedangkan yang bisa kita lihat
+    // hanya jalur TANGAN. Angkanya juga mudah berubah. Jadi ditampilkan sebagai petunjuk
+    // saja dan tidak ikut dihitung di skor.
     const path = handPathGap(poses, phases, aspect);
     if (path !== null) {
       const outward = (path * towardBall) / torso;
@@ -207,25 +254,29 @@ export function scoreSwing(poses, phases, angle, aspect) {
         value: outward > 0 ? `${percent(outward)} lebih ke luar daripada saat naik` : "turun dari dalam",
         ideal: "tidak lebih ke luar (di bawah 5%)",
         score: rangeScore(outward, -1, 0.05, -1, 0.35),
+        experimental: true,
+        tag: "Eksperimental",
         phase: "top",
         tip: "Tangan turun lebih ke luar (ke arah bola) daripada saat naik: over the top. Ini penyebab utama slice dan pull. Mulai downswing dengan pinggul, biarkan tangan 'jatuh' dulu ke bawah sebelum berputar.",
         explain: "Ayunan yang turun dari dalam membuat stik datang ke bola dengan jalur yang benar.",
       });
     }
 
+    // Lutut belakang: yang dinilai adalah tekukan yang TERSISA saat Top, bukan berapa banyak
+    // berkurangnya. Lutut belakang yang sedikit lebih lurus saat backswing itu wajar (pemain
+    // profesional pun begitu); yang jadi masalah kalau sampai lurus terkunci.
     const kneeA = jointFlex(address, trailKnee);
     const kneeT = jointFlex(top, trailKnee);
     if (kneeA !== null && kneeT !== null) {
-      const lost = kneeA - kneeT;
       metrics.push({
         name: "Lutut belakang tetap ditekuk saat Top",
         short: "Lutut belakang lurus",
-        value: lost > 0 ? `tekukan berkurang ${Math.round(lost)}°` : "tetap ditekuk",
-        ideal: "berkurang kurang dari 8°",
-        score: rangeScore(lost, -90, 8, -90, 25),
+        value: `tersisa ${Math.round(kneeT)}° (saat Address ${Math.round(kneeA)}°)`,
+        ideal: "tersisa 10° atau lebih",
+        score: rangeScore(kneeT, 10, 180, 0, 180),
         phase: "top",
-        tip: "Lutut belakang menjadi lurus saat backswing. Pinggul jadi berputar terlalu banyak dan badan naik. Jaga tekukan lutut belakang seperti saat Address.",
-        explain: "Lutut belakang yang tetap ditekuk menjadi 'pegas' tempat badan berputar dan menyimpan tenaga.",
+        tip: "Lutut belakang hampir lurus terkunci saat Top. Pinggul jadi berputar terlalu banyak dan badan naik. Sisakan sedikit tekukan di lutut belakang.",
+        explain: "Lutut belakang yang masih sedikit ditekuk menjadi 'pegas' tempat badan berputar dan menyimpan tenaga.",
       });
     }
   }
@@ -241,7 +292,7 @@ export function scoreSwing(poses, phases, angle, aspect) {
     metrics.push({
       name: "Lebar kaki saat Address",
       short: "Lebar kaki",
-      value: `${stance.toFixed(1)}× lebar bahu`,
+      value: `${num(stance)}× lebar bahu`,
       ideal: "1,0–1,6×",
       score: rangeScore(stance, 1.0, 1.6, 0.5, 2.4),
       phase: "address",
@@ -317,17 +368,30 @@ export function scoreSwing(poses, phases, angle, aspect) {
     });
   }
 
-  if (!metrics.length) return null;
   for (const m of metrics) m.score = Math.round(m.score);
-  const total = Math.round(metrics.reduce((sum, m) => sum + m.score, 0) / metrics.length);
-  return { total, grade: gradeText(total), metrics, focus: focusList(metrics), lead };
+  const counted = metrics.filter((m) => !m.experimental); // yang ikut dihitung di skor
+  if (!counted.length) return null;
+  const total = Math.round(counted.reduce((sum, m) => sum + m.score, 0) / counted.length);
+  return {
+    total,
+    grade: gradeText(total),
+    metrics,
+    focus: focusList(metrics),
+    notes,
+    lead,
+    handed,                               // "kanan" atau "kidal" yang dipakai untuk menilai
+    handedSure: guess.sure,               // apakah deteksi otomatisnya yakin
+    handedChosen: options.handed === handed, // true kalau dipilih sendiri oleh pengguna
+    slowMotion,
+  };
 }
 
 // Kesalahan yang paling perlu diperhatikan: nilai di bawah 70, yang terburuk dulu (maksimal 3).
+// Ukuran eksperimental tidak dimasukkan.
 export function focusList(metrics) {
   const names = [];
   for (const m of [...metrics].sort((a, b) => a.score - b.score)) {
-    if (m.score >= 70 || names.includes(m.short)) continue;
+    if (m.experimental || m.score >= 70 || names.includes(m.short)) continue;
     names.push(m.short);
     if (names.length === 3) break;
   }
@@ -336,7 +400,7 @@ export function focusList(metrics) {
 
 // Gabungkan nilai dari beberapa video menjadi satu nilai (rata-rata semua ukuran).
 export function combineScores(scores) {
-  const all = scores.filter(Boolean).flatMap((s) => s.metrics);
+  const all = scores.filter(Boolean).flatMap((s) => s.metrics).filter((m) => !m.experimental);
   if (!all.length) return null;
   const total = Math.round(all.reduce((sum, m) => sum + m.score, 0) / all.length);
   return { total, grade: gradeText(total), count: all.length, focus: focusList(all) };
@@ -378,15 +442,43 @@ function kneeFlex(pose) {
   return flexes.reduce((s, f) => s + f, 0) / flexes.length;
 }
 
-// Sisi depan pemain ("kiri" untuk pegolf kanan). Saat Top, tangan dekat bahu BELAKANG.
-// Kalau tidak jelas, anggap pegolf kanan (paling umum).
-function leadSide(top) {
-  const hands = mid(top[L_WRIST], top[R_WRIST]);
-  const toLeft = dist(hands, top[L_SHOULDER]);
-  const toRight = dist(hands, top[R_SHOULDER]);
-  const shoulders = dist(top[L_SHOULDER], top[R_SHOULDER]);
-  if (Math.abs(toLeft - toRight) < shoulders * 0.2) return "kiri";
-  return toRight < toLeft ? "kiri" : "kanan";
+// Tebakan pegolf kanan atau kidal untuk sebuah video (dipakai juga oleh tes otomatis).
+export function detectHanded(poses, phases, aspect) {
+  const address = poseNear(poses, phases.address, aspect);
+  const top = poseNear(poses, phases.top, aspect);
+  if (!address || !top) return { handed: "kanan", sure: false };
+  const torso = dist(mid(address[L_SHOULDER], address[R_SHOULDER]), mid(address[L_HIP], address[R_HIP]));
+  return guessHanded(address, top, torso);
+}
+
+// Menebak pegolf kanan atau kidal. Hasilnya { handed: "kanan" | "kidal", sure: true/false }.
+//
+// Saat backswing, tangan pergi ke sisi BELAKANG badan (sisi kanan untuk pegolf kanan, sisi
+// kiri untuk pegolf kidal). Ada dua cara melihatnya, dan masing-masing hanya bisa dipercaya
+// dari sudut kamera tertentu:
+//   A. Saat Top, tangan lebih dekat ke bahu yang mana? (Dekat bahu kanan = pegolf kanan.)
+//      Bagus dari SAMPING: saat Top bahu sudah berputar sehingga kedua bahu tampak terpisah.
+//   B. Dari Address ke Top, tangan bergeser mendatar ke arah bahu yang mana?
+//      Bagus dari DEPAN/BELAKANG: saat Address kedua bahu tampak berjauhan kiri-kanan.
+//      (Dari samping cara ini menyesatkan, karena di gambar tangan bergeser ke belakang
+//      badan, bukan ke kiri atau kanan badan.)
+// Kita pakai cara yang bahunya tampak paling lebar di gambar. Hasil positif = pegolf kanan.
+// Kalau buktinya lemah, dianggap pegolf kanan (paling umum) dengan sure = false.
+function guessHanded(address, top, torso) {
+  if (!(torso > 0)) return { handed: "kanan", sure: false };
+  const handsA = mid(address[L_WRIST], address[R_WRIST]);
+  const handsT = mid(top[L_WRIST], top[R_WRIST]);
+  const widthAtTop = dist(top[L_SHOULDER], top[R_SHOULDER]);
+  const widthAtAddress = Math.abs(address[R_SHOULDER].x - address[L_SHOULDER].x);
+
+  let evidence;
+  if (widthAtTop >= widthAtAddress) {
+    evidence = (dist(handsT, top[L_SHOULDER]) - dist(handsT, top[R_SHOULDER])) / torso;      // cara A
+  } else {
+    const towardRight = Math.sign(address[R_SHOULDER].x - address[L_SHOULDER].x);
+    evidence = ((handsT.x - handsA.x) * towardRight) / torso;                                 // cara B
+  }
+  return { handed: evidence < 0 ? "kidal" : "kanan", sure: Math.abs(evidence) >= 0.15 };
 }
 
 // Sudut siku (180° = lengan lurus). null kalau lengan tidak terlihat jelas.
@@ -422,8 +514,7 @@ function steadyArmAngle(poses, from, to, side, aspect) {
 // Berapa detik tangan diam di posisi Finish. null kalau video berakhir terlalu cepat untuk tahu.
 // Posisi Finish = nilai tengah 10 frame pertama. Tangan boleh bergerak sedikit (sepertiga
 // panjang badan), dan gangguan 1–2 frame diabaikan.
-function finishHold(poses, finish, torso, aspect) {
-  const FPS = 30;
+function finishHold(poses, finish, torso, aspect, fps) {
   const handAt = (i) => poses[i] && {
     x: ((poses[i][L_WRIST].x + poses[i][R_WRIST].x) / 2) * aspect,
     y: (poses[i][L_WRIST].y + poses[i][R_WRIST].y) / 2,
@@ -441,7 +532,7 @@ function finishHold(poses, finish, torso, aspect) {
     if (inside) { lastInside = i; misses = 0; }
     else if (++misses >= 3) break;
   }
-  const seconds = (lastInside - finish) / FPS;
+  const seconds = (lastInside - finish) / fps;
   // Video habis padahal tangan masih diam dan belum 1 detik: tidak bisa dinilai.
   if (lastInside >= poses.length - 3 && seconds < 1) return null;
   return seconds;
@@ -508,4 +599,8 @@ function clamp01(v) {
 }
 function percent(v) {
   return `${Math.round(v * 100)}%`;
+}
+// Angka dengan koma desimal (cara menulis di Indonesia): 2.5 → "2,5".
+function num(v, digits = 1) {
+  return v.toFixed(digits).replace(".", ",");
 }

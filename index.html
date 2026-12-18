@@ -5,9 +5,9 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=15" = nomor versi. Naikkan angkanya (di sini, di bawah, dan di import app.js)
+  <!-- "?v=16" = nomor versi. Naikkan angkanya (di sini, di bawah, dan di import app.js)
        setiap kali file diubah, supaya browser tidak memakai salinan lama yang tersimpan. -->
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
   <main>
@@ -22,7 +22,8 @@
     <!-- LAYAR 1: pilih berapa video -->
     <section id="screen-start" class="screen">
       <h2>Berapa video yang mau dianalisis?</h2>
-      <p class="hint">Rekam swing dari sudut mana saja: depan, samping, belakang, atau serong. Makin banyak sudut, makin lengkap.</p>
+      <p class="hint">Rekam swing dari sudut mana saja: depan, samping, belakang, atau serong. Makin banyak sudut, makin lengkap.
+        Pakai video kecepatan normal, bukan slow-motion.</p>
       <div class="count-options">
         <button type="button" class="count-button" data-count="1">
           <span class="count-number">1</span>
@@ -85,8 +86,18 @@
           <h2 id="score-title">Penilaian</h2>
           <span id="score-total" class="score-total"></span>
         </div>
+        <!-- Pegolf kanan atau kidal? "Otomatis" = ditebak dari video. Pilihan ini diingat. -->
+        <div id="handed" class="handed">
+          <span>Pegolf:</span>
+          <button type="button" data-handed="auto">Otomatis</button>
+          <button type="button" data-handed="kanan">Kanan</button>
+          <button type="button" data-handed="kidal">Kidal</button>
+        </div>
+        <p id="handed-note" class="hint"></p>
         <!-- Kesalahan yang paling perlu diperhatikan -->
         <div id="score-focus" class="focus" hidden></div>
+        <!-- Catatan tentang video ini (misalnya: video slow-motion). Diisi oleh app.js. -->
+        <div id="score-notes" class="notes" hidden></div>
         <ul id="score-list" class="score-list"></ul>
         <p class="hint">Ketuk sebuah baris untuk melihat momennya di video.
           Penilaian ini perkiraan dari kamera HP, bukan pengganti pelatih.</p>
@@ -95,6 +106,6 @@
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=15"></script>
+  <script type="module" src="app.js?v=16"></script>
 </body>
 </html>
