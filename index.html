@@ -5,63 +5,120 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=21" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
-       memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (2 tempat), dan
-       di baris "import" app.js, phases.js, angle.js, score.js, history.js, history-view.js, compare-view.js. Halaman tes (tests/) memeriksa
+  <!-- "?v=22" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+       memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (3 tempat), dan
+       di baris "import" app.js, hero.js, phases.js, angle.js, score.js, history.js, history-view.js, compare-view.js. Halaman tes (tests/) memeriksa
        bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="style.css?v=22">
   <!-- Supaya bisa dipasang di layar utama HP seperti aplikasi: nama, warna, dan ikonnya.
        iPhone memakai "apple-touch-icon"; browser lain membaca ikon dari manifest. -->
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <meta name="apple-mobile-web-app-title" content="Swing Check">
-  <meta name="theme-color" content="#f6f3ec">
+  <!-- Warna bagian paling atas layar HP (di sekitar jam dan baterai): hijau tua, menyatu
+       dengan bagian atas aplikasi. -->
+  <meta name="theme-color" content="#10271f">
+  <!-- Di aplikasi yang terpasang di iPhone: halaman boleh sampai ke belakang jam dan baterai
+       (tulisannya jadi putih), sehingga bagian atas yang hijau tua menyatu sampai ke tepi.
+       Dua baris "capable" memastikan iPhone memakai aturan itu. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
-<body>
-  <main>
-    <h1>Swing Check</h1>
+<!-- data-screen = layar yang sedang tampil. Diisi app.js; dipakai style.css. -->
+<body data-screen="start">
+  <!-- BAGIAN ATAS: nama aplikasi, dan kabar singkat tentang model AI di kanan -->
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="32" height="32">
+      <h1>Swing Check</h1>
+    </div>
+    <span id="ai-pill" class="ai-pill" data-state="loading" role="status">Menyiapkan AI</span>
+  </header>
 
-    <!-- Baris status: "Memuat model..." sampai model AI siap, lalu progres analisis -->
+  <main>
+    <!-- Baris status: kabar analisis di layar Hasil, atau pesan kalau ada yang gagal -->
     <p id="status" class="status">Memuat model...</p>
 
     <!-- Aplikasi punya 5 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
          "Pindah layar" = JavaScript menyembunyikan satu <section> dan menampilkan yang lain. -->
 
-    <!-- LAYAR 1: pilih berapa video -->
-    <section id="screen-start" class="screen">
-      <h2>Berapa video yang mau dianalisis?</h2>
-      <p class="hint">Rekam swing dari sudut mana saja: depan, samping, belakang, atau serong. Makin banyak sudut, makin lengkap.
-        Pakai video kecepatan normal, bukan slow-motion.</p>
-      <div class="count-options">
-        <button type="button" class="count-button" data-count="1">
-          <span class="count-number">1</span>
-          <span class="count-text"><b>1 video</b><br>Cepat, satu sudut</span>
-        </button>
-        <button type="button" class="count-button" data-count="2">
-          <span class="count-number">2</span>
-          <span class="count-text"><b>2 video</b><br>Lebih lengkap, bisa dibandingkan</span>
-        </button>
-        <button type="button" class="count-button" data-count="3">
-          <span class="count-number">3</span>
-          <span class="count-text"><b>3 video</b><br>Paling lengkap</span>
-        </button>
+    <!-- LAYAR 1: sambutan + pilih berapa video -->
+    <section id="screen-start" class="screen screen-start">
+      <!-- Bagian gelap di atas. Pegolfnya digambar oleh hero.js dari hero-data.js. -->
+      <div class="hero">
+        <div class="hero-body">
+          <div class="hero-copy">
+            <p class="eyebrow">Analisis swing golf</p>
+            <h2 class="hero-title">Bedah swing-mu, <br>titik demi titik.</h2>
+            <p class="hero-tag"><i></i>Swing asli, dibaca AI</p>
+          </div>
+          <div id="hero-stage" class="hero-stage">
+            <canvas id="hero-canvas" role="img" aria-label="Animasi pegolf mengayun dari Address sampai Finish, dengan titik-titik sendi yang dibaca aplikasi"></canvas>
+            <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+            <span id="hero-hint" class="hero-hint" aria-hidden="true">↔ geser</span>
+          </div>
+        </div>
+        <!-- 4 momen swing. Menyala satu per satu saat pegolfnya lewat; ketuk untuk lompat. -->
+        <div id="hero-track" class="hero-phases" aria-label="Lompat ke momen swing">
+          <button type="button" data-hero-phase="address"><i></i>Address</button>
+          <button type="button" data-hero-phase="top"><i></i>Top</button>
+          <button type="button" data-hero-phase="impact"><i></i>Impact</button>
+          <button type="button" data-hero-phase="finish"><i></i>Finish</button>
+        </div>
       </div>
-      <button type="button" id="history-button" class="history-card">
-        <span><b>Riwayat latihan</b><br><span class="history-card-text"></span></span>
-        <span aria-hidden="true">→</span>
-      </button>
 
-      <!-- Petunjuk memasang. Hanya tampil di iPhone/iPad yang membukanya lewat browser. -->
-      <details id="install" class="install" hidden>
-        <summary>Pasang di layar utama iPhone</summary>
-        <ol>
-          <li id="install-backup" hidden>Buka <b>Riwayat latihan</b>, lalu ketuk <b>Unduh cadangan</b>. Aplikasi yang terpasang punya riwayat sendiri, terpisah dari Safari.</li>
-          <li>Di Safari, ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas). Di iOS baru, tombolnya bisa ada di balik <b>⋯</b>.</li>
-          <li>Pilih <b>Tambah ke Layar Utama</b>, lalu <b>Tambah</b>.</li>
-          <li id="install-restore" hidden>Buka Swing Check dari ikonnya, masuk ke <b>Riwayat latihan</b>, lalu ketuk <b>Pulihkan cadangan</b>.</li>
-        </ol>
-      </details>
+      <!-- Lembar terang yang menumpuk di bawah bagian gelap -->
+      <div class="sheet">
+        <div class="sheet-inner">
+          <div class="sheet-head">
+            <h2>Mau analisis berapa video?</h2>
+            <p class="hint">Unggah video swing-mu. AI membaca gerakan tubuhmu, lalu memberi nilai, catatan, dan latihan.</p>
+          </div>
+          <div class="count-options">
+            <button type="button" class="count-button" data-count="1">
+              <span class="count-number">1</span>
+              <span class="count-text"><b>video</b> Cepat, satu sudut</span>
+            </button>
+            <button type="button" class="count-button" data-count="2">
+              <span class="count-number">2</span>
+              <span class="count-text"><b>video</b> Bisa dibandingkan</span>
+            </button>
+            <button type="button" class="count-button" data-count="3">
+              <span class="count-number">3</span>
+              <span class="count-text"><b>video</b> Paling lengkap</span>
+            </button>
+          </div>
+
+          <!-- Tiga langkah, untuk orang yang baru pertama kali membuka -->
+          <ol class="steps">
+            <li><span>1</span> <b>Rekam</b> swing-mu pakai HP</li>
+            <li><span>2</span> <b>Unggah</b> videonya di sini</li>
+            <li><span>3</span> <b>Lihat</b> nilai dan latihannya</li>
+          </ol>
+          <p class="hint tips">Rekam dari sudut mana saja: depan, samping, belakang, atau serong. Makin banyak sudut, makin lengkap.
+            Pakai video kecepatan normal, bukan slow-motion.</p>
+
+          <button type="button" id="history-button" class="history-card">
+            <span><b>Riwayat latihan</b><br><span class="history-card-text"></span></span>
+            <span aria-hidden="true">→</span>
+          </button>
+
+          <p class="privacy">Video diproses di HP-mu sendiri dan tidak pernah dikirim ke mana pun.</p>
+
+          <!-- Petunjuk memasang. Hanya tampil di iPhone/iPad yang membukanya lewat browser. -->
+          <details id="install" class="install" hidden>
+            <summary>Pasang di layar utama iPhone</summary>
+            <ol>
+              <li id="install-backup" hidden>Buka <b>Riwayat latihan</b>, lalu ketuk <b>Unduh cadangan</b>. Aplikasi yang terpasang punya riwayat sendiri, terpisah dari Safari.</li>
+              <li>Di Safari, ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas). Di iOS baru, tombolnya bisa ada di balik <b>⋯</b>.</li>
+              <li>Pilih <b>Tambah ke Layar Utama</b>, lalu <b>Tambah</b>.</li>
+              <li id="install-restore" hidden>Buka Swing Check dari ikonnya, masuk ke <b>Riwayat latihan</b>, lalu ketuk <b>Pulihkan cadangan</b>.</li>
+            </ol>
+          </details>
+        </div>
+      </div>
     </section>
 
     <!-- LAYAR 2: unggah video. Kotak unggahnya dibuat oleh app.js sesuai jumlah yang dipilih. -->
@@ -76,6 +133,16 @@
     <!-- LAYAR 3: hasil analisis -->
     <section id="screen-result" class="screen" hidden>
       <button type="button" id="restart-button" class="link-button">← Mulai lagi</button>
+
+      <!-- Kemajuan analisis: tampil selama video dibaca, hilang setelah selesai. Diisi app.js. -->
+      <div id="progress" class="progress" hidden>
+        <div class="progress-head">
+          <b id="progress-title">Menyiapkan</b>
+          <span id="progress-number">0%</span>
+        </div>
+        <div class="progress-bar"><span id="progress-fill"></span></div>
+        <p id="progress-tip" class="progress-tip"></p>
+      </div>
 
       <!-- Skor gabungan dari semua video. Diisi oleh app.js setelah semua selesai. -->
       <div id="summary" class="summary" hidden></div>
@@ -148,7 +215,10 @@
     </section>
   </main>
 
+  <!-- hero.js (pegolf animasi) ditulis lebih dulu dan tidak bergantung pada app.js, supaya
+       animasinya langsung jalan tanpa menunggu model AI. -->
+  <script type="module" src="hero.js?v=22"></script>
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=21"></script>
+  <script type="module" src="app.js?v=22"></script>
 </body>
 </html>

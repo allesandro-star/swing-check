@@ -18,7 +18,7 @@
 //     - Bukti kedua: model juga memperkirakan kedalaman (z). Kalau pemain menghadap
 //       kamera, hidung lebih dekat ke kamera daripada bahu (z hidung lebih kecil).
 
-import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=21";
+import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=22";
 
 // Batas-batas angka (bisa disetel ulang setelah dicoba dengan lebih banyak video):
 // Kaki lebih pendek dari ini (dibanding badan) = dilihat dari atas.

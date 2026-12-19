@@ -4,7 +4,7 @@
 import {
   loadHistory, deleteSession, importHistory, toText, compareWithPrevious,
   sessionGrade, sessionFocus, SMALL_CHANGE,
-} from "./history.js?v=21";
+} from "./history.js?v=22";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
 
@@ -250,8 +250,20 @@ function chart(sessions) {
     shortDate(sessions[sessions.length - 1].date)));
   const cursor = svg("line", { class: "cursor", y1: top, y2: height - bottom });
   picture.append(cursor);
-  picture.append(svg("polyline", { class: "trend", points: sessions.map((s, i) => `${x(i)},${y(s.total)}`).join(" ") }));
+  const points = sessions.map((s, i) => `${x(i)},${y(s.total)}`).join(" ");
+  // Warna lembut di bawah garis: dari garis turun sampai dasar grafik.
+  picture.append(svg("polygon", { class: "area", points: `${x(0)},${height - bottom} ${points} ${x(sessions.length - 1)},${height - bottom}` }));
+  const trend = svg("polyline", { class: "trend", points });
+  // Panjang garisnya (--len). style.css memakainya supaya garis "digambar" dari kiri ke kanan.
+  let length = 0;
+  for (let i = 1; i < sessions.length; i++) {
+    length += Math.hypot(x(i) - x(i - 1), y(sessions[i].total) - y(sessions[i - 1].total));
+  }
+  trend.style.setProperty("--len", Math.ceil(length));
+  picture.append(trend);
   const dots = sessions.map((s, i) => svg("circle", { cx: x(i), cy: y(s.total), r: 4 }));
+  // Titik-titiknya muncul bergiliran, mengikuti garis (--i = nomor urut).
+  dots.forEach((dot, i) => dot.style.setProperty("--i", i / (sessions.length - 1)));
   picture.append(...dots);
 
   let selected;

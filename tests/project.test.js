@@ -6,7 +6,7 @@ export default async function run(h, fresh) {
 
   // Nomor versi "?v=17" ditulis di beberapa file (lihat keterangan di index.html). Kalau ada
   // satu yang lupa dinaikkan, browser bisa mencampur file baru dengan salinan lama.
-  const files = ["index.html", "app.js", "phases.js", "angle.js", "score.js", "history.js", "history-view.js", "compare-view.js"];
+  const files = ["index.html", "app.js", "hero.js", "phases.js", "angle.js", "score.js", "history.js", "history-view.js", "compare-view.js"];
   let texts = null;
   try {
     texts = await Promise.all(files.map((file) => fetch(`../${file}${fresh}`).then((r) => r.text())));
@@ -25,9 +25,23 @@ export default async function run(h, fresh) {
       }
     });
     if (versions.size !== 1) throw new Error("nomor versi tidak sama: " + found.join(", "));
-    // index.html (keterangan, style.css, app.js) + 8 import di app.js + 6 file lain.
-    if (found.length < 17) throw new Error(`hanya ketemu di ${found.length} tempat: ` + found.join(", "));
+    // index.html (keterangan, style.css, hero.js, app.js) + 9 import di app.js + 7 file lain.
+    if (found.length < 20) throw new Error(`hanya ketemu di ${found.length} tempat: ` + found.join(", "));
     return `v=${[...versions][0]} di ${found.length} tempat`;
+  });
+
+  // Data pegolf animasi di halaman depan (hero-data.js): satu baris = satu momen, berisi x dan
+  // y untuk setiap titik. Kalau ada baris yang terpotong, pegolfnya berantakan.
+  const { SWING } = await import("../hero-data.js" + fresh);
+  test("Proyek: data animasi halaman depan utuh", () => {
+    const numbers = SWING.points.length * 2;
+    expectEqual("baris yang panjangnya salah", SWING.frames.filter((row) => row.length !== numbers).length, 0);
+    expectEqual("angka yang bukan angka", SWING.frames.flat().filter((v) => !Number.isFinite(v)).length, 0);
+    const { address, takeaway, top, impact, finish } = SWING.phases;
+    const order = [address, takeaway, top, impact, finish];
+    expectEqual("fase berurutan", order.every((v, i) => i === 0 || v > order[i - 1]), true);
+    expectEqual("Finish ada di dalam data", finish < SWING.frames.length, true);
+    return `${SWING.frames.length} baris × ${numbers} angka`;
   });
 
   // Manifest dan ikon: kalau salah satu hilang, aplikasi tidak bisa dipasang dengan benar.
