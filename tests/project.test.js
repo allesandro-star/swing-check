@@ -30,6 +30,16 @@ export default async function run(h, fresh) {
     return `v=${[...versions][0]} di ${found.length} tempat`;
   });
 
+  // Manifest dan ikon: kalau salah satu hilang, aplikasi tidak bisa dipasang dengan benar.
+  const manifest = await fetch("../manifest.webmanifest" + fresh).then((r) => r.json()).catch(() => null);
+  const icons = ["icons/icon-180.png", ...(manifest?.icons || []).map((icon) => icon.src)];
+  const found = await Promise.all(icons.map((src) => fetch(`../${src}${fresh}`).then((r) => r.ok, () => false)));
+  test("Proyek: manifest terbaca dan semua ikonnya ada", () => {
+    if (!manifest) throw new Error("manifest.webmanifest tidak terbaca");
+    expectEqual("jumlah ikon di manifest", manifest.icons.length, 2);
+    expectEqual("ikon yang hilang", icons.filter((_, i) => !found[i]).join(), "");
+  });
+
   // Semua angka "sekian frame" di phases.js, angle.js, dan score.js disetel untuk 30 sampel
   // per detik, dan data video asli di folder data/ juga direkam dengan angka itu.
   test("Proyek: jumlah sampel per detik masih 30 (angka lain belum disetel)", () => {

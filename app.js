@@ -18,18 +18,18 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=20";
-import { detectCameraAngle } from "./angle.js?v=20";
-import { scoreSwing, combineScores } from "./score.js?v=20";
+import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=21";
+import { detectCameraAngle } from "./angle.js?v=21";
+import { scoreSwing, combineScores } from "./score.js?v=21";
 // Riwayat latihan: penyimpanan (history.js) dan tampilannya (history-view.js).
-import { makeSession, recordSession } from "./history.js?v=20";
-import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=20";
+import { makeSession, recordSession } from "./history.js?v=21";
+import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=21";
 // Latihan untuk setiap kekurangan, dan layar untuk membandingkan dua swing.
-import { getDrill } from "./drills.js?v=20";
-import { comparable, showCompare } from "./compare-view.js?v=20";
+import { getDrill } from "./drills.js?v=21";
+import { comparable, showCompare } from "./compare-view.js?v=21";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=20";
+import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=21";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -235,7 +235,7 @@ function showScreen(name) {
   for (const key in screens) screens[key].hidden = key !== name;
   // Baris status berisi kabar analisis; di dua layar ini tidak ada hubungannya.
   statusEl.hidden = name === "history" || name === "compare";
-  if (name === "start") fillHistoryCard(historyButton);
+  if (name === "start") refreshStart();
   window.scrollTo(0, 0);
 }
 
@@ -250,7 +250,19 @@ function openHistory(from) {
 }
 historyButton.addEventListener("click", () => openHistory("start"));
 historyBack.addEventListener("click", () => showScreen(historyFrom));
-fillHistoryCard(historyButton);
+// Segarkan layar awal: kartu riwayat dan petunjuk memasang di layar utama.
+function refreshStart() {
+  const sessions = fillHistoryCard(historyButton);
+  // iPad terbaru mengaku sebagai Mac, tapi punya layar sentuh.
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  document.getElementById("install").hidden = !apple || installed;
+  // Langkah memindahkan riwayat hanya perlu kalau memang ada riwayatnya.
+  document.getElementById("install-backup").hidden = !sessions;
+  document.getElementById("install-restore").hidden = !sessions;
+}
+refreshStart();
 
 // ---------- LAYAR 5: bandingkan dua swing ----------
 let closeCompare = null;

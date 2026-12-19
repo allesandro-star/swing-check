@@ -8,7 +8,7 @@
 // Nanti kalau ada akun dan login, hanya loadHistory() dan saveHistory() yang perlu diganti
 // supaya membaca dari server. Bentuk datanya sudah siap: setiap sesi punya id unik.
 
-import { averageScore, gradeText, focusList } from "./score.js?v=20";
+import { averageScore, gradeText, focusList } from "./score.js?v=21";
 
 const HISTORY_KEY = "swing-check-riwayat";
 const FORMAT = 1; // nomor bentuk data; naikkan kalau susunannya berubah

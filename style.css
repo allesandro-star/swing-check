@@ -505,6 +505,16 @@ h2 {
 }
 .history-card-text { font-size: 0.85rem; color: var(--muted); }
 
+/* Petunjuk memasang di layar utama */
+.install { font-size: 0.88rem; color: var(--muted); }
+.install summary { padding: 6px 0; color: var(--accent); font-weight: 600; text-align: center; cursor: pointer; list-style: none; }
+.install summary::-webkit-details-marker { display: none; }
+.install summary::after { content: " +"; }
+.install[open] summary::after { content: " −"; }
+.install ol { margin: 6px 0 0; padding: 16px 16px 8px 36px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.install li { margin-bottom: 8px; }
+.install b { color: var(--ink); font-weight: 600; }
+
 /* "Dibanding sesi lalu" di kotak skor gabungan */
 .compare { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.9rem; }
 .compare + .link-button { margin-top: 8px; }

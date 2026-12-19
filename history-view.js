@@ -4,7 +4,7 @@
 import {
   loadHistory, deleteSession, importHistory, toText, compareWithPrevious,
   sessionGrade, sessionFocus, SMALL_CHANGE,
-} from "./history.js?v=20";
+} from "./history.js?v=21";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
 
@@ -35,12 +35,14 @@ function readHistory() {
 }
 
 // ---------- Kartu di layar awal ----------
+// Hasilnya jumlah sesi yang tercatat.
 export function fillHistoryCard(button) {
   const sessions = readHistory() || [];
   const last = sessions[sessions.length - 1];
   button.querySelector(".history-card-text").textContent = last
     ? `${sessions.length} sesi · terakhir ${shortDate(last.date)}, skor ${last.total}`
     : "Belum ada sesi. Hasil analisis akan tercatat di sini.";
+  return sessions.length;
 }
 
 // ---------- Kotak "Dibanding sesi lalu" di layar hasil ----------
@@ -155,6 +157,29 @@ function deleteButton(session, root) {
   return button;
 }
 
+// Serahkan file cadangan ke pengguna. Di aplikasi yang terpasang di layar utama iPhone
+// tidak ada tempat unduhan seperti di Safari, jadi di sana kita buka menu Bagikan
+// (pilih "Simpan ke File").
+async function saveBackup(text) {
+  const file = new File([text], `swing-check-riwayat-${new Date().toISOString().slice(0, 10)}.json`,
+    { type: "application/json" });
+  if (matchMedia("(display-mode: standalone)").matches && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return; // pengguna menutup menunya
+      // Menu Bagikan gagal dibuka: pakai cara unduh biasa di bawah.
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const link = make("a");
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 // Unduh dan pulihkan cadangan.
 function backupBox(sessions, root) {
   const box = make("div", "backup");
@@ -165,14 +190,7 @@ function backupBox(sessions, root) {
   const download = make("button", "", "Unduh cadangan");
   download.type = "button";
   download.disabled = !sessions.length;
-  download.addEventListener("click", () => {
-    const url = URL.createObjectURL(new Blob([toText(sessions)], { type: "application/json" }));
-    const link = make("a");
-    link.href = url;
-    link.download = `swing-check-riwayat-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  });
+  download.addEventListener("click", () => saveBackup(toText(sessions)));
 
   const restore = make("label", "", "Pulihkan cadangan");
   const input = make("input");

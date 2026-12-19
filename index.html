@@ -5,11 +5,18 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=20" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+  <!-- "?v=21" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
        memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (2 tempat), dan
        di baris "import" app.js, phases.js, angle.js, score.js, history.js, history-view.js, compare-view.js. Halaman tes (tests/) memeriksa
        bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
+  <!-- Supaya bisa dipasang di layar utama HP seperti aplikasi: nama, warna, dan ikonnya.
+       iPhone memakai "apple-touch-icon"; browser lain membaca ikon dari manifest. -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <meta name="apple-mobile-web-app-title" content="Swing Check">
+  <meta name="theme-color" content="#f6f3ec">
 </head>
 <body>
   <main>
@@ -44,6 +51,17 @@
         <span><b>Riwayat latihan</b><br><span class="history-card-text"></span></span>
         <span aria-hidden="true">→</span>
       </button>
+
+      <!-- Petunjuk memasang. Hanya tampil di iPhone/iPad yang membukanya lewat browser. -->
+      <details id="install" class="install" hidden>
+        <summary>Pasang di layar utama iPhone</summary>
+        <ol>
+          <li id="install-backup" hidden>Buka <b>Riwayat latihan</b>, lalu ketuk <b>Unduh cadangan</b>. Aplikasi yang terpasang punya riwayat sendiri, terpisah dari Safari.</li>
+          <li>Di Safari, ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas). Di iOS baru, tombolnya bisa ada di balik <b>⋯</b>.</li>
+          <li>Pilih <b>Tambah ke Layar Utama</b>, lalu <b>Tambah</b>.</li>
+          <li id="install-restore" hidden>Buka Swing Check dari ikonnya, masuk ke <b>Riwayat latihan</b>, lalu ketuk <b>Pulihkan cadangan</b>.</li>
+        </ol>
+      </details>
     </section>
 
     <!-- LAYAR 2: unggah video. Kotak unggahnya dibuat oleh app.js sesuai jumlah yang dipilih. -->
@@ -131,6 +149,6 @@
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=20"></script>
+  <script type="module" src="app.js?v=21"></script>
 </body>
 </html>

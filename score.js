@@ -26,7 +26,7 @@ import {
   SAMPLES_PER_SECOND, median,
   NOSE, L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST,
   L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=20";
+} from "./util.js?v=21";
 
 // Label untuk dua ukuran early extension (lihat penjelasan SKOR di atas).
 const HALF_WEIGHT_TAG = "Bobot ½ · bagian dari early extension";
