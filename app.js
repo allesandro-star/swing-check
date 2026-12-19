@@ -1,7 +1,7 @@
 // Swing Check — mencari posisi tubuh di setiap frame video, lalu menggambar kerangka di atasnya.
 // Semua proses terjadi di dalam browser. Video tidak pernah keluar dari HP.
 //
-// Alur aplikasi (3 layar):
+// Alur aplikasi (layar ke-4, Riwayat, ada di history-view.js):
 //   1. MULAI  : pengguna memilih mau menganalisis 1, 2, atau 3 video.
 //   2. UNGGAH : pengguna mengisi kotak video sebanyak itu, lalu menekan "Analisis".
 //   3. HASIL  : video dianalisis BERGILIRAN. Setiap video mendapat:
@@ -18,12 +18,15 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=18";
-import { detectCameraAngle } from "./angle.js?v=18";
-import { scoreSwing, combineScores } from "./score.js?v=18";
+import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=19";
+import { detectCameraAngle } from "./angle.js?v=19";
+import { scoreSwing, combineScores } from "./score.js?v=19";
+// Riwayat latihan: penyimpanan (history.js) dan tampilannya (history-view.js).
+import { makeSession, recordSession } from "./history.js?v=19";
+import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=19";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=18";
+import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=19";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -88,6 +91,7 @@ const screens = {
   start: document.getElementById("screen-start"),
   upload: document.getElementById("screen-upload"),
   result: document.getElementById("screen-result"),
+  history: document.getElementById("screen-history"),
 };
 const countButtons = document.querySelectorAll(".count-button");
 const backButton = document.getElementById("back-button");
@@ -114,6 +118,9 @@ const scoreFocus = document.getElementById("score-focus");
 const scoreNotes = document.getElementById("score-notes");
 const handedButtons = document.querySelectorAll("#handed button");
 const handedNote = document.getElementById("handed-note");
+const historyButton = document.getElementById("history-button");
+const historyBack = document.getElementById("history-back");
+const historyEl = document.getElementById("history");
 
 let poseLandmarker = null; // model AI, setelah selesai dimuat
 let chosenFiles = [];      // file yang dipilih di layar Unggah (null = kotak belum diisi)
@@ -219,8 +226,22 @@ startModelLoad();
 // 4. PINDAH LAYAR: tampilkan satu layar, sembunyikan yang lain.
 function showScreen(name) {
   for (const key in screens) screens[key].hidden = key !== name;
+  if (name === "start") fillHistoryCard(historyButton);
   window.scrollTo(0, 0);
 }
+
+// ---------- LAYAR 4: riwayat ----------
+// Bisa dibuka dari layar awal atau dari layar hasil; "Kembali" pulang ke asalnya.
+let historyFrom = "start";
+function openHistory(from) {
+  historyFrom = from;
+  video.pause();
+  showScreen("history");
+  showHistory(historyEl);
+}
+historyButton.addEventListener("click", () => openHistory("start"));
+historyBack.addEventListener("click", () => showScreen(historyFrom));
+fillHistoryCard(historyButton);
 
 // ---------- LAYAR 1: pilih jumlah video ----------
 for (const button of countButtons) {
@@ -275,6 +296,7 @@ analyzeButton.addEventListener("click", () => {
   videos = chosenFiles.map((file, i) => ({
     label: `Video ${i + 1}`,
     url: URL.createObjectURL(file),
+    size: file.size, // untuk mengenali video yang sama di riwayat
     state: "antri", // "antri" → "analisis" → "selesai" (atau "gagal")
     problem: "",    // kalau gagal: alasan singkat, misalnya "Gagal dibuka"
     progress: 0,
@@ -611,7 +633,29 @@ function showSummary() {
     </div>
     <div class="focus"></div>`;
   fillFocus(summaryEl.querySelector(".focus"), combined.focus);
+  summaryEl.append(saveToHistory(combined.total));
   summaryEl.hidden = false;
+}
+
+// Catat hasil ini di riwayat, lalu kembalikan kotak "dibanding sesi lalu". Dipanggil juga
+// saat pilihan kanan/kidal diganti: catatannya diperbarui, bukan ditambah.
+function saveToHistory(total) {
+  const box = document.createElement("div");
+  try {
+    box.append(comparisonBox(recordSession(localStorage, makeSession(videos, total))));
+  } catch (err) {
+    console.warn("Riwayat tidak tersimpan.", err);
+    box.className = "compare";
+    box.textContent = "Hasil ini tidak bisa disimpan ke riwayat (penyimpanan browser penuh atau tidak diizinkan).";
+    return box;
+  }
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "link-button";
+  open.textContent = "Lihat riwayat →";
+  open.addEventListener("click", () => openHistory("result"));
+  box.append(open);
+  return box;
 }
 
 // Kotak "Fokus latihan": daftar kesalahan terpenting, atau pesan hijau kalau tidak ada.

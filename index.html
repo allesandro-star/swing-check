@@ -5,11 +5,11 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=18" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+  <!-- "?v=19" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
        memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (2 tempat), dan
-       di baris "import" app.js, phases.js, angle.js, score.js. Halaman tes (tests/) memeriksa
+       di baris "import" app.js, phases.js, angle.js, score.js, history.js, history-view.js. Halaman tes (tests/) memeriksa
        bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <main>
@@ -18,7 +18,7 @@
     <!-- Baris status: "Memuat model..." sampai model AI siap, lalu progres analisis -->
     <p id="status" class="status">Memuat model...</p>
 
-    <!-- Aplikasi punya 3 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
+    <!-- Aplikasi punya 4 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
          "Pindah layar" = JavaScript menyembunyikan satu <section> dan menampilkan yang lain. -->
 
     <!-- LAYAR 1: pilih berapa video -->
@@ -40,6 +40,10 @@
           <span class="count-text"><b>3 video</b><br>Paling lengkap</span>
         </button>
       </div>
+      <button type="button" id="history-button" class="history-card">
+        <span><b>Riwayat latihan</b><br><span class="history-card-text"></span></span>
+        <span aria-hidden="true">→</span>
+      </button>
     </section>
 
     <!-- LAYAR 2: unggah video. Kotak unggahnya dibuat oleh app.js sesuai jumlah yang dipilih. -->
@@ -104,9 +108,16 @@
         <p class="hint">Penilaian ini perkiraan dari kamera HP, bukan pengganti pelatih.</p>
       </section>
     </section>
+
+    <!-- LAYAR 4: riwayat latihan. Isinya dibuat oleh history-view.js. -->
+    <section id="screen-history" class="screen" hidden>
+      <button type="button" id="history-back" class="link-button">← Kembali</button>
+      <h2>Riwayat latihan</h2>
+      <div id="history" class="history"></div>
+    </section>
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=18"></script>
+  <script type="module" src="app.js?v=19"></script>
 </body>
 </html>

@@ -444,4 +444,76 @@ h2 {
 
 .score > .hint { font-size: 0.8rem; text-align: center; margin-top: 6px; }
 
+/* ---------- RIWAYAT LATIHAN ---------- */
+.history-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent);
+  text-align: left;
+}
+.history-card-text { font-size: 0.85rem; color: var(--muted); }
+
+/* "Dibanding sesi lalu" di kotak skor gabungan */
+.compare { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.compare + .link-button { margin-top: 8px; }
+.compare-line { margin: 0; }
+.compare-line b { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; }
+.compare-note { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.changes { list-style: none; margin: 8px 0 0; padding: 0; }
+.changes li { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: 0.87rem; }
+.change-mark { font-size: 0.7rem; }
+.change-name { flex: 1; color: var(--ink); }
+.change-score { color: var(--ink); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.history { display: flex; flex-direction: column; gap: 16px; }
+.history p { margin: 0; }
+.history-empty { padding: 28px 20px; border: 1.5px dashed #c9c2b2; border-radius: var(--radius); color: var(--muted); text-align: center; }
+
+/* Grafik skor */
+.chart { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.chart-caption { display: flex; align-items: baseline; gap: 10px; color: var(--muted); font-size: 0.85rem; }
+.chart-caption b { font-family: var(--serif); font-size: 1.8rem; font-weight: 600; line-height: 1.1; color: var(--ink); }
+/* pan-y: geser ke samping memilih titik, geser ke atas/bawah tetap menggulir halaman */
+.chart svg { display: block; width: 100%; margin-top: 8px; touch-action: pan-y; cursor: pointer; }
+.chart text { fill: var(--muted); font-size: 10.5px; }
+.chart .grid { stroke: var(--line); }
+.chart .cursor { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.chart .trend { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart circle { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.chart-note { margin-top: 10px !important; color: var(--muted); font-size: 0.8rem; }
+
+/* Satu sesi di daftar */
+.session-score { min-width: 34px; font-family: var(--serif); font-size: 1.4rem; font-weight: 600; line-height: 1; }
+.session-text { flex: 1; min-width: 0; font-size: 0.95rem; }
+.session-text b { font-weight: 600; }
+.session-text small { display: block; color: var(--muted); }
+.session-body { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 14px; font-size: 0.87rem; color: var(--muted); }
+.danger { color: var(--bad); }
+
+/* Cadangan */
+.backup { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.backup-buttons { display: flex; gap: 8px; }
+.backup-buttons > * {
+  flex: 1;
+  padding: 11px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.87rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.backup-buttons button:disabled { color: #97998f; cursor: default; }
+.backup-buttons label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Tidak terlihat, tapi tetap bisa dipakai lewat keyboard dan pembaca layar */
+.visually-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
 [hidden] { display: none !important; }
