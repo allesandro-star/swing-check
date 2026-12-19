@@ -5,11 +5,11 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=19" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+  <!-- "?v=20" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
        memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (2 tempat), dan
-       di baris "import" app.js, phases.js, angle.js, score.js, history.js, history-view.js. Halaman tes (tests/) memeriksa
+       di baris "import" app.js, phases.js, angle.js, score.js, history.js, history-view.js, compare-view.js. Halaman tes (tests/) memeriksa
        bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <main>
@@ -18,7 +18,7 @@
     <!-- Baris status: "Memuat model..." sampai model AI siap, lalu progres analisis -->
     <p id="status" class="status">Memuat model...</p>
 
-    <!-- Aplikasi punya 4 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
+    <!-- Aplikasi punya 5 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
          "Pindah layar" = JavaScript menyembunyikan satu <section> dan menampilkan yang lain. -->
 
     <!-- LAYAR 1: pilih berapa video -->
@@ -33,7 +33,7 @@
         </button>
         <button type="button" class="count-button" data-count="2">
           <span class="count-number">2</span>
-          <span class="count-text"><b>2 video</b><br>Lebih lengkap</span>
+          <span class="count-text"><b>2 video</b><br>Lebih lengkap, bisa dibandingkan</span>
         </button>
         <button type="button" class="count-button" data-count="3">
           <span class="count-number">3</span>
@@ -64,6 +64,12 @@
 
       <!-- Daftar video: ketuk untuk menampilkan. Dibuat oleh app.js. -->
       <div id="video-tabs" class="video-tabs"></div>
+
+      <!-- Muncul kalau ada dua video atau lebih yang swing-nya ketemu -->
+      <button type="button" id="compare-button" class="history-card" hidden>
+        <span><b>Bandingkan dua swing</b><br><span class="history-card-text">Berdampingan, di momen yang sama</span></span>
+        <span aria-hidden="true">→</span>
+      </button>
 
       <!-- Video dan kanvas gambar ada di kotak yang sama, bertumpuk -->
       <div id="stage" class="stage" hidden>
@@ -115,9 +121,16 @@
       <h2>Riwayat latihan</h2>
       <div id="history" class="history"></div>
     </section>
+
+    <!-- LAYAR 5: dua swing berdampingan. Isinya dibuat oleh compare-view.js. -->
+    <section id="screen-compare" class="screen" hidden>
+      <button type="button" id="compare-back" class="link-button">← Kembali ke hasil</button>
+      <h2>Bandingkan dua swing</h2>
+      <div id="compare" class="compare-screen"></div>
+    </section>
   </main>
 
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=19"></script>
+  <script type="module" src="app.js?v=20"></script>
 </body>
 </html>

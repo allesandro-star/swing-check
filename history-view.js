@@ -4,7 +4,7 @@
 import {
   loadHistory, deleteSession, importHistory, toText, compareWithPrevious,
   sessionGrade, sessionFocus, SMALL_CHANGE,
-} from "./history.js?v=19";
+} from "./history.js?v=20";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
 

@@ -26,7 +26,7 @@ import {
   SAMPLES_PER_SECOND, median,
   NOSE, L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST,
   L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=19";
+} from "./util.js?v=20";
 
 // Label untuk dua ukuran early extension (lihat penjelasan SKOR di atas).
 const HALF_WEIGHT_TAG = "Bobot ½ · bagian dari early extension";
@@ -100,6 +100,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       score: rangeScore(fair, 2.5, 3.5, 1.5, 5),
       ...(slowMotion ? { experimental: true, tag: "Perkiraan (video slow-motion)" } : {}),
       phase: "top",
+      drill: ratio < 3 ? "tempo-cepat" : "tempo-lambat",
       tip: ratio < 3
         ? "Backswing terlalu cepat. Ayunkan ke atas lebih pelan dan tenang, lalu baru percepat ke bawah."
         : "Backswing sangat lambat dibanding downswing. Coba ayunan ke atas yang lebih mengalir.",
@@ -121,6 +122,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "di bawah 10%",
       score: rangeScore(moved, 0, 0.1, 0, 0.35),
       phase: "impact",
+      drill: "kepala-diam",
       tip: "Kepala banyak bergerak. Jaga mata tetap di bola sampai setelah bola dipukul.",
       explain: "Kepala yang diam membuat titik terendah ayunan selalu di tempat yang sama.",
     });
@@ -146,6 +148,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "di atas 145° (180° = lurus)",
       score: rangeScore(armTop, 145, 180, 100, 180),
       phase: "top",
+      drill: "overswing",
       tip: "Lengan depan menekuk di Top. Ini tanda overswing: ayunan jadi terlalu panjang dan sulit dikontrol. Berhenti di Top saat lengan depan masih lurus, dan dapatkan panjang ayunan dari putaran badan.",
       explain: "Lengan depan yang lurus menjaga lebar ayunan dan jarak tangan ke bola tetap sama.",
     });
@@ -163,8 +166,10 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "di atas 145° (180° = lurus)",
       score: rangeScore(armAfter, 145, 180, 100, 180),
       phase: "impact",
+      drill: "chicken-wing",
       tip: "Siku depan menekuk dan 'keluar' setelah Impact (chicken wing). Biasanya karena badan berhenti berputar. Teruskan putaran badan ke arah target dan biarkan kedua lengan memanjang setelah bola.",
-      explain: "Chicken wing membuat muka stik terbuka sehingga bola sering melenceng ke kanan (slice) dan kehilangan jarak.",
+      // Slice melengkung ke kanan untuk pegolf kanan, dan ke kiri untuk pegolf kidal.
+      explain: `Chicken wing membuat muka stik terbuka sehingga bola sering melenceng ke ${lead === "kiri" ? "kanan" : "kiri"} (slice) dan kehilangan jarak.`,
     });
   }
 
@@ -178,6 +183,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "1 detik atau lebih",
       score: rangeScore(hold, 1, 99, 0.2, 99),
       phase: "finish",
+      drill: "finish",
       tip: "Finish tidak ditahan, badan masih bergerak atau goyang. Latih menahan posisi Finish sampai bola mendarat.",
       explain: "Kalau kamu bisa diam di Finish, berarti keseimbangan terjaga sepanjang ayunan.",
     });
@@ -194,6 +200,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "25°–45°",
       score: rangeScore(tiltAddress, 25, 45, 5, 65),
       phase: "address",
+      drill: tiltAddress < 25 ? "postur-tegak" : "postur-bungkuk",
       tip: tiltAddress < 25
         ? "Badan terlalu tegak. Bungkukkan badan dari pinggul (bukan dari punggung) sampai lengan menggantung bebas."
         : "Badan terlalu membungkuk. Berdiri sedikit lebih tegak dengan punggung lurus.",
@@ -209,6 +216,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
         ideal: "15°–30°",
         score: rangeScore(flex, 15, 30, 0, 50),
         phase: "address",
+        drill: flex < 15 ? "lutut-lurus" : "lutut-tekuk",
         tip: flex < 15
           ? "Lutut terlalu lurus. Tekuk sedikit lutut supaya badan siap dan seimbang."
           : "Lutut terlalu ditekuk (seperti duduk). Kurangi tekukan lutut sedikit.",
@@ -230,6 +238,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       weight: 0.5,
       tag: HALF_WEIGHT_TAG,
       phase: "impact",
+      drill: tiltImpact < tiltAddress ? "early-extension" : "kehilangan-postur",
       tip: tiltImpact < tiltAddress
         ? "Badan berdiri saat Impact (early extension). Coba pertahankan bungkuk badan sampai bola dipukul."
         : "Badan makin membungkuk saat Impact. Pertahankan sudut punggung seperti saat Address.",
@@ -251,6 +260,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       weight: 0.5,
       tag: HALF_WEIGHT_TAG,
       phase: "impact",
+      drill: "early-extension",
       tip: "Pinggul maju ke arah bola saat Impact (early extension). Bayangkan bokong tetap menempel di dinding di belakangmu.",
       explain: "Pinggul yang maju membuat ruang untuk tangan hilang dan sering menyebabkan pukulan melenceng.",
     });
@@ -273,6 +283,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
         experimental: true,
         tag: "Eksperimental",
         phase: "top",
+        drill: "over-the-top",
         tip: "Tangan turun lebih ke luar (ke arah bola) daripada saat naik: over the top. Ini penyebab utama slice dan pull. Mulai downswing dengan pinggul, biarkan tangan 'jatuh' dulu ke bawah sebelum berputar.",
         explain: "Ayunan yang turun dari dalam membuat stik datang ke bola dengan jalur yang benar.",
       });
@@ -291,6 +302,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
         ideal: "tersisa 10° atau lebih",
         score: rangeScore(kneeT, 10, 180, 0, 180),
         phase: "top",
+        drill: "lutut-belakang",
         tip: "Lutut belakang hampir lurus terkunci saat Top. Pinggul jadi berputar terlalu banyak dan badan naik. Sisakan sedikit tekukan di lutut belakang.",
         explain: "Lutut belakang yang masih sedikit ditekuk menjadi 'pegas' tempat badan berputar dan menyimpan tenaga.",
       });
@@ -312,6 +324,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "1,0–1,6×",
       score: rangeScore(stance, 1.0, 1.6, 0.5, 2.4),
       phase: "address",
+      drill: stance < 1.0 ? "kaki-rapat" : "kaki-lebar",
       tip: stance < 1.0
         ? "Kaki terlalu rapat. Buka kaki kira-kira selebar bahu supaya lebih seimbang."
         : "Kaki terlalu lebar. Rapatkan sedikit supaya pinggul bisa berputar.",
@@ -331,6 +344,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
         ideal: "sedikit menjauhi target (0–25%)",
         score: rangeScore(head, -0.25, 0.1, -0.7, 0.45),
         phase: "top",
+        drill: head > 0.1 ? "reverse-pivot" : "kepala-sway",
         tip: head > 0.1
           ? "Kepala dan badan atas condong ke arah target saat Top (reverse pivot). Berat badan jadi di kaki depan saat backswing. Biarkan badan berputar di atas kaki belakang."
           : "Kepala bergeser jauh menjauhi target saat backswing (sway). Putar badan di tempat, jangan menggeser badan ke samping.",
@@ -348,6 +362,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "di bawah 15%",
       score: rangeScore(hipSway, -1, 0.15, -1, 0.5),
       phase: "top",
+      drill: "sway",
       tip: "Pinggul bergeser menjauhi target saat backswing (sway). Bayangkan ada dinding di sisi luar kaki belakang, lalu putar pinggul tanpa menyentuh dinding itu.",
       explain: "Pinggul yang bergeser harus bergeser kembali, sehingga titik terendah ayunan jadi tidak konsisten.",
     });
@@ -362,6 +377,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "5%–45%",
       score: rangeScore(shift, 0.05, 0.45, -0.3, 0.9),
       phase: "impact",
+      drill: shift < 0.05 ? "berat-tertinggal" : "pinggul-geser",
       tip: shift < 0.05
         ? "Berat badan tertinggal di kaki belakang. Mulai downswing dengan menggeser pinggul sedikit ke arah target."
         : "Pinggul bergeser terlalu jauh ke arah target. Geser sedikit saja lalu putar.",
@@ -379,6 +395,7 @@ export function scoreSwing(poses, phases, angle, aspect, options = {}) {
       ideal: "di bawah 30%",
       score: rangeScore(overLead, 0, 0.3, 0, 1),
       phase: "finish",
+      drill: "finish-depan",
       tip: "Saat Finish, badan belum berada di atas kaki depan. Selesaikan ayunan dengan badan menghadap target, berdiri di kaki depan.",
       explain: "Finish yang seimbang di kaki depan menandakan berat badan berpindah dengan benar.",
     });

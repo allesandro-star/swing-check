@@ -8,7 +8,7 @@
 // Nanti kalau ada akun dan login, hanya loadHistory() dan saveHistory() yang perlu diganti
 // supaya membaca dari server. Bentuk datanya sudah siap: setiap sesi punya id unik.
 
-import { averageScore, gradeText, focusList } from "./score.js?v=19";
+import { averageScore, gradeText, focusList } from "./score.js?v=20";
 
 const HISTORY_KEY = "swing-check-riwayat";
 const FORMAT = 1; // nomor bentuk data; naikkan kalau susunannya berubah
@@ -149,6 +149,20 @@ export function importHistory(storage, text) {
 
 // ---------- Membandingkan ----------
 
+// Ukuran yang ada di kedua daftar, dengan nilai dan selisihnya. Yang eksperimental dilewati.
+export function sharedMetrics(before, after) {
+  const shared = [];
+  for (const b of after) {
+    const a = before.find((m) => m.name === b.name);
+    if (!a || a.experimental || b.experimental) continue;
+    shared.push({
+      name: b.name, weight: b.weight ?? 1,
+      before: a.score, after: b.score, delta: b.score - a.score,
+    });
+  }
+  return shared;
+}
+
 // Bandingkan sebuah sesi dengan sesi terdekat SEBELUMNYA. Hanya ukuran yang ada di kedua
 // sesi yang dihitung: video samping dan depan mengukur hal yang berbeda, jadi skor
 // totalnya tidak adil kalau langsung dibandingkan.
@@ -156,15 +170,7 @@ export function importHistory(storage, text) {
 export function compareWithPrevious(sessions, session) {
   const earlier = sessions.filter((s) => s.id !== session.id && s.date < session.date).reverse();
   for (const previous of earlier) {
-    const changes = [];
-    for (const now of session.metrics) {
-      const before = previous.metrics.find((m) => m.name === now.name);
-      if (!before) continue;
-      changes.push({
-        name: now.name, weight: now.weight,
-        before: before.score, after: now.score, delta: now.score - before.score,
-      });
-    }
+    const changes = sharedMetrics(previous.metrics, session.metrics);
     if (changes.length < MIN_SHARED) continue;
     const average = (side) =>
       averageScore(changes.map((c) => ({ score: c[side], weight: c.weight })));

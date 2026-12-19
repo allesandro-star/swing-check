@@ -1,7 +1,7 @@
 // Swing Check — mencari posisi tubuh di setiap frame video, lalu menggambar kerangka di atasnya.
 // Semua proses terjadi di dalam browser. Video tidak pernah keluar dari HP.
 //
-// Alur aplikasi (layar ke-4, Riwayat, ada di history-view.js):
+// Alur aplikasi (layar Riwayat ada di history-view.js, Bandingkan di compare-view.js):
 //   1. MULAI  : pengguna memilih mau menganalisis 1, 2, atau 3 video.
 //   2. UNGGAH : pengguna mengisi kotak video sebanyak itu, lalu menekan "Analisis".
 //   3. HASIL  : video dianalisis BERGILIRAN. Setiap video mendapat:
@@ -18,15 +18,18 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=19";
-import { detectCameraAngle } from "./angle.js?v=19";
-import { scoreSwing, combineScores } from "./score.js?v=19";
+import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=20";
+import { detectCameraAngle } from "./angle.js?v=20";
+import { scoreSwing, combineScores } from "./score.js?v=20";
 // Riwayat latihan: penyimpanan (history.js) dan tampilannya (history-view.js).
-import { makeSession, recordSession } from "./history.js?v=19";
-import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=19";
+import { makeSession, recordSession } from "./history.js?v=20";
+import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=20";
+// Latihan untuk setiap kekurangan, dan layar untuk membandingkan dua swing.
+import { getDrill } from "./drills.js?v=20";
+import { comparable, showCompare } from "./compare-view.js?v=20";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=19";
+import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=20";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -92,6 +95,7 @@ const screens = {
   upload: document.getElementById("screen-upload"),
   result: document.getElementById("screen-result"),
   history: document.getElementById("screen-history"),
+  compare: document.getElementById("screen-compare"),
 };
 const countButtons = document.querySelectorAll(".count-button");
 const backButton = document.getElementById("back-button");
@@ -121,6 +125,9 @@ const handedNote = document.getElementById("handed-note");
 const historyButton = document.getElementById("history-button");
 const historyBack = document.getElementById("history-back");
 const historyEl = document.getElementById("history");
+const compareButton = document.getElementById("compare-button");
+const compareBack = document.getElementById("compare-back");
+const compareEl = document.getElementById("compare");
 
 let poseLandmarker = null; // model AI, setelah selesai dimuat
 let chosenFiles = [];      // file yang dipilih di layar Unggah (null = kotak belum diisi)
@@ -226,6 +233,8 @@ startModelLoad();
 // 4. PINDAH LAYAR: tampilkan satu layar, sembunyikan yang lain.
 function showScreen(name) {
   for (const key in screens) screens[key].hidden = key !== name;
+  // Baris status berisi kabar analisis; di dua layar ini tidak ada hubungannya.
+  statusEl.hidden = name === "history" || name === "compare";
   if (name === "start") fillHistoryCard(historyButton);
   window.scrollTo(0, 0);
 }
@@ -242,6 +251,19 @@ function openHistory(from) {
 historyButton.addEventListener("click", () => openHistory("start"));
 historyBack.addEventListener("click", () => showScreen(historyFrom));
 fillHistoryCard(historyButton);
+
+// ---------- LAYAR 5: bandingkan dua swing ----------
+let closeCompare = null;
+compareButton.addEventListener("click", () => {
+  video.pause();
+  showScreen("compare");
+  closeCompare = showCompare(compareEl, videos, { sampleTime, poseAt, drawSkeleton });
+});
+compareBack.addEventListener("click", () => {
+  if (closeCompare) closeCompare();
+  closeCompare = null;
+  showScreen("result");
+});
 
 // ---------- LAYAR 1: pilih jumlah video ----------
 for (const button of countButtons) {
@@ -337,6 +359,7 @@ function clearResults() {
   phasesEl.hidden = true;
   scoreEl.hidden = true;
   summaryEl.hidden = true;
+  compareButton.hidden = true;
   clearCanvas();
 }
 
@@ -435,6 +458,7 @@ function finishAll() {
   if (!videos.length || finishedSession === session) return;
   finishedSession = session;
   showSummary();
+  compareButton.hidden = comparable(videos).length < 2;
   const first = videos.find((v) => v.state === "selesai" && v.detected);
   if (first) {
     showResult(first);
@@ -726,7 +750,7 @@ function showScore(entry) {
     title.innerHTML = `${group.title} <small>${group.hint}</small>`;
     scoreList.appendChild(title);
     for (const metric of group.metrics) {
-      scoreList.appendChild(group.compact ? compactRow(metric) : fullCard(metric, groupColor(group)));
+      scoreList.appendChild(group.compact ? compactRow(metric) : fullCard(metric, groupColor(group), entry.score.lead));
     }
   }
 }
@@ -765,8 +789,32 @@ function seeButton(metric) {
   return button;
 }
 
-// KARTU LENGKAP: nama, nilai, garis nilai, saran, dan "Kenapa penting?" yang bisa dibuka.
-function fullCard(metric, groupColor) {
+// "Latihan": langkah-langkah yang bisa dicoba, tersembunyi sampai diketuk.
+// `lead` = sisi depan pemain, supaya kata kiri/kanan di latihannya benar.
+function drillBox(drill) {
+  const box = document.createElement("details");
+  box.className = "drill";
+  box.innerHTML = `
+    <summary><span>Latihan</span><b></b></summary>
+    <p class="drill-need"></p>
+    <ol></ol>
+    <dl><dt>Ulangi</dt><dd></dd><dt>Sudah benar kalau</dt><dd></dd></dl>
+    <p class="drill-care">Mulai pelan. Pastikan sekelilingmu kosong, dan berhenti kalau terasa sakit.</p>`;
+  box.querySelector("summary b").textContent = drill.title;
+  box.querySelector(".drill-need").textContent = `Alat: ${drill.need}`;
+  for (const text of drill.steps) {
+    const step = document.createElement("li");
+    step.textContent = text;
+    box.querySelector("ol").appendChild(step);
+  }
+  const [reps, sign] = box.querySelectorAll("dd");
+  reps.textContent = drill.reps;
+  sign.textContent = drill.sign;
+  return box;
+}
+
+// KARTU LENGKAP: nama, nilai, garis nilai, saran, latihan, dan "Kenapa penting?" yang bisa dibuka.
+function fullCard(metric, groupColor, lead) {
   // Warna mengikuti kelompoknya; di "Perlu dilatih", nilai di bawah 50 tetap merah.
   const color = metric.score < 70 || !groupColor ? scoreClass(metric.score) : groupColor;
   const item = document.createElement("li");
@@ -789,7 +837,10 @@ function fullCard(metric, groupColor) {
   if (tag) item.querySelector(".metric-tag").textContent = tag;
   if (metric.score < 85) item.querySelector(".metric-tip span").textContent = metric.tip;
   item.querySelector(".why p").textContent = metric.explain;
-  item.querySelector(".metric-foot").prepend(seeButton(metric));
+  const foot = item.querySelector(".metric-foot");
+  foot.prepend(seeButton(metric));
+  const drill = metric.score < 85 && getDrill(metric.drill, lead);
+  if (drill) foot.before(drillBox(drill));
   return item;
 }
 
@@ -1113,37 +1164,39 @@ function clearCanvas() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
 
-function drawSkeleton(landmarks) {
-  clearCanvas();
+// `target` = kanvas yang digambar; layar Bandingkan memakai kanvasnya sendiri.
+// `size` = ukuran yang menentukan tebal garis (di sana gambarnya diperbesar, garisnya tidak).
+function drawSkeleton(landmarks, target = canvas, size = Math.min(target.width, target.height)) {
+  const pen = target.getContext("2d");
+  pen.clearRect(0, 0, target.width, target.height);
   if (!landmarks) return;
 
   const visible = (p) => p && (p.visibility ?? 1) >= MIN_VISIBILITY;
 
-  // Ketebalan mengikuti ukuran video, supaya terlihat sama di resolusi apa pun.
-  const size = Math.min(canvas.width, canvas.height);
+  // Ketebalan mengikuti ukuran gambar, supaya terlihat sama di resolusi apa pun.
   const lineWidth = Math.max(2, size / 150);
   const radius = Math.max(3, size / 120);
 
   // Tulang: garis antara pasangan sendi (bahu ke siku, siku ke pergelangan, ...).
-  ctx.strokeStyle = "#39ff88";
-  ctx.lineWidth = lineWidth;
-  ctx.lineCap = "round";
+  pen.strokeStyle = "#39ff88";
+  pen.lineWidth = lineWidth;
+  pen.lineCap = "round";
   for (const { start, end } of PoseLandmarker.POSE_CONNECTIONS) {
     const a = landmarks[start];
     const b = landmarks[end];
     if (!visible(a) || !visible(b)) continue;
-    ctx.beginPath();
-    ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
-    ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
-    ctx.stroke();
+    pen.beginPath();
+    pen.moveTo(a.x * target.width, a.y * target.height);
+    pen.lineTo(b.x * target.width, b.y * target.height);
+    pen.stroke();
   }
 
   // Sendi: titik putih kecil di setiap titik tubuh.
-  ctx.fillStyle = "#ffffff";
+  pen.fillStyle = "#ffffff";
   for (const point of landmarks) {
     if (!visible(point)) continue;
-    ctx.beginPath();
-    ctx.arc(point.x * canvas.width, point.y * canvas.height, radius, 0, Math.PI * 2);
-    ctx.fill();
+    pen.beginPath();
+    pen.arc(point.x * target.width, point.y * target.height, radius, 0, Math.PI * 2);
+    pen.fill();
   }
 }

@@ -40,7 +40,7 @@
     const fresh = "?t=" + Date.now();
     const helper = await import("./helper.js" + fresh);
     try {
-      for (const file of ["phases.test.js", "score.test.js", "history.test.js", "project.test.js"]) {
+      for (const file of ["phases.test.js", "score.test.js", "history.test.js", "drills.test.js", "compare.test.js", "project.test.js"]) {
         const tests = await import("./" + file + fresh);
         await tests.default(helper, fresh);
       }
