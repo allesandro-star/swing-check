@@ -14,10 +14,10 @@
   <!-- Buka sambungan ke dua alamat itu lebih awal, supaya AI-nya lebih cepat siap. -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
-  <!-- "?v=32" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+  <!-- "?v=33" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
        memakai salinan lama yang tersimpan. Angka yang sama ada di file ini dan di baris
        "import" semua file .js. Halaman tes (tests/) memeriksa bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=32">
+  <link rel="stylesheet" href="style.css?v=33">
   <!-- Supaya bisa dipasang di layar utama HP seperti aplikasi: nama, warna, dan ikonnya.
        iPhone memakai "apple-touch-icon"; browser lain membaca ikon dari manifest. -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -256,8 +256,8 @@
 
   <!-- hero.js (pegolf animasi) ditulis lebih dulu dan tidak bergantung pada app.js, supaya
        animasinya langsung jalan tanpa menunggu model AI. -->
-  <script type="module" src="hero.js?v=32"></script>
+  <script type="module" src="hero.js?v=33"></script>
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=32"></script>
+  <script type="module" src="app.js?v=33"></script>
 </body>
 </html>

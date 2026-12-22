@@ -4,7 +4,7 @@
 import {
   loadHistory, deleteSession, importHistory, toText, compareWithPrevious,
   sessionGrade, sessionFocus, SMALL_CHANGE, sameScoring, isCurrentScoring, viewOf,
-} from "./history.js?v=32";
+} from "./history.js?v=33";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
 const SURE_MS = 4000;      // berapa lama "Ketuk lagi untuk menghapus" berlaku (milidetik)

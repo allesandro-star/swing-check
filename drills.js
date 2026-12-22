@@ -142,6 +142,29 @@ const DRILLS = {
     reps: "10 putaran, 2 kali",
     sign: "Kepala tidak makin turun saat badan berputar ke bola.",
   },
+  "bahu-datar": {
+    title: "Ujung stik menunjuk bola",
+    need: "Satu stik dan bola",
+    steps: [
+      "Pegang stik melintang di dada, menempel di kedua bahu, dengan tangan menyilang. Ambil posisi Address.",
+      "Putar badan seperti backswing. Ujung stik di sisi {depan} harus bergerak turun sampai menunjuk ke tanah di dekat bola.",
+      "Kalau ujungnya menunjuk jauh ke depan, bahumu terlalu datar. Kembali ke Address dan ulangi.",
+      "Setelah terasa, ulangi gerakan yang sama sambil memegang stik seperti biasa.",
+    ],
+    reps: "10 putaran pelan, 2 kali, lalu 10 ayunan",
+    sign: "Bahu {depan} terasa turun ke bawah dagu, bukan mendorong dagu dari samping.",
+  },
+  "bahu-curam": {
+    title: "Punggung menghadap target",
+    need: "Cermin dan satu stik",
+    steps: [
+      "Pegang stik melintang di dada, menempel di kedua bahu, dengan tangan menyilang. Ambil posisi Address.",
+      "Putar dada menjauhi target sampai punggungmu menghadap target. Jangan hanya menurunkan bahu {depan}.",
+      "Berhenti di Top dan lihat cermin: ujung stik menunjuk ke tanah di sekitar bola, bukan ke dekat kakimu.",
+    ],
+    reps: "10 putaran pelan, 2 kali",
+    sign: "Terasa berputar di punggung, bukan menekuk di pinggang.",
+  },
   "over-the-top": {
     title: "Turunkan tangan dulu",
     need: "Stik saja",

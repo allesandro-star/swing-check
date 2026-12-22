@@ -74,21 +74,48 @@ const landmark = (p) => ({ x: p.x, y: p.y, z: 0, visibility: 1 });
 //   handed  : "kanan" atau "kidal". Saat Top, tangan berada di dekat bahu BELAKANG
 //             (bahu kanan untuk pegolf kanan, bahu kiri untuk pegolf kidal).
 //   kneeTop : tekukan lutut belakang saat Top, dalam derajat (0 = lurus terkunci).
-export function sideFigure(path, { handed = "kanan", kneeTop = 20 } = {}) {
+// Kesalahan yang bisa ditiru (0 = tidak ada). Bolanya ada di KIRI gambar.
+//   shoulders : kemiringan garis bahu saat Top, dalam derajat (+ = bahu dekat bola lebih rendah)
+//   standTop  : badan berdiri saat Top, dalam derajat (negatif = makin membungkuk)
+//   standHalf, standImpact : sama, saat setengah downswing dan saat Impact
+//   hipHalf, hipImpact : pinggul maju ke bola, dalam kelipatan panjang badan (SIDE_TORSO)
+// Yang memakai waktu hanya tepat untuk swingPath() berkecepatan normal: Top di frame 60,
+// setengah downswing sekitar frame 67, Impact di frame 71.
+export const SIDE_TORSO = Math.hypot(0.07, 0.19); // tengah bahu ke pinggul saat Address
+export function sideFigure(path, {
+  handed = "kanan", kneeTop = 20, shoulders = 25,
+  standTop = 0, standHalf = 0, standImpact = 0, hipHalf = 0, hipImpact = 0,
+} = {}) {
+  const ramp = (i, from, to) => Math.max(0, Math.min(1, (i - from) / (to - from)));
   const trail = handed === "kidal" ? "L" : "R";
   // Lutut yang ditekuk `flex` derajat, di antara pinggul dan pergelangan kaki.
-  const hip = { x: 0.57, y: 0.64 }, ankle = { x: 0.58, y: 0.95 };
+  const hipHome = { x: 0.57, y: 0.64 }, ankle = { x: 0.58, y: 0.95 };
   const knee = (flex) => ({ x: 0.575 - 0.155 * Math.tan((flex / 2) * (Math.PI / 180)), y: 0.795 });
 
-  return path.map((hands) => {
+  return path.map((hands, i) => {
+    const atTop = ramp(i, 30, 58) - ramp(i, 62, 65);
+    const atHalf = ramp(i, 62, 65) - ramp(i, 69, 71);
+    const atImpact = ramp(i, 69, 70);
+    const hip = { x: hipHome.x - SIDE_TORSO * (hipHalf * atHalf + hipImpact * atImpact), y: hipHome.y };
+    // Badan berdiri = badan atas berputar mengelilingi pinggul, menjauhi bola.
+    const rise = ((standTop * atTop + standHalf * atHalf + standImpact * atImpact) * Math.PI) / 180;
+    const upper = ({ x, y }) => {
+      const dx = x - hipHome.x, dy = y - hipHome.y;
+      return {
+        x: hip.x + dx * Math.cos(rise) - dy * Math.sin(rise),
+        y: hip.y + dx * Math.sin(rise) + dy * Math.cos(rise),
+      };
+    };
     // turn: 0 saat Address, 1 saat tangan setinggi Top (bahu sudah berputar penuh).
     const turn = Math.max(0, Math.min(1, (ADDRESS.y - hands.y) / (ADDRESS.y - TOP.y)));
-    const trailShoulder = { x: 0.5 + 0.05 * turn, y: 0.45 - 0.01 * turn };
-    const leadShoulder = { x: 0.5 - 0.05 * turn, y: 0.45 + 0.02 * turn };
+    const slope = (shoulders * Math.PI) / 180;
+    const across = 0.055 * turn * Math.cos(slope), down = 0.055 * turn * Math.sin(slope);
+    const trailShoulder = upper({ x: 0.5 + across, y: 0.45 - down });
+    const leadShoulder = upper({ x: 0.5 - across, y: 0.45 + down });
     const pose = [];
     const set = (id, p) => { pose[id] = landmark(p); };
 
-    set(NOSE, { x: 0.46, y: 0.37 });
+    set(NOSE, upper({ x: 0.46, y: 0.37 }));
     set(L_SHOULDER, trail === "L" ? trailShoulder : leadShoulder);
     set(R_SHOULDER, trail === "R" ? trailShoulder : leadShoulder);
     set(L_WRIST, { x: hands.x - 0.005, y: hands.y });

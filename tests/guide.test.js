@@ -108,6 +108,24 @@ export default async function run(h, fresh) {
     for (const metric of analyze(lefty, "samping").score.metrics) checkGuide(metric, lefty.length);
   });
 
+  test("Garis bantu: kesalahan dari samping digambar di momennya, lengkap", () => {
+    const half = { "Sudut punggung terjaga sampai Impact": { standHalf: 14 }, "Pinggul tidak maju ke bola": { hipHalf: 0.15 } };
+    for (const [name, options] of Object.entries(half)) {
+      const poses = sideFigure(swingPath(), options);
+      const { score, phases } = analyze(poses, "samping");
+      const metric = score.metrics.find((m) => m.name === name);
+      checkGuide(metric, poses.length);
+      const { at } = metric.guide;
+      if (!(at > phases.top && at < phases.impact)) throw new Error(`${name}: momen ${at}`);
+    }
+    for (const options of [{ shoulders: 5 }, { shoulders: 55 }, { shoulders: -25 }, { standTop: 16 }, { standTop: -16 }]) {
+      for (const handed of ["kanan", "kidal"]) {
+        const poses = sideFigure(swingPath(), { ...options, handed });
+        for (const metric of analyze(poses, "samping").score.metrics) checkGuide(metric, poses.length);
+      }
+    }
+  });
+
   test("Garis bantu: momen yang ditampilkan sesuai dengan fasenya, dan disebut benar di tombolnya", () => {
     const { score, phases } = analyze(sideFigure(swingPath()), "samping");
     for (const metric of score.metrics) {

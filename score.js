@@ -4,7 +4,10 @@
 //   - Dari sudut mana pun (kecuali atas): tempo, overswing, chicken wing, finish ditahan.
 //     (Lengan yang lurus selalu tampak lurus dari sudut mana pun, jadi lengan yang tampak
 //     MENEKUK memang menekuk.)
-//   - Dari SAMPING  : bungkuk punggung, tekukan lutut, early extension, over the top, lutut belakang.
+//   - Dari SAMPING  : bungkuk punggung, tekukan lutut, badan berdiri saat Top, kemiringan bahu
+//     saat Top, early extension, over the top, lutut belakang.
+//     Jalur tangan saat Takeaway sengaja TIDAK dinilai: di gambar, "ke dalam" dan "ke luar"-nya
+//     lebih ditentukan letak HP daripada gerakan pemainnya, dan stiknya tidak terbaca AI.
 //   - Dari DEPAN/BELAKANG: lebar kaki, sway, reverse pivot, geser pinggul, finish di kaki depan,
 //     badan condong ke target saat Top, bahu saat Impact.
 //   - Hanya dari DEPAN: tinggi kepala saat Top dan saat Impact (wajah harus terlihat).
@@ -49,14 +52,16 @@ import {
   SAMPLES_PER_SECOND, median, moveShapes,
   NOSE, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST,
   L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=32";
+} from "./util.js?v=33";
+import { swingPositions } from "./positions.js?v=33";
 
 // Nomor cara menilai. Naikkan kalau cara menghitung skor berubah sehingga skor lama tidak
 // sebanding lagi dengan skor baru. Riwayat (history.js) hanya membandingkan sesi yang
 // dinilai dengan cara yang sama.
 //   1 = skor rata-rata (sampai Desember 2026)
 //   2 = skor 100 dikurangi potongan, ditambah ukuran baru dari depan
-export const SCORING_VERSION = 2;
+//   3 = dari samping: bahu dan punggung saat Top ikut dinilai, batas pinggul diperketat
+export const SCORING_VERSION = 3;
 
 // Potongan skor (lihat penjelasan SKOR di atas): ukuran di bawah GOOD_SCORE memotong
 // PENALTY_SHARE dari jaraknya ke GOOD_SCORE. GOOD_SCORE juga batas kelompok "Sudah bagus" di
@@ -435,11 +440,11 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
     // Untuk garis bantu: punggung = garis dari tengah pinggul (pangkal) ke tengah bahu.
     const baseA = mid(address[L_HIP], address[R_HIP]);
     const neckA = mid(address[L_SHOULDER], address[R_SHOULDER]);
-    const baseI = mid(impact[L_HIP], impact[R_HIP]);
-    const neckI = mid(impact[L_SHOULDER], impact[R_SHOULDER]);
     // Badan condong ke arah ini (+1 = kanan gambar). Angkanya ditaruh di sisi sebaliknya, di
     // belakang punggung, supaya tidak menutupi kepala.
     const lean = Math.sign(neckA.x - baseA.x) || 1;
+    // Arah bola = arah tangan dari pinggul saat Address (+1 = kanan gambar).
+    const towardBall = Math.sign(mid(address[L_WRIST], address[R_WRIST]).x - baseA.x) || 1;
     metrics.push({
       name: "Bungkuk punggung saat Address",
       short: "Postur Address",
@@ -501,79 +506,193 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
       });
     }
 
+    // SETENGAH DOWNSWING (posisi ke-5, lihat positions.js). Kesalahan yang sudah mulai sebelum
+    // Impact terlihat di sini. null kalau kerangkanya tidak terbaca di sekitar momen itu.
+    const halfFrame = swingPositions(seen, { ...phases, timing })[4];
+    const half = at(halfFrame);
+    const HALF_TEXT = "saat setengah downswing";
+
+    // Garis bantu punggung: punggung di `pose` dibandingkan dengan punggung di `before`.
+    // Punggung pembandingnya digeser supaya berpangkal di pinggul yang sekarang, dan keduanya
+    // dibuat sama panjang supaya mudah dibandingkan. `limit` = perubahan yang masih ideal.
+    const spineGuide = (frame, pose, before, limit, text, legend) => {
+      const base = mid(pose[L_HIP], pose[R_HIP]);
+      const neck = mid(pose[L_SHOULDER], pose[R_SHOULDER]);
+      const baseB = mid(before[L_HIP], before[R_HIP]);
+      const neckB = mid(before[L_SHOULDER], before[R_SHOULDER]);
+      const reach = (from, to) => (1.15 * torso) / (dist(from, to) || torso);
+      const k = reach(baseB, neckB);
+      const was = { x: base.x + (neckB.x - baseB.x) * k, y: base.y + (neckB.y - baseB.y) * k };
+      return {
+        at: frame,
+        legend,
+        shapes: [
+          wedge(P(base), P(was), P(neck), -limit, limit, torso * 1.15),
+          line(P(base), P(was), "ref"),
+          line(P(base), P(along(base, neck, reach(base, neck))), "now"),
+          label(P(was), text, [-lean, 0]),
+        ],
+      };
+    };
+
+    // BADAN BERDIRI SAAT TOP (loss of posture), dilihat langsung dari samping: bungkuk punggung
+    // yang berkurang selama backswing. Sudut yang tampak di gambar ikut berubah sedikit karena
+    // bahunya berputar (di tiga video uji yang badannya tidak berdiri: 0°, 5°, dan 6°). Jadi
+    // sampai 8° dianggap wajar.
+    const tiltTop = spineTilt(top);
+    const changeTop = Math.abs(tiltTop - tiltAddress);
+    const stoodUp = tiltTop < tiltAddress;
+    metrics.push({
+      name: "Sudut punggung terjaga saat Top",
+      short: stoodUp ? "Badan berdiri saat Top" : "Badan turun saat Top",
+      value: `berubah ${Math.round(changeTop)}°`,
+      ideal: "di bawah 8°",
+      score: rangeScore(changeTop, 0, 8, 0, 22),
+      phase: "top",
+      drill: stoodUp ? "badan-berdiri" : "kehilangan-postur",
+      tip: stoodUp
+        ? "Badan berdiri saat backswing: bungkuk punggung berkurang. Pertahankan bungkuk dan tekukan lutut sampai Top, lalu putar badan di tempat."
+        : "Badan makin membungkuk saat backswing. Putar badan mengelilingi punggung yang diam, tanpa menurunkan dada.",
+      explain: "Punggung adalah poros ayunan. Kalau porosnya berubah saat naik, badan harus mengembalikannya saat turun, dan pukulan jadi tidak konsisten.",
+      guide: spineGuide(phases.top, top, address, 8, `berubah ${Math.round(changeTop)}°`, [
+        ["ref", "kemiringan punggung saat Address"],
+        ["now", "punggungmu saat Top"],
+        ["ideal", "perubahan yang masih ideal (sampai 8°)"],
+      ]),
+    });
+
+    // KEMIRINGAN BAHU SAAT TOP. Bahu berputar mengelilingi punggung, jadi saat Top garis bahu
+    // seharusnya miring kira-kira sebesar bungkuk punggung saat Address. Pemain tur: kira-kira
+    // 3° di bawah bungkuknya, rata-rata 36°; pemain ber-handicap tinggi 25°–30° (data GOLFTEC dan
+    // SwingTRU). Yang diukur di sini miringnya di GAMBAR, bukan 3D, jadi batasnya dilonggarkan.
+    // Bungkuk yang sudah salah sejak Address dinilai sendiri di atas; di sini dipakai bungkuk
+    // terdekat yang ideal, supaya bahu datar tidak dianggap benar hanya karena badannya tegak.
+    const ballSide = (pose) => {
+      const [a, b] = [pose[L_SHOULDER], pose[R_SHOULDER]];
+      return (a.x - b.x) * towardBall > 0 ? [a, b] : [b, a]; // [dekat bola, jauh dari bola]
+    };
+    const [nearBall, farBall] = ballSide(top);
+    const shouldersT = dist(nearBall, farBall);
+    // Kalau kedua bahu tampak berimpit, arah garisnya tidak bisa dipercaya.
+    if (shouldersT > 0.25 * torso) {
+      const slope = (Math.atan2(nearBall.y - farBall.y, Math.abs(nearBall.x - farBall.x)) * 180) / Math.PI;
+      const bend = Math.max(25, Math.min(45, tiltAddress));
+      const low = Math.round(bend - 7), high = Math.round(bend + 12);
+      const flat = slope < low;
+      const end = along(farBall, nearBall, 1.4);
+      metrics.push({
+        name: "Kemiringan bahu saat Top",
+        short: slope > high ? "Bahu terlalu curam" : "Bahu terlalu datar",
+        value: `${Math.round(slope)}°`,
+        ideal: `${low}°–${high}°`,
+        score: rangeScore(slope, low, high, low - 18, high + 23),
+        phase: "top",
+        drill: slope > high ? "bahu-curam" : "bahu-datar",
+        tip: flat
+          ? "Bahu berputar terlalu datar saat backswing. Arahkan bahu depan turun ke arah bola, bukan mendatar ke samping."
+          : "Bahu terlalu curam saat backswing: bahu depan turun terlalu jauh. Putar dada menjauhi target, jangan hanya memiringkannya.",
+        explain: "Bahu yang miringnya kira-kira sama dengan bungkuk punggungmu berputar pada satu poros, sehingga stik lebih mudah kembali ke bola dengan jalur yang sama.",
+        guide: {
+          at: phases.top,
+          legend: [
+            ["now", "garis bahumu"],
+            ["ref", "garis mendatar"],
+            ["ideal", `kemiringan yang ideal (${low}°–${high}°)`],
+          ],
+          note: "Batas idealnya mengikuti bungkuk punggungmu saat Address.",
+          shapes: [
+            wedge(
+              P(farBall), P({ x: farBall.x + towardBall * torso, y: farBall.y }),
+              P({ x: farBall.x + towardBall * torso, y: farBall.y + torso }), low, high, shouldersT * 1.4
+            ),
+            line(P(farBall), P({ x: farBall.x + towardBall * shouldersT * 1.4, y: farBall.y }), "ref"),
+            line(P(farBall), P(end), "now"),
+            label(P(end), `${Math.round(slope)}°`, [towardBall, 0.5]),
+          ],
+        },
+      });
+    }
+
     // Early extension punya dua gejala yang kita ukur sendiri-sendiri: badan berdiri (ukuran
     // ini) dan pinggul maju ke bola (ukuran berikutnya). Keduanya memakai nama pendek yang
     // sama, supaya di "Fokus latihan" hanya muncul satu kali, dan masing-masing berbobot
     // setengah, supaya di skor dihitung sebagai satu kesalahan.
+    // Keduanya diperiksa di DUA momen: setengah downswing dan Impact. Yang ditampilkan Impact,
+    // kecuali kalau di setengah downswing kesalahannya JELAS lebih besar.
     const change = Math.abs(tiltImpact - tiltAddress);
-    // Untuk garis bantu: punggung saat Address, digeser supaya berpangkal di pinggul yang
-    // sekarang; dan punggung saat Impact, dibuat sama panjang supaya mudah dibandingkan.
-    const spineWas = { x: baseI.x + (neckA.x - baseA.x) * 1.15, y: baseI.y + (neckA.y - baseA.y) * 1.15 };
-    const reach = (1.15 * torso) / (dist(baseI, neckI) || torso);
+    // Di setengah downswing pembandingnya punggung yang paling tegak dari Address dan Top. Jadi
+    // badan yang sudah berdiri sejak Top (dinilai di atas) tidak dihitung dua kali.
+    const still = tiltTop < tiltAddress ? top : address;
+    const rose = half ? spineTilt(still) - spineTilt(half) : 0; // + = badan makin berdiri
+    const roseEarly = rose > change + 2;
+    const spineChange = roseEarly ? rose : change;
+    const extended = roseEarly || tiltImpact < tiltAddress;
     metrics.push({
       name: "Sudut punggung terjaga sampai Impact",
-      short: tiltImpact < tiltAddress ? "Early extension" : "Kehilangan postur",
-      value: `berubah ${Math.round(change)}°`,
+      short: extended ? "Early extension" : "Kehilangan postur",
+      value: `berubah ${Math.round(spineChange)}°`,
       ideal: "di bawah 6°",
-      score: rangeScore(change, 0, 6, 0, 20),
+      score: rangeScore(spineChange, 0, 6, 0, 20),
       weight: 0.5,
       tag: HALF_WEIGHT_TAG,
       phase: "impact",
-      drill: tiltImpact < tiltAddress ? "early-extension" : "kehilangan-postur",
-      tip: tiltImpact < tiltAddress
-        ? "Badan berdiri saat Impact (early extension). Coba pertahankan bungkuk badan sampai bola dipukul."
+      ...(roseEarly ? { when: HALF_TEXT } : {}),
+      drill: extended ? "early-extension" : "kehilangan-postur",
+      tip: extended
+        ? `Badan berdiri ${roseEarly ? HALF_TEXT : "saat Impact"} (early extension). Coba pertahankan bungkuk badan sampai bola dipukul.`
         : "Badan makin membungkuk saat Impact. Pertahankan sudut punggung seperti saat Address.",
       explain: "Kalau sudut punggung berubah, tangan harus 'menyelamatkan' pukulan sehingga hasil tidak konsisten.",
-      guide: {
-        at: phases.impact,
-        legend: [
+      guide: roseEarly
+        ? spineGuide(halfFrame, half, still, 6, `berubah ${Math.round(spineChange)}°`, [
+          ["ref", `kemiringan punggung saat ${still === top ? "Top" : "Address"}`],
+          ["now", "punggungmu saat setengah downswing"],
+          ["ideal", "perubahan yang masih ideal (sampai 6°)"],
+        ])
+        : spineGuide(phases.impact, impact, address, 6, `berubah ${Math.round(spineChange)}°`, [
           ["ref", "kemiringan punggung saat Address"],
           ["now", "punggungmu saat Impact"],
           ["ideal", "perubahan yang masih ideal (sampai 6°)"],
-        ],
-        shapes: [
-          wedge(P(baseI), P(spineWas), P(neckI), -6, 6, torso * 1.15),
-          line(P(baseI), P(spineWas), "ref"),
-          line(P(baseI), P(along(baseI, neckI, reach)), "now"),
-          label(P(spineWas), `berubah ${Math.round(change)}°`, [-lean, 0]),
-        ],
-      },
+        ]),
     });
 
-    // Pinggul maju ke arah bola? Arah bola = arah tangan dari pinggul saat Address.
+    // Pinggul maju ke arah bola? Batasnya 5% panjang badan, kira-kira 2,5 cm.
+    //   Dulu 10%, dan nilainya baru 0 di 40% (20 cm). Terlalu longgar: di Video 3 pinggulnya
+    //   maju 10% dan mendapat 100, padahal di situ early extension-nya memang terlihat.
     const hipA = mid(address[L_HIP], address[R_HIP]);
-    const hipI = mid(impact[L_HIP], impact[R_HIP]);
-    const handsA = mid(address[L_WRIST], address[R_WRIST]);
-    const towardBall = Math.sign(handsA.x - hipA.x) || 1;
-    const forward = ((hipI.x - hipA.x) * towardBall) / torso;
+    const forwardIn = (pose) => ((mid(pose[L_HIP], pose[R_HIP]).x - hipA.x) * towardBall) / torso;
+    const forwardEarly = half !== null && forwardIn(half) > Math.max(0, forwardIn(impact)) + 0.03;
+    const hipPose = forwardEarly ? half : impact;
+    const hipNow = mid(hipPose[L_HIP], hipPose[R_HIP]);
+    const forward = forwardIn(hipPose);
     metrics.push({
       name: "Pinggul tidak maju ke bola",
       short: "Early extension",
       value: forward > 0 ? `maju ${percent(forward)} panjang badan` : "tidak maju",
-      ideal: "di bawah 10%",
-      score: rangeScore(forward, -1, 0.1, -1, 0.4),
+      ideal: "di bawah 5%",
+      score: rangeScore(forward, -1, 0.05, -1, 0.2),
       weight: 0.5,
       tag: HALF_WEIGHT_TAG,
       phase: "impact",
+      ...(forwardEarly ? { when: HALF_TEXT } : {}),
       drill: "early-extension",
-      tip: "Pinggul maju ke arah bola saat Impact (early extension). Bayangkan bokong tetap menempel di dinding di belakangmu.",
+      tip: `Pinggul maju ke arah bola ${forwardEarly ? HALF_TEXT : "saat Impact"} (early extension). Bayangkan bokong tetap menempel di dinding di belakangmu.`,
       explain: "Pinggul yang maju membuat ruang untuk tangan hilang dan sering menyebabkan pukulan melenceng.",
       guide: {
-        at: phases.impact,
+        at: forwardEarly ? halfFrame : phases.impact,
         legend: [
           ["ref", "posisi pinggul saat Address"],
-          ["now", "pinggul saat Impact"],
+          ["now", `pinggul ${forwardEarly ? HALF_TEXT : "saat Impact"}`],
           ["ideal", "pinggul sebaiknya tetap di sini"],
         ],
         shapes: [
           // Menjauhi bola selalu aman, jadi daerahnya dilebarkan sampai memuat titik pinggul.
           band(
             P({ x: hipA.x - towardBall * torso * Math.max(0.3, 0.1 - forward), y: hipA.y - torso * 0.7 }),
-            P({ x: hipA.x + towardBall * torso * 0.1, y: hipA.y + torso * 0.7 })
+            P({ x: hipA.x + towardBall * torso * 0.05, y: hipA.y + torso * 0.7 })
           ),
           upright(hipA.x, hipA.y, torso * 0.7, torso * 0.7, "ref"),
-          line(P({ x: hipA.x, y: hipI.y }), P(hipI), "now"),
-          dot(P(hipI), "now"),
+          line(P({ x: hipA.x, y: hipNow.y }), P(hipNow), "now"),
+          dot(P(hipNow), "now"),
           // Angkanya di atas daerah hijau, agak ke belakang supaya tidak menimpa punggung.
           label(
             P({ x: hipA.x, y: hipA.y - torso * 0.7 }),

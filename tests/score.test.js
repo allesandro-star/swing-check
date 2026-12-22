@@ -157,6 +157,75 @@ export default async function run(h, fresh) {
     return half.map((m) => m.name).join(" + ");
   });
 
+  // ---------- Dari samping: bahu, punggung, dan pinggul ----------
+  const named = (score, name) => score.metrics.find((m) => m.name === name);
+  const side = (options) => analyze(sideFigure(swingPath(), options));
+
+  test("Samping: kemiringan bahu saat Top — normal bagus, datar dan curam dikurangi", () => {
+    const NAME = "Kemiringan bahu saat Top";
+    const good = named(side(), NAME);
+    expectEqual("nilai normal", good.score, 100);
+    // Badan orang-orangan ini membungkuk 20°, tapi batasnya dihitung dari bungkuk yang ideal (25°).
+    expectEqual("batas ideal", good.ideal, "18°–37°");
+    const flat = named(side({ shoulders: 5 }), NAME);
+    expectEqual("sebutan datar", flat.short, "Bahu terlalu datar");
+    expectEqual("latihan datar", flat.drill, "bahu-datar");
+    if (!(flat.score < 40)) throw new Error(`bahu datar masih ${flat.score}`);
+    const steep = named(side({ shoulders: 55 }), NAME);
+    expectEqual("sebutan curam", steep.short, "Bahu terlalu curam");
+    expectEqual("latihan curam", steep.drill, "bahu-curam");
+    if (!(steep.score < 40)) throw new Error(`bahu curam masih ${steep.score}`);
+    // Bahu dekat bola yang lebih TINGGI bukan "miring ke arah yang benar".
+    expectEqual("miring terbalik", named(side({ shoulders: -25 }), NAME).score, 0);
+    const lefty = named(side({ handed: "kidal", shoulders: 5 }), NAME);
+    expectEqual("pegolf kidal sama", lefty.score, flat.score);
+    return `normal ${good.value}, datar ${flat.score}, curam ${steep.score}`;
+  });
+
+  test("Samping: bahu yang tampak berimpit tidak dinilai kemiringannya", () => {
+    const poses = sideFigure(swingPath());
+    for (const pose of poses) pose[L_SHOULDER] = { ...pose[R_SHOULDER] };
+    expectEqual("ukuran bahu", named(analyze(poses), "Kemiringan bahu saat Top"), undefined);
+  });
+
+  test("Samping: badan berdiri saat Top terlihat, dan tidak dihitung dua kali", () => {
+    const TOP_NAME = "Sudut punggung terjaga saat Top", IMPACT_NAME = "Sudut punggung terjaga sampai Impact";
+    expectEqual("badan diam", named(side(), TOP_NAME).score, 100);
+    const stood = side({ standTop: 16, standHalf: 16 });
+    const top = named(stood, TOP_NAME);
+    expectEqual("sebutan", top.short, "Badan berdiri saat Top");
+    expectNear("perubahannya", parseInt(top.value.match(/\d+/)[0], 10), 16, 1);
+    if (!(top.score < 60)) throw new Error(`masih ${top.score}`);
+    // Di setengah downswing badannya tidak MAKIN berdiri, dan saat Impact sudah kembali.
+    expectEqual("tidak dihitung lagi", named(stood, IMPACT_NAME).score, 100);
+    const bent = named(side({ standTop: -16 }), TOP_NAME);
+    expectEqual("makin membungkuk", bent.short, "Badan turun saat Top");
+  });
+
+  test("Samping: badan yang berdiri di setengah downswing tertangkap walau saat Impact kembali", () => {
+    const NAME = "Sudut punggung terjaga sampai Impact";
+    const early = named(side({ standHalf: 14 }), NAME);
+    expectEqual("momennya", early.when, "saat setengah downswing");
+    expectEqual("sebutan", early.short, "Early extension");
+    if (!(early.score < 60)) throw new Error(`masih ${early.score}`);
+    const late = named(side({ standHalf: 14, standImpact: 14 }), NAME);
+    expectEqual("sama besar di Impact: yang ditampilkan Impact", late.when, undefined);
+    if (!(late.score < 60)) throw new Error(`Impact masih ${late.score}`);
+  });
+
+  test("Samping: pinggul maju — batas 5%, diperiksa di setengah downswing dan Impact", () => {
+    const NAME = "Pinggul tidak maju ke bola";
+    expectEqual("diam", named(side(), NAME).score, 100);
+    expectEqual("maju 4%", named(side({ hipImpact: 0.04 }), NAME).score, 100);
+    const ten = named(side({ hipImpact: 0.1 }), NAME);
+    expectNear("maju 10%", ten.score, 67, 3);
+    expectEqual("momen Impact", ten.when, undefined);
+    const early = named(side({ hipHalf: 0.15 }), NAME);
+    expectEqual("momen setengah downswing", early.when, "saat setengah downswing");
+    expectNear("maju 15% lebih awal", early.score, 33, 3);
+    expectEqual("mundur", named(side({ hipHalf: -0.2, hipImpact: -0.2 }), NAME).score, 100);
+  });
+
   test("Penilaian: video dari atas tidak dinilai", () => {
     const poses = sideFigure(swingPath());
     const score = scoreSwing(poses, findSwingPhases(poses), { angle: "atas" }, 1);

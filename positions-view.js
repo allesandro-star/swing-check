@@ -9,8 +9,8 @@
 // Gambarnya hanya ada di memori, sampai analisis berikutnya dimulai atau halamannya ditutup.
 // Tidak ikut disimpan di riwayat, dan tidak dikirim ke mana pun.
 
-import { POSITIONS } from "./positions.js?v=32";
-import { playerWindow } from "./compare-view.js?v=32";
+import { POSITIONS } from "./positions.js?v=33";
+import { playerWindow } from "./compare-view.js?v=33";
 
 const SHAPE = 3 / 4; // bentuk setiap gambar: lebar ÷ tinggi
 const WIDTH = 240;   // lebar gambar dalam piksel (di layar HP yang tajam: ±75 titik × 3)

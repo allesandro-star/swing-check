@@ -15,27 +15,27 @@
 // 1. Ambil bagian-bagian aplikasi dari file kita sendiri.
 //    (Library AI-nya, MediaPipe, TIDAK diambil di sini; lihat loadModel di bagian 3.)
 //    Cara menemukan fase swing, dan menebak sudut kamera:
-import { findSwingPhases, fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=32";
-import { detectCameraAngle } from "./angle.js?v=32";
+import { findSwingPhases, fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=33";
+import { detectCameraAngle } from "./angle.js?v=33";
 // Empat posisi lagi di antara fase-fase itu, dan deretan gambarnya di bawah video.
-import { swingPositions } from "./positions.js?v=32";
-import { photographer, positionStrip } from "./positions-view.js?v=32";
+import { swingPositions } from "./positions.js?v=33";
+import { photographer, positionStrip } from "./positions-view.js?v=33";
 // Pengukur gerak kamera (untuk video yang direkam dengan kamera dipegang tangan).
-import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=32";
-import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=32";
+import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=33";
+import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=33";
 // Riwayat latihan: penyimpanan (history.js) dan tampilannya (history-view.js).
-import { makeSession, recordSession, isBest, protectHistory } from "./history.js?v=32";
-import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=32";
+import { makeSession, recordSession, isBest, protectHistory } from "./history.js?v=33";
+import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=33";
 // Latihan untuk setiap kekurangan, dan layar untuk membandingkan dua swing.
-import { getDrill } from "./drills.js?v=32";
-import { comparable, showCompare } from "./compare-view.js?v=32";
+import { getDrill } from "./drills.js?v=33";
+import { comparable, showCompare } from "./compare-view.js?v=33";
 // Garis bantu: gambar di atas video yang menunjukkan apa yang diukur sebuah penilaian.
-import { drawGuide, guideColor, guideWindow, swingWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=32";
+import { drawGuide, guideColor, guideWindow, swingWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=33";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose, sharpenFast } from "./util.js?v=32";
+import { SAMPLES_PER_SECOND, blendPose, sharpenFast } from "./util.js?v=33";
 // Efek tampilan (angka skor yang naik, kertas warna-warni, kalimat saat menunggu).
-import { countUp, confetti, rotateTips } from "./fx.js?v=32";
+import { countUp, confetti, rotateTips } from "./fx.js?v=33";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
