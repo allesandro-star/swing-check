@@ -16,8 +16,8 @@ export default async function run(h, fresh) {
   };
   const KEY = "swing-check-riwayat";
   const metric = (name, score, extra = {}) => ({ name, short: name, score, ...extra });
-  const video = (size, metrics) => ({
-    size, duration: 5, detected: { label: "Dari samping" }, score: { metrics },
+  const video = (size, metrics, label = "Samping kanan") => ({
+    size, duration: 5, detected: { label }, score: { metrics },
   });
   const day = (n) => new Date(Date.UTC(2026, 0, n));
   const session = (n, scores, total = 80) =>
@@ -41,6 +41,53 @@ export default async function run(h, fresh) {
     expectEqual("jumlah ukuran", s.metrics.length, 1);
     expectEqual("nilai A", s.metrics[0].score, 60);
     expectEqual("jumlah sudut", s.angles.length, 2); // video yang gagal tidak dihitung
+  });
+
+  test("Riwayat: skor sesi dua video yang dulu dirata-rata dihitung ulang", () => {
+    // Sesi dari versi sebelumnya: skornya rata-rata (49 dan 100 menjadi 75). Ukurannya ikut
+    // tersimpan, jadi skor yang benar bisa dihitung: A 0 → dipotong 17, B 35 → dipotong 10.
+    const store = fakeStorage();
+    const front = video(1, [metric("A", 0), metric("B", 35)], "Depan");
+    const side = video(2, [metric("C", 100)]);
+    H.recordSession(store, H.makeSession([front, side], 87, day(1)));
+    expectEqual("dua video", H.loadHistory(store)[0].total, 73);
+    // Sesi satu video, dan sesi yang dinilai dengan cara lama, tidak diubah.
+    const single = H.makeSession([front], 50, day(2));
+    const old = { ...H.makeSession([front, side], 88, day(3)), id: "lama", scoring: 1 };
+    store.setItem(KEY, H.toText([single, old]));
+    expectEqual("yang lain tetap", H.loadHistory(store).map((s) => s.total).join(), "50,88");
+  });
+
+  test("Riwayat: sudut kamera dicatat tanpa sisi kiri atau kanan", () => {
+    const view = (...labels) => H.viewOf({ angles: labels });
+    expectEqual("samping", view("Samping kanan"), "Samping");
+    expectEqual("sisi lain, sudut yang sama", view("Samping kiri"), "Samping");
+    expectEqual("serong", view("Serong depan-kiri"), "Serong depan");
+    expectEqual("dua video, urutan bebas", view("Samping kiri", "Depan"), view("Depan", "Samping kanan"));
+    expectEqual("dua video dari sudut yang sama", view("Depan", "Depan"), "Depan");
+    expectEqual("tidak tercatat", view(), "Sudut tidak tercatat");
+  });
+
+  test("Riwayat: skor terbaik hanya dibandingkan dengan sesi dari sudut yang sama", () => {
+    const from = (n, total, label, extra = {}) =>
+      ({ ...H.makeSession([video(n, [metric("A", 50)], label)], total, day(n)), ...extra });
+    const now = from(9, 60, "Depan");
+    const best = (...others) => H.isBest([...others, now], now);
+    expectEqual("belum ada sesi lain", best(), false);
+    expectEqual("hanya ada sesi dari samping", best(from(1, 95, "Samping kiri")), false);
+    expectEqual("lebih tinggi dari sesi depan yang lain", best(from(1, 95, "Samping kiri"), from(2, 55, "Depan")), true);
+    expectEqual("ada sesi depan yang lebih tinggi", best(from(1, 70, "Depan"), from(2, 55, "Depan")), false);
+    expectEqual("skor yang sama bukan rekor", best(from(1, 60, "Depan")), false);
+    expectEqual("sesi cara lama tidak dihitung", best(from(1, 55, "Depan"), from(2, 90, "Depan", { scoring: 1 })), true);
+  });
+
+  test("Riwayat: minta browser menjaga data hanya sekali, dan penolakan tidak apa-apa", () => {
+    let asked = 0;
+    const storage = { persist: () => { asked++; return Promise.reject(new Error("ditolak")); } };
+    H.protectHistory({}); // browser lama: tidak punya persist
+    H.protectHistory(storage);
+    H.protectHistory(storage);
+    expectEqual("jumlah permintaan", asked, 1);
   });
 
   test("Riwayat: video yang sama tidak dicatat dua kali, tanggalnya tetap", () => {

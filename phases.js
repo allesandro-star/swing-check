@@ -21,7 +21,7 @@
 // Caranya dua tahap: pertama cari swing-nya dengan waktu yang masih kasar (langkah 1–4),
 // lalu perhalus waktu Address, Top, dan Impact (langkah 5), karena tempo dihitung dari situ.
 
-import { median, blendPose, L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=28";
+import { median, blendPose, L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=29";
 
 // Tangan dianggap "diam" kalau kecepatannya di bawah 15% dari kecepatan tertinggi.
 const STILL_RATIO = 0.15;
@@ -85,6 +85,11 @@ const DENSE_AFTER = 30;
 const NEED_BEFORE = 18;
 const NEED_AFTER = 10;
 
+// AI kadang gagal melihat badan selama beberapa frame, biasanya karena gambarnya kabur di
+// tengah downswing. Paling banyak sekian frame berturut-turut (5 = 0,17 detik) masih boleh
+// diperkirakan dari frame sebelum dan sesudahnya (lihat bridgeMisses).
+const MAX_MISSED = 5;
+
 // `cuts` = nomor frame tempat video berganti adegan (misalnya video gabungan dari media sosial).
 // Video dipotong di titik-titik itu, setiap potongan dianalisis sendiri, lalu kita pilih
 // potongan dengan swing paling jelas (gerakan tangan tercepat).
@@ -124,7 +129,7 @@ export function findSwingPhases(poses, cuts = [], aspect = 1) {
 
 // Mengisi frame yang BELUM dibaca (kosong / undefined) dengan kerangka di antara dua frame
 // tetangganya yang sudah dibaca. Frame yang sudah dibaca tapi tidak ada orangnya (null)
-// dibiarkan null. Hasilnya daftar baru; `poses` tidak diubah.
+// dibiarkan null; itu urusan bridgeMisses di bawah. Hasilnya daftar baru; `poses` tidak diubah.
 export function fillGaps(poses) {
   const n = poses.length;
   const filled = Array.from(poses, (pose) => (pose === undefined ? null : pose));
@@ -143,6 +148,56 @@ export function fillGaps(poses) {
     before = i;
   }
   return filled;
+}
+
+// Mengisi frame yang SUDAH dibaca tapi orangnya tidak terlihat (null), kalau kosongnya hanya
+// sebentar dan orangnya terlihat sebelum maupun sesudahnya. Posisinya diperkirakan di antara
+// kedua frame itu.
+// Kenapa perlu? Frame yang kosong membuat tangan seolah BERHENTI di frame itu. Kalau itu
+// terjadi di tengah downswing, "berhenti" itu disangka puncak backswing. Di salah satu video
+// uji, satu frame kosong tepat sebelum Impact menurunkan skornya dari 100 menjadi 72.
+// Kekosongan yang panjang dibiarkan, dan pergantian adegan (`cuts`) tidak pernah dilewati:
+// orang di sebelum dan sesudahnya bisa jadi bukan gerakan yang sama.
+// Hasilnya daftar baru; `poses` tidak diubah.
+export function bridgeMisses(poses, cuts = []) {
+  const filled = [...poses];
+  let before = -1; // nomor frame terakhir yang ada orangnya
+  for (let i = 0; i < poses.length; i++) {
+    if (!poses[i]) continue;
+    const missed = i - before - 1;
+    const sameScene = !cuts.some((cut) => cut > before && cut <= i);
+    if (before >= 0 && missed <= MAX_MISSED && sameScene) {
+      for (let k = before + 1; k < i; k++) filled[k] = curvedPose(poses, cuts, before, i, k);
+    }
+    before = i;
+  }
+  return filled;
+}
+
+// Perkiraan kerangka di frame `k`, di antara frame `a` dan `b` yang ada orangnya.
+// Titiknya mengikuti LENGKUNGAN, bukan garis lurus. Saat downswing tangan menempuh busur dan
+// makin cepat; garis lurus memotong busur itu, sehingga tangan tampak melambat dan waktunya
+// meleset sampai 3 frame (diuji dengan membuang satu frame dari video asli). Dengan
+// lengkungan, paling jauh 0,2 frame.
+function curvedPose(poses, cuts, a, b, k) {
+  const length = b - a;
+  const t = (k - a) / length; // 0 di frame a, 1 di frame b
+  // Frame di luar kekosongan itu menunjukkan arah dan kecepatan geraknya. Bisa saja tidak ada.
+  const before = cuts.includes(a) ? null : poses[a - 1];
+  const after = cuts.includes(b + 1) ? null : poses[b + 1];
+  const pose = blendPose(poses[a], poses[b], t); // garis lurus dulu, lalu dibengkokkan
+  pose.forEach((point, j) => {
+    for (const axis of ["x", "y"]) {
+      const from = poses[a][j][axis], to = poses[b][j][axis];
+      const straight = to - from;
+      // Sejauh apa titik ini akan bergerak kalau terus memakai kecepatannya di frame a, dan
+      // di frame b. (Kecepatan = rata-rata berbobot antara gerak di luar dan di dalam celah.)
+      const leaving = before ? ((from - before[j][axis]) * length + straight / length) * length / (length + 1) : straight;
+      const arriving = after ? ((after[j][axis] - to) * length + straight / length) * length / (length + 1) : straight;
+      point[axis] += t * (1 - t) * ((1 - t) * (leaving - straight) - t * (arriving - straight));
+    }
+  });
+  return pose;
 }
 
 // Bagian video (nomor frame `from` sampai `to`) yang perlu dibaca RAPAT, kalau swing-nya
@@ -414,15 +469,24 @@ function phasesFromAddress(track, peak, runStart, runEnd) {
 //      - Impact meleset: tangan paling dekat ke posisi Address tidak persis saat stik
 //        mengenai bola. Yang lebih tepat: saat tangan berada di titik TERENDAH.
 //    Hasilnya boleh pecahan (misalnya 104,3 = sepertiga jalan dari frame 104 ke 105).
-//    Kalau salah satu tidak bisa dihitung dengan baik, dipakai waktu kasarnya.
+//    Hasilnya harus tetap mungkin untuk sebuah swing (syaratnya sama dengan di langkah 4,
+//    misalnya downswing paling singkat 0,1 detik). Kalau tidak, yang dicurigai lebih dulu
+//    adalah Top: titik tangan yang meleset di satu frame bisa membuat tangan tampak berhenti di
+//    tengah downswing. Jadi Top-nya diganti dengan waktu kasar. Kalau masih tidak mungkin,
+//    ketiganya memakai waktu kasar, yang sudah lolos syarat itu.
 function exactTiming({ hands, step }, { address, top, impact, swingSpeed }) {
-  const timing = {
+  const exact = {
     address: takeawayStart(hands, address, top - address, swingSpeed * REALLY_STILL_RATIO),
     top: downswingStart(step, top, impact),
     impact: lowestPoint(hands, top, impact),
   };
-  const inOrder = timing.address < timing.top - 1 && timing.top < timing.impact - 1;
-  return inOrder ? timing : { address, top, impact };
+  const possible = (time) => {
+    const back = time.top - time.address;
+    const down = time.impact - time.top;
+    return back >= MIN_BACK_FRAMES && down >= MIN_DOWN_FRAMES && back <= down * MAX_TEMPO;
+  };
+  const rough = { address, top, impact };
+  return [exact, { ...exact, top }].find(possible) || rough;
 }
 
 // Address = saat tangan TERAKHIR benar-benar diam sebelum backswing.

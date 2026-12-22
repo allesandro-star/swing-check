@@ -5,7 +5,7 @@
 // berjalan dari 0 (Address) → 1 (Top) → 2 (Impact) → 3 (Finish), lalu setiap video melompat
 // ke frame-nya sendiri untuk tahap itu.
 
-import { sharedMetrics, SMALL_METRIC_CHANGE } from "./history.js?v=28";
+import { sharedMetrics, SMALL_METRIC_CHANGE } from "./history.js?v=29";
 
 const STEPS = ["address", "top", "impact", "finish"];
 const NAMES = ["Address", "Top", "Impact", "Finish"];
@@ -20,6 +20,16 @@ export function frameAtStep(phases, step) {
   const from = phases[STEPS[i]];
   const to = phases[STEPS[i + 1]];
   return from + (to - from) * (step - i);
+}
+
+// Kebalikannya: tahap swing (0 sampai 3) untuk sebuah nomor frame.
+export function stepAtFrame(phases, frame) {
+  for (let i = 2; i >= 0; i--) {
+    const from = phases[STEPS[i]];
+    const to = phases[STEPS[i + 1]];
+    if (frame >= from && to > from) return i + Math.min(1, (frame - from) / (to - from));
+  }
+  return 0;
 }
 
 // Bagian gambar yang ditampilkan, supaya pemain mengisi kotak dan kedua pemain terlihat
@@ -51,7 +61,7 @@ export function playerWindow(poses, phases, aspect, shape = STAGE_ASPECT) {
 // Video yang bisa dibandingkan: sudah selesai dan keempat fasenya ketemu.
 export const comparable = (videos) => videos.filter((v) => v.state === "selesai" && v.phases);
 
-// Buka layar perbandingan di dalam `root`. `tools` = { sampleTime, poseAt, drawSkeleton }
+// Buka layar perbandingan di dalam `root`. `tools` = { sampleTime, frameAt, poseAt, drawSkeleton }
 // dari app.js. Hasilnya sebuah fungsi untuk menutupnya (melepas video dari memori).
 export function showCompare(root, videos, tools) {
   const choices = comparable(videos);
@@ -140,7 +150,11 @@ export function showCompare(root, videos, tools) {
   }
 
   function markPhase() {
-    phaseButtons.forEach((button, i) => button.classList.toggle("active", Number(slider.value) === i * 100));
+    phaseButtons.forEach((button, i) => {
+      const on = Number(slider.value) === i * 100;
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-pressed", on);
+    });
     slider.setAttribute("aria-valuetext", `dekat ${NAMES[Math.round(step())]}`);
   }
 
@@ -195,11 +209,18 @@ export function showCompare(root, videos, tools) {
     for (const s of sides) {
       const end = tools.sampleTime(s.entry.phases.finish);
       if (s.video.currentTime >= end || s.video.ended) s.video.pause();
+      // Dijeda oleh browser, misalnya karena pindah aplikasi: berhenti, supaya tombolnya tidak
+      // terus bertuliskan "Jeda".
+      else if (s.video.paused) return stop();
       else running = true;
       draw(s);
     }
-    if (running) requestAnimationFrame(tick);
-    else moveTo(SLIDER_MAX);
+    if (!running) return moveTo(SLIDER_MAX);
+    // Penggesernya ikut berjalan, mengikuti video kiri.
+    const left = sides[0];
+    slider.value = stepAtFrame(left.entry.phases, tools.frameAt(left.video.currentTime)) * 100;
+    markPhase();
+    requestAnimationFrame(tick);
   }
 
   function stop() {

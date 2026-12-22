@@ -6,8 +6,9 @@
 
 export default async function run(h, fresh) {
   const { findSwingPhases } = await import("../phases.js" + fresh);
-  const { scoreSwing, detectHanded, totalScore, penaltyOf, combineScores, focusList, mainIssue, SCORING_VERSION } =
-    await import("../score.js" + fresh);
+  const {
+    scoreSwing, detectHanded, totalScore, penaltyOf, combineScores, mergeMetrics, focusList, mainIssue, SCORING_VERSION,
+  } = await import("../score.js" + fresh);
   const { moveShapes } = await import("../util.js" + fresh);
   const { test, expectNear, expectEqual, swingPath, sideFigure, frontFigure } = h;
 
@@ -68,13 +69,51 @@ export default async function run(h, fresh) {
     expectEqual("skor", totalScore(metrics), 87);
     expectEqual("hanya eksperimental → tidak ada skor", totalScore([{ score: 50, experimental: true }]), null);
     expectEqual("tidak pernah di bawah 0", totalScore(Array(8).fill({ score: 0 })), 0); // 8 × 17 = 136
-    // Dua video digabung: rata-rata skornya, (87 + 60) ÷ 2 = 73,5 → 74. Potongannya tidak
-    // dijumlahkan, supaya kesalahan yang sama di dua video tidak dipotong dua kali.
-    const combined = combineScores([{ total: 87, metrics }, null, { total: 60, metrics: [{ short: "X", score: 0 }] }]);
-    expectEqual("skor gabungan", combined.total, 74);
-    expectEqual("jumlah ukuran yang dihitung", combined.count, 5);
-    expectEqual("masalah utama gabungan", combined.main.short, "X");
+  });
+
+  // Hasil penilaian sebuah video, dari pasangan nama ukuran dan nilainya.
+  const scored = (values) => {
+    const metrics = Object.entries(values).map(([name, score]) => ({ name, short: name, score, phase: "top" }));
+    return { metrics, total: totalScore(metrics) };
+  };
+
+  test("Skor gabungan: video yang bagus tidak menutupi kesalahan di video lain", () => {
+    // Dulu dirata-rata: 73 dan 100 menjadi 87. Padahal kesalahan A dan B tetap ada.
+    const front = scored({ A: 0, B: 35, Tempo: 100 }); // dipotong 17 + 10
+    const side = scored({ C: 100, D: 95, Tempo: 100 });
+    expectEqual("skor video depan", front.total, 73);
+    const combined = combineScores([front, null, side]);
+    expectEqual("skor gabungan", combined.total, 73);
+    expectEqual("jumlah hal yang dinilai (Tempo sekali saja)", combined.count, 5);
+    expectEqual("masalah utama", combined.main.short, "A");
+    expectEqual("potongan masalah utama", combined.main.penalty, 17);
+    expectEqual("fokus", combined.focus.join(), "A,B");
     expectEqual("tidak ada video yang dinilai", combineScores([null, null]), null);
+  });
+
+  test("Skor gabungan: kesalahan yang sama di dua video dirata-rata dan dipotong sekali", () => {
+    const combined = combineScores([scored({ A: 35, B: 90 }), scored({ A: 55, B: 90 })]);
+    expectEqual("skor", combined.total, 92); // A rata-rata 45 → (85 − 45) ÷ 5 = 8
+    expectEqual("jumlah hal", combined.count, 2);
+    // Satu video saja: sama persis dengan skor video itu.
+    const one = analyze(sideFigure(swingPath(1, 12)));
+    expectEqual("satu video", combineScores([one]).total, one.total);
+  });
+
+  test("Skor gabungan: nama kesalahan diambil dari video yang nilainya paling rendah", () => {
+    const tempo = (short, score) => ({ metrics: [{ name: "Tempo", short, score, weight: 0.5, phase: "top" }], total: 90 });
+    const [merged] = mergeMetrics([tempo("Tempo terlalu lambat", 80), tempo("Tempo terburu-buru", 20)]);
+    expectEqual("nama", merged.short, "Tempo terburu-buru");
+    expectEqual("nilai", merged.score, 50);
+    expectEqual("potongan (bobot ½)", merged.penalty, 4); // 35 × ⅕ × ½ = 3,5 → 4
+    const hidden = mergeMetrics([{ metrics: [{ name: "X", short: "X", score: 0, experimental: true }] }]);
+    expectEqual("eksperimental tidak ikut", hidden.length, 0);
+  });
+
+  test("Gerak kamera tidak bisa diukur: pengguna diberi tahu", () => {
+    const notes = (camera) => analyze(sideFigure(swingPath()), { camera }).notes.join(" ");
+    if (!notes(null).includes("Gerak kamera tidak bisa diukur")) throw new Error("tidak ada catatan");
+    expectEqual("tanpa pengukuran sama sekali, tidak ada catatan", notes(undefined), "");
   });
 
   test("Masalah utama: yang paling banyak memotong skor; kalau sama, yang nilainya lebih rendah, lalu yang lebih dulu", () => {

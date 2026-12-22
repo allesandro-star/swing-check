@@ -8,14 +8,14 @@
 // Nanti kalau ada akun dan login, hanya loadHistory() dan saveHistory() yang perlu diganti
 // supaya membaca dari server. Bentuk datanya sudah siap: setiap sesi punya id unik.
 
-import { totalScore, gradeText, focusList, SCORING_VERSION } from "./score.js?v=28";
+import { mergeMetrics, totalScore, gradeText, focusList, SCORING_VERSION } from "./score.js?v=29";
 
 const HISTORY_KEY = "swing-check-riwayat";
 const FORMAT = 1; // nomor bentuk data; naikkan kalau susunannya berubah
 
-// Perubahan di bawah angka ini dianggap "tetap", karena analisis video yang SAMA pun hasilnya
-// sedikit berbeda setiap kali. Di video uji, satu ukuran pernah berbeda 10 angka (tekukan
-// lutut: 65 lalu 75), sedangkan skor totalnya hanya berbeda 1 sampai 2.
+// Perubahan di bawah angka ini dianggap "tetap". Video yang sama selalu mendapat angka yang
+// sama, tapi dua REKAMAN dari swing yang mirip tidak: letak kamera, cahaya, dan gambar yang
+// kabur menggeser hasilnya sedikit (satu ukuran bisa berbeda sampai 10 angka).
 export const SMALL_CHANGE = 5;         // untuk skor
 export const SMALL_METRIC_CHANGE = 15; // untuk satu ukuran
 // Dua sesi baru dibandingkan kalau punya paling sedikit sekian ukuran yang sama.
@@ -29,6 +29,23 @@ const MIN_SHARED = 3;
 export const scoringOf = (session) => session.scoring ?? 1;
 export const sameScoring = (a, b) => scoringOf(a) === scoringOf(b);
 export const isCurrentScoring = (session) => scoringOf(session) === SCORING_VERSION;
+
+// SUDUT KAMERA sebuah sesi, tanpa sisi kiri atau kanan: "Depan", "Samping", atau gabungannya
+// seperti "Depan + Samping". Setiap sudut memeriksa hal yang berbeda, dan makin banyak yang
+// diperiksa, makin banyak kekurangan yang ketemu. Jadi skor dari depan dan skor dari samping
+// tidak bisa dijejerkan; yang sebanding hanya sesi dari sudut yang sama.
+export function viewOf(session) {
+  const views = session.angles.map((label) => label.replace(/[ -](kiri|kanan)$/, ""));
+  return [...new Set(views)].sort().join(" + ") || "Sudut tidak tercatat";
+}
+
+// Apakah skor `session` lebih tinggi dari SEMUA sesi lain yang sebanding dengannya? false juga
+// kalau belum ada sesi lain yang sebanding.
+export function isBest(sessions, session) {
+  const others = sessions.filter((s) =>
+    s.id !== session.id && sameScoring(s, session) && viewOf(s) === viewOf(session));
+  return others.length > 0 && others.every((s) => s.total < session.total);
+}
 
 // ---------- Membaca dan menulis ----------
 // `storage` biasanya localStorage; tes memakai tiruannya.
@@ -78,15 +95,30 @@ function cleanSession(s) {
       weight: m.weight > 0 && m.weight <= 1 ? m.weight : 1,
     }));
   if (!metrics.length) return null;
+  const scoring = Number.isInteger(s.scoring) && s.scoring > 0 ? s.scoring : 1;
+  const angles = Array.isArray(s.angles) ? s.angles.filter((a) => typeof a === "string") : [];
+  // Skor gabungan dulu disimpan sebagai RATA-RATA skor setiap video; sekarang dihitung dari
+  // ukuran-ukurannya (lihat combineScores di score.js). Ukurannya ikut tersimpan, jadi skor
+  // sesi yang lebih tua bisa dihitung ulang di sini. Untuk sesi baru hasilnya sama saja.
+  const total = scoring === SCORING_VERSION && angles.length > 1 ? totalScore(metrics) : s.total;
   return {
     id: s.id,
     date: new Date(time).toISOString(),
     key: typeof s.key === "string" ? s.key : "",
-    scoring: Number.isInteger(s.scoring) && s.scoring > 0 ? s.scoring : 1,
-    total: s.total,
-    angles: Array.isArray(s.angles) ? s.angles.filter((a) => typeof a === "string") : [],
+    scoring,
+    total,
+    angles,
     metrics,
   };
+}
+
+// Minta browser untuk tidak membuang riwayat sendiri, misalnya saat memori HP hampir penuh.
+// Browser boleh menolak; riwayatnya tetap tersimpan seperti biasa. Cukup diminta sekali.
+let asked = false;
+export function protectHistory(storage = navigator.storage) {
+  if (asked || !storage?.persist) return;
+  asked = true;
+  storage.persist().catch(() => {});
 }
 
 // ---------- Mencatat satu sesi ----------
@@ -95,21 +127,10 @@ function cleanSession(s) {
 // Hasilnya null kalau tidak ada yang bisa dinilai.
 export function makeSession(videos, total, now = new Date()) {
   const scored = videos.filter((v) => v.score);
-  // Satu ukuran bisa muncul di beberapa video: ambil rata-ratanya.
-  const groups = new Map();
-  for (const m of scored.flatMap((v) => v.score.metrics)) {
-    if (m.experimental) continue;
-    if (!groups.has(m.name)) groups.set(m.name, []);
-    groups.get(m.name).push(m);
-  }
-  if (!groups.size) return null;
-  const metrics = [...groups].map(([name, list]) => ({
-    name,
-    // Nama kesalahannya diambil dari video yang nilainya paling rendah.
-    short: list.reduce((a, b) => (b.score < a.score ? b : a)).short,
-    score: Math.round(list.reduce((sum, m) => sum + m.score, 0) / list.length),
-    weight: list[0].weight ?? 1,
-  }));
+  // Satu ukuran bisa muncul di beberapa video; di catatan ini hanya sekali.
+  const metrics = mergeMetrics(scored.map((v) => v.score))
+    .map(({ name, short, score, weight }) => ({ name, short, score, weight }));
+  if (!metrics.length) return null;
   return {
     id: now.getTime().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
     date: now.toISOString(),

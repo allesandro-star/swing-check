@@ -5,11 +5,19 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=28" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
-       memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (3 tempat), dan
-       di baris "import" app.js, hero.js, phases.js, angle.js, score.js, history.js, history-view.js, compare-view.js. Halaman tes (tests/) memeriksa
-       bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=28">
+  <meta name="description" content="Bedah swing golf-mu dari video HP: nilai, garis bantu, dan latihan. Videonya diproses di HP-mu sendiri.">
+  <!-- PRIVASI: halaman ini hanya boleh menghubungi alamat-alamat di bawah, untuk mengambil
+       library AI (jsdelivr) dan modelnya (googleapis). Permintaan ke alamat lain ditolak
+       browser. Itu termasuk statistik pemakaian yang otomatis dikirim library AI ke Google
+       (jenis HP dan kecepatan, bukan video): karena ditolak, tidak ada yang terkirim. -->
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com">
+  <!-- Buka sambungan ke dua alamat itu lebih awal, supaya AI-nya lebih cepat siap. -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
+  <!-- "?v=29" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+       memakai salinan lama yang tersimpan. Angka yang sama ada di file ini dan di baris
+       "import" semua file .js. Halaman tes (tests/) memeriksa bahwa semuanya sama. -->
+  <link rel="stylesheet" href="style.css?v=29">
   <!-- Supaya bisa dipasang di layar utama HP seperti aplikasi: nama, warna, dan ikonnya.
        iPhone memakai "apple-touch-icon"; browser lain membaca ikon dari manifest. -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -38,14 +46,16 @@
   </header>
 
   <main>
+    <noscript><p class="status alert">Swing Check butuh JavaScript. Nyalakan JavaScript di pengaturan browser, lalu muat ulang halaman ini.</p></noscript>
     <!-- Baris status: kabar analisis di layar Hasil, atau pesan kalau ada yang gagal -->
-    <p id="status" class="status">Memuat model...</p>
+    <p id="status" class="status" role="status">Menyiapkan AI...</p>
 
     <!-- Aplikasi punya 5 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
-         "Pindah layar" = JavaScript menyembunyikan satu <section> dan menampilkan yang lain. -->
+         "Pindah layar" = JavaScript menyembunyikan satu <section> dan menampilkan yang lain.
+         (tabindex="-1" = boleh diberi fokus oleh JavaScript saat layarnya dibuka.) -->
 
     <!-- LAYAR 1: sambutan + pilih berapa video -->
-    <section id="screen-start" class="screen screen-start">
+    <section id="screen-start" class="screen screen-start" tabindex="-1">
       <!-- Bagian gelap di atas. Pegolfnya digambar oleh hero.js dari hero-data.js. -->
       <div class="hero">
         <div class="hero-body">
@@ -72,6 +82,11 @@
       <!-- Lembar terang yang menumpuk di bawah bagian gelap -->
       <div class="sheet">
         <div class="sheet-inner">
+          <!-- Hanya tampil kalau tadi ada hasil: jalan pulang ke hasil itu -->
+          <button type="button" id="last-result" class="history-card" hidden>
+            <span><b>Hasil terakhir</b><br><span class="history-card-text"></span></span>
+            <span aria-hidden="true">→</span>
+          </button>
           <div class="sheet-head">
             <h2>Mau analisis berapa video?</h2>
             <p class="hint">Unggah video swing-mu. AI membaca gerakan tubuhmu, lalu memberi nilai, catatan, dan latihan.</p>
@@ -97,7 +112,7 @@
             <li><span>2</span> <b>Unggah</b> videonya di sini</li>
             <li><span>3</span> <b>Lihat</b> nilai dan latihannya</li>
           </ol>
-          <p class="hint tips">Rekam dari sudut mana saja: depan, samping, belakang, atau serong. Makin banyak sudut, makin lengkap.
+          <p class="hint tips">Paling banyak yang bisa dinilai kalau direkam <b>dari depan</b> atau <b>tepat dari samping</b>. Dari serong lebih sedikit.
             Pakai video kecepatan normal, bukan slow-motion.</p>
 
           <button type="button" id="history-button" class="history-card">
@@ -122,7 +137,7 @@
     </section>
 
     <!-- LAYAR 2: unggah video. Kotak unggahnya dibuat oleh app.js sesuai jumlah yang dipilih. -->
-    <section id="screen-upload" class="screen" hidden>
+    <section id="screen-upload" class="screen" tabindex="-1" hidden>
       <button type="button" id="back-button" class="link-button">← Kembali</button>
       <h2 id="upload-title">Unggah video</h2>
       <p class="hint">Sudut kamera setiap video dihitung otomatis (0° = depan, 90° = samping, 180° = belakang).</p>
@@ -131,7 +146,7 @@
     </section>
 
     <!-- LAYAR 3: hasil analisis -->
-    <section id="screen-result" class="screen" hidden>
+    <section id="screen-result" class="screen" tabindex="-1" hidden>
       <button type="button" id="restart-button" class="link-button">← Mulai lagi</button>
 
       <!-- Kemajuan analisis: tampil selama video dibaca, hilang setelah selesai. Diisi app.js. -->
@@ -227,14 +242,14 @@
     </section>
 
     <!-- LAYAR 4: riwayat latihan. Isinya dibuat oleh history-view.js. -->
-    <section id="screen-history" class="screen" hidden>
+    <section id="screen-history" class="screen" tabindex="-1" hidden>
       <button type="button" id="history-back" class="link-button">← Kembali</button>
       <h2>Riwayat latihan</h2>
       <div id="history" class="history"></div>
     </section>
 
     <!-- LAYAR 5: dua swing berdampingan. Isinya dibuat oleh compare-view.js. -->
-    <section id="screen-compare" class="screen" hidden>
+    <section id="screen-compare" class="screen" tabindex="-1" hidden>
       <button type="button" id="compare-back" class="link-button">← Kembali ke hasil</button>
       <h2>Bandingkan dua swing</h2>
       <div id="compare" class="compare-screen"></div>
@@ -243,8 +258,8 @@
 
   <!-- hero.js (pegolf animasi) ditulis lebih dulu dan tidak bergantung pada app.js, supaya
        animasinya langsung jalan tanpa menunggu model AI. -->
-  <script type="module" src="hero.js?v=28"></script>
+  <script type="module" src="hero.js?v=29"></script>
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=28"></script>
+  <script type="module" src="app.js?v=29"></script>
 </body>
 </html>

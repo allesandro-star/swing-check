@@ -7,18 +7,21 @@
   --paper: #f6f3ec;      /* latar halaman: krem terang */
   --card: #ffffff;       /* latar kartu */
   --ink: #1b2420;        /* tulisan utama: hitam kehijauan */
-  --muted: #6c766f;      /* tulisan sekunder */
+  --muted: #565f59;      /* tulisan sekunder */
   --line: #e4dfd3;       /* garis tipis dan pinggir kartu */
   --accent: #1f4d3a;     /* hijau tua: tombol dan penanda aktif */
   --accent-soft: #e7efe9;/* hijau sangat muda: latar penanda */
-  --good: #2f7d57;       /* nilai baik */
-  --ok: #b07a1c;         /* nilai cukup */
+  /* Warna nilai dipakai untuk TULISAN, jadi cukup gelap supaya terbaca di bawah sinar
+     matahari (kontras minimal 4,5 banding 1 terhadap semua latar di halaman ini). */
+  --good: #2b7451;       /* nilai baik */
+  --ok: #875a0d;         /* nilai cukup */
+  --ok-fill: #b98329;    /* nilai cukup, untuk bidang berwarna (cincin skor, garis nilai) */
   --bad: #b4472e;        /* nilai perlu latihan */
   --deep: #10271f;       /* hijau sangat tua: bagian atas dan kartu gelap */
   --deep-2: #1a3f30;     /* sedikit lebih terang, untuk gradasi di kartu gelap */
   --cream: #fffdf8;      /* tulisan di atas warna gelap */
   --gold: #e9b858;       /* emas: aksen (sama dengan stik di ikon) */
-  --gold-deep: #b98329;
+  --gold-deep: #b98329;  /* emas tua */
   --mint: #c9f0db;       /* hijau pucat: garis kerangka */
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -50,6 +53,8 @@ body {
 
 button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:focus-visible, summary:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 2px; }
+/* Layar yang baru dibuka diberi fokus (showScreen di app.js); garis tepinya tidak perlu. */
+.screen:focus { outline: none; }
 
 h2 {
   margin: 0;
@@ -419,13 +424,17 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   flex-shrink: 0;
   width: 14px;
   height: 14px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%236c766f' stroke-width='1.6' stroke-linecap='round'%3E%3Crect x='3' y='7' width='10' height='7' rx='2'/%3E%3Cpath d='M5.5 7V5a2.5 2.5 0 0 1 5 0v2'/%3E%3C/svg%3E") center / contain no-repeat;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23565f59' stroke-width='1.6' stroke-linecap='round'%3E%3Crect x='3' y='7' width='10' height='7' rx='2'/%3E%3Cpath d='M5.5 7V5a2.5 2.5 0 0 1 5 0v2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 /* ---------- LAYAR 2: unggah ---------- */
+/* Tombol yang terlihat seperti tulisan. Daerah ketuknya lebih tinggi daripada tulisannya
+   (minimal 40 piksel, supaya pas untuk jari); margin minus menjaga jaraknya tetap rapat. */
 .link-button {
   align-self: flex-start;
-  padding: 4px 0;
+  min-height: 40px;
+  margin: -6px 0;
+  padding: 0;
   border: none;
   background: none;
   color: var(--accent);
@@ -437,6 +446,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 
 /* Satu kotak unggah (sebuah <label> yang membuka galeri): gambar kecil di kiri, tulisan di kanan */
 .upload-box {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -448,7 +458,10 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   transition: transform 0.18s var(--bounce), border-color 0.2s, background 0.2s, box-shadow 0.2s;
 }
 .upload-box:active { transform: scale(0.985); }
+.upload-box:focus-within { outline: 2px solid var(--gold-deep); outline-offset: 2px; }
 .upload-box.filled { border: 1.5px solid var(--good); background: var(--card); box-shadow: var(--shadow); }
+/* Video yang sama dipilih dua kali */
+.upload-box.same { border-color: var(--ok); }
 .upload-thumb {
   position: relative;
   display: grid;
@@ -493,6 +506,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   white-space: nowrap;
 }
 .upload-box.filled .upload-box-file { color: var(--good); }
+.upload-box.same .upload-box-file { color: var(--ok); white-space: normal; }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.8); } }
 
 /* Tombol utama (Analisis). Saat sudah bisa ditekan, cahaya emasnya berdenyut pelan. */
@@ -510,7 +524,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   animation: ready 1.9s ease-in-out infinite;
 }
 .primary-button:active { transform: scale(0.98); }
-.primary-button:disabled { background: #dcd7cb; color: #97998f; box-shadow: none; animation: none; }
+.primary-button:disabled { background: #dcd7cb; color: #595c54; box-shadow: none; animation: none; }
 @keyframes ready { 50% { box-shadow: 0 10px 24px rgba(31, 77, 58, 0.28), 0 0 0 7px rgba(233, 184, 88, 0.3); } }
 
 /* ---------- LAYAR 3: hasil ---------- */
@@ -613,6 +627,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .good { color: var(--good); }
 .ok { color: var(--ok); }
 .bad { color: var(--bad); }
+.ring.ok, .metric-bar.ok { color: var(--ok-fill); }
 
 /* "Fokus latihan" di kotak skor gabungan */
 .focus { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.9rem; }
@@ -789,8 +804,8 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .guide-nav span { min-width: 68px; font-size: 0.8rem; color: var(--mint); text-align: center; }
 .guide-nav button {
   flex: none;
-  width: 46px;
-  height: 36px;
+  width: 48px;
+  height: 40px;
   border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 999px;
   background: transparent;
@@ -800,7 +815,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   transition: transform 0.15s var(--bounce);
 }
 .guide-nav .guide-close {
-  width: 36px;
+  width: 40px;
   margin-left: auto;
   border: none;
   background: rgba(255, 255, 255, 0.12);
@@ -886,7 +901,8 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 /* Pilihan pegolf kanan / kidal */
 .handed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); }
 .handed button {
-  padding: 5px 12px;
+  min-height: 40px;
+  padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: transparent;
@@ -971,9 +987,10 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   line-height: 1.5;
 }
 .metric-tip span { color: var(--ink); }
-.metric-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 12px; }
+.metric-foot { display: flex; flex-direction: column; align-items: flex-start; margin-top: 12px; }
 .see-button {
-  padding: 6px 12px;
+  min-height: 40px;
+  padding: 0 16px;
   border: none;
   border-radius: 999px;
   background: var(--accent-soft);
@@ -985,7 +1002,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .see-button:active { transform: scale(0.95); }
 /* "Kenapa penting?" tersembunyi sampai diketuk */
 .why { font-size: 0.85rem; color: var(--muted); }
-.why summary { display: inline-block; padding: 6px 0; font-weight: 600; cursor: pointer; list-style: none; }
+.why summary { display: inline-block; padding: 11px 0; font-weight: 600; cursor: pointer; list-style: none; }
 .why summary::-webkit-details-marker { display: none; }
 .why summary::after { content: " +"; }
 .why[open] summary::after { content: " −"; }
@@ -1090,13 +1107,14 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   color: var(--ink);
   font: inherit;
   font-size: 1rem; /* di bawah 16px, iPhone memperbesar halaman saat diketuk */
+  min-height: 44px; /* cukup besar untuk jari */
 }
 /* Kotaknya 3:4; video di dalamnya diperbesar dan digeser oleh compare-view.js */
 .compare-stage { position: relative; aspect-ratio: 3 / 4; border-radius: 14px; background: #111; overflow: hidden; box-shadow: var(--shadow); }
 .compare-inner { position: absolute; }
 .compare-inner video, .compare-inner canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
 .mirrored .compare-stage { transform: scaleX(-1); }
-.compare-slider { width: 100%; margin: 4px 0; accent-color: var(--accent); }
+.compare-slider { width: 100%; height: 40px; margin: 0; accent-color: var(--accent); }
 .compare-table { padding: 6px 16px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); }
 .compare-table .notes { margin: 10px 0 4px; }
 .compare-table .hint { margin-top: 12px; font-size: 0.8rem; }
@@ -1137,7 +1155,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 
 /* Petunjuk memasang di layar utama */
 .install { font-size: 0.88rem; color: var(--muted); }
-.install summary { padding: 6px 0; color: var(--accent); font-weight: 600; text-align: center; cursor: pointer; list-style: none; }
+.install summary { padding: 10px 0; color: var(--accent); font-weight: 600; text-align: center; cursor: pointer; list-style: none; }
 .install summary::-webkit-details-marker { display: none; }
 .install summary::after { content: " +"; }
 .install[open] summary::after { content: " −"; }
@@ -1147,7 +1165,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 
 /* "Dibanding sesi lalu" di kotak skor gabungan */
 .compare { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.9rem; }
-.compare + .link-button { margin-top: 8px; }
+.compare + .link-button { margin-top: 2px; }
 .compare-line { margin: 0; }
 .compare-line b { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; }
 .compare-note { margin: 0; color: var(--muted); font-size: 0.85rem; }
@@ -1187,7 +1205,17 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .chart .area { fill: var(--accent); opacity: 0.07; animation: fade 0.9s ease-out 0.5s backwards; }
 .chart circle { fill: var(--accent); stroke: var(--card); stroke-width: 2; animation: fade 0.3s ease-out backwards; animation-delay: calc(var(--i, 0) * 0.85s + 0.2s); }
 @keyframes fade { from { opacity: 0; } }
-.chart-note { margin-top: 10px !important; color: var(--muted); font-size: 0.8rem; }
+/* Satu tombol per sudut kamera: grafiknya hanya berisi sesi dari sudut yang dipilih */
+.chart-views { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.chart-views button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.82rem;
+}
+.chart-views button.active { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
 
 /* Satu sesi di daftar */
 .session-score { min-width: 34px; font-family: var(--serif); font-size: 1.4rem; font-weight: 600; line-height: 1; }
@@ -1212,7 +1240,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   text-align: center;
   cursor: pointer;
 }
-.backup-buttons button:disabled { color: #97998f; cursor: default; }
+.backup-buttons button:disabled { color: #6b6e65; background: transparent; cursor: default; }
 .backup-buttons label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Tidak terlihat, tapi tetap bisa dipakai lewat keyboard dan pembaca layar */
 .visually-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

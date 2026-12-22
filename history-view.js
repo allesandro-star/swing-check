@@ -3,10 +3,11 @@
 
 import {
   loadHistory, deleteSession, importHistory, toText, compareWithPrevious,
-  sessionGrade, sessionFocus, SMALL_CHANGE, sameScoring, isCurrentScoring,
-} from "./history.js?v=28";
+  sessionGrade, sessionFocus, SMALL_CHANGE, sameScoring, isCurrentScoring, viewOf,
+} from "./history.js?v=29";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
+const SURE_MS = 4000;      // berapa lama "Ketuk lagi untuk menghapus" berlaku (milidetik)
 
 const dateText = (iso, options = { day: "numeric", month: "short", year: "numeric" }) =>
   new Date(iso).toLocaleDateString("id-ID", options);
@@ -111,11 +112,9 @@ export function showHistory(root) {
   // jauh lebih tinggi untuk swing yang sama, jadi garisnya akan tampak "turun" padahal tidak.
   const current = sessions.filter(isCurrentScoring);
   const old = sessions.length - current.length;
-  if (current.length >= 2) root.append(chart(current.slice(-CHART_SESSIONS)));
-  else if (sessions.length) {
-    root.append(make("p", "hint", old
-      ? "Grafik muncul setelah ada dua sesi yang dinilai dengan cara baru."
-      : "Grafik muncul setelah ada dua sesi."));
+  if (sessions.length) {
+    root.append(chartBox(current) || make("p", "hint",
+      `Grafik muncul setelah ada dua sesi dari sudut kamera yang sama${old ? ", dinilai dengan cara baru" : ""}.`));
   }
   if (old) {
     root.append(make("p", "hint",
@@ -170,6 +169,12 @@ function deleteButton(session, root) {
     if (!button.classList.contains("sure")) {
       button.classList.add("sure");
       button.textContent = "Ketuk lagi untuk menghapus";
+      // Tidak jadi? Setelah beberapa detik tombolnya kembali seperti semula, supaya ketukan
+      // yang tidak sengaja nanti tidak langsung menghapus.
+      setTimeout(() => {
+        button.classList.remove("sure");
+        button.textContent = "Hapus sesi ini";
+      }, SURE_MS);
       return;
     }
     try {
@@ -241,6 +246,37 @@ function backupBox(sessions, root) {
 }
 
 // ---------- Grafik skor ----------
+// Satu grafik hanya berisi sesi dari sudut kamera yang SAMA. Skor dari sudut lain memeriksa hal
+// lain; kalau dicampur, garisnya naik-turun karena kameranya, bukan karena swing-nya. Kalau ada
+// beberapa sudut yang punya cukup sesi, pengguna memilih lewat tombol di atas grafik.
+// Hasilnya null kalau belum ada sudut dengan dua sesi.
+function chartBox(sessions) {
+  const groups = new Map(); // sudut → sesinya, yang paling lama dulu
+  for (const s of sessions) groups.set(viewOf(s), [...(groups.get(viewOf(s)) || []), s]);
+  // Sudut yang paling baru dipakai ditampilkan lebih dulu.
+  const views = [...groups].filter(([, list]) => list.length >= 2)
+    .sort(([, a], [, b]) => b[b.length - 1].date.localeCompare(a[a.length - 1].date));
+  if (!views.length) return null;
+
+  const box = make("div", "chart");
+  const tabs = make("div", "chart-views");
+  const show = (index) => {
+    [...tabs.children].forEach((tab, i) => {
+      tab.classList.toggle("active", i === index);
+      tab.setAttribute("aria-pressed", i === index);
+    });
+    box.replaceChildren(tabs, ...chart(views[index][1].slice(-CHART_SESSIONS)));
+  };
+  for (const [index, [view, list]] of views.entries()) {
+    const tab = make("button", "", `${view} · ${list.length}`);
+    tab.type = "button";
+    tab.addEventListener("click", () => show(index));
+    tabs.append(tab);
+  }
+  show(0);
+  return box;
+}
+
 // Satu garis, satu titik per sesi (jaraknya sama, bukan menurut tanggal). Ketuk atau geser
 // untuk membaca sebuah sesi; angka lengkapnya ada di daftar di bawah grafik.
 const SVG = "http://www.w3.org/2000/svg";
@@ -259,7 +295,6 @@ function chart(sessions) {
   const x = (i) => left + (i / (sessions.length - 1)) * (width - left - right);
   const y = (score) => top + ((100 - score) / (100 - low)) * (height - top - bottom);
 
-  const box = make("div", "chart");
   const caption = make("div", "chart-caption");
   caption.setAttribute("aria-live", "polite");
   const picture = svg("svg", {
@@ -314,11 +349,5 @@ function chart(sessions) {
     event.preventDefault();
   });
   select(sessions.length - 1);
-
-  box.append(caption, picture);
-  // Sudut kamera berganti-ganti? Ingatkan bahwa skornya tidak sepenuhnya sebanding.
-  if (new Set(sessions.map((s) => [...s.angles].sort().join())).size > 1) {
-    box.append(make("p", "chart-note", "Sudut kameranya tidak selalu sama, jadi naik-turun skor sebagian bisa karena itu."));
-  }
-  return box;
+  return [caption, picture];
 }

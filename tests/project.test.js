@@ -4,7 +4,7 @@ export default async function run(h, fresh) {
   const { test, expectEqual } = h;
   const { SAMPLES_PER_SECOND } = await import("../util.js" + fresh);
 
-  // Nomor versi "?v=17" ditulis di beberapa file (lihat keterangan di index.html). Kalau ada
+  // Nomor versi "?v=..." ditulis di beberapa file (lihat keterangan di index.html). Kalau ada
   // satu yang lupa dinaikkan, browser bisa mencampur file baru dengan salinan lama.
   const files = [
     "index.html", "app.js", "hero.js", "phases.js", "angle.js", "score.js", "history.js", "history-view.js",
@@ -31,6 +31,19 @@ export default async function run(h, fresh) {
     // index.html (keterangan, style.css, hero.js, app.js) + 11 import di app.js + 8 file lain.
     if (found.length < 23) throw new Error(`hanya ketemu di ${found.length} tempat: ` + found.join(", "));
     return `v=${[...versions][0]} di ${found.length} tempat`;
+  });
+
+  // index.html membatasi alamat yang boleh dihubungi (Content-Security-Policy). Kalau app.js
+  // mengambil sesuatu dari alamat yang tidak ada di daftar itu, AI-nya tidak bisa dimuat.
+  test("Proyek: semua alamat yang dipakai app.js ada di daftar alamat yang diizinkan", () => {
+    if (!texts) throw new Error("file aplikasi tidak bisa dibuka");
+    const allowed = texts[0].match(/connect-src ([^"]*)"/)?.[1].split(" ") ?? [];
+    const used = new Set([...texts[1].matchAll(/https:\/\/[a-z0-9.-]+/g)].map((match) => match[0]));
+    expectEqual("alamat yang tidak diizinkan", [...used].filter((host) => !allowed.includes(host)).join(), "");
+    // Library AI tidak boleh diambil dengan "import" biasa: kalau internetnya mati, seluruh
+    // aplikasi ikut mati (lihat loadModel di app.js).
+    expectEqual("import dari internet", /^\s*(import|\}) .*from "https:/m.test(texts[1]), false);
+    return [...used].join(", ");
   });
 
   // Data pegolf animasi di halaman depan (hero-data.js): satu baris = satu momen, berisi x dan

@@ -4,7 +4,7 @@
 // Setiap baris hijau = lulus, merah = gagal. Jalankan lagi setiap kali phases.js diubah,
 // supaya ketahuan kalau perubahan itu merusak sesuatu yang tadinya sudah benar.
 //
-// Ada empat kelompok tes:
+// Ada lima kelompok tes:
 //   1. Swing BUATAN: gerakan tangan yang kita karang sendiri, jadi jawabannya pasti.
 //   2. Video ASLI: angka posisi tubuh dari tiga video sungguhan (folder data/). Yang disimpan
 //      hanya ANGKA posisi 6 titik tubuh per frame, bukan videonya. Hasilnya dibandingkan
@@ -13,11 +13,12 @@
 //      swing yang sama. Ini menjaga supaya hasil yang benar bukan karena kebetulan.
 //   4. DUA TAHAP: aplikasi membaca video secara kasar dulu (1 dari setiap 3 frame), lalu
 //      rapat hanya di sekitar swing. Hasilnya harus sama dengan membaca semua frame.
+//   5. FRAME KOSONG: AI kadang sekejap tidak melihat pemainnya. Hasilnya harus tetap sama.
 
 // `h` = alat bantu dari helper.js. `fresh` = tambahan "?t=..." supaya browser selalu
 // mengambil phases.js yang terbaru, bukan salinan lama.
 export default async function run(h, fresh) {
-  const { findSwingPhases, findSwingCandidates, fillGaps, denseWindow, insideWindow } =
+  const { findSwingPhases, findSwingCandidates, fillGaps, bridgeMisses, denseWindow, insideWindow } =
     await import("../phases.js" + fresh);
   const { test, expectNear, expectEqual, round, ADDRESS, FINISH, hold, move, easeIn, swingPath, expected } = h;
 
@@ -118,12 +119,12 @@ export default async function run(h, fresh) {
     const sampled = new Array(total);
     let read = 0;
     for (let i = offset; i < total; i += 3) { sampled[i] = poses[i]; read++; }
-    const rough = findSwingPhases(fillGaps(sampled), [], aspect);
+    const rough = findSwingPhases(bridgeMisses(fillGaps(sampled)), [], aspect);
     if (!rough) return { got: null, range: null, read };
     const range = denseWindow(rough, total);
     for (let i = range.from; i <= range.to; i++) sampled[i] = poses[i];
     read += range.to - range.from + 1;
-    return { got: findSwingPhases(fillGaps(sampled), [], aspect), range, read };
+    return { got: findSwingPhases(bridgeMisses(fillGaps(sampled)), [], aspect), range, read };
   }
   // Periksa dua tahap untuk ketiga kemungkinan frame awal. Hasilnya teks ringkasan.
   function checkTwoPass(poses, aspect) {
@@ -169,6 +170,73 @@ export default async function run(h, fresh) {
     const { got, range } = twoPass(toPoses(hold(ADDRESS, 240)), 1, 0);
     if (got || range) throw new Error("seharusnya tidak ada swing");
   });
+
+  // ---------- 5. FRAME KOSONG ----------
+  test("Frame kosong: kekosongan pendek diisi, yang panjang dan yang melewati pergantian adegan tidak", () => {
+    const at = (x) => { const pose = []; pose[15] = { x, y: 0.5 }; pose[16] = { x, y: 0.5 }; return pose; };
+    // Frame 0–9: orangnya bergerak dari 0 ke 0,9. Angka di `missing` = frame yang kosong.
+    const list = (missing, length = 10) =>
+      Array.from({ length }, (_, i) => (missing.includes(i) ? null : at(i / 10)));
+    const empty = (poses) => poses.map((pose, i) => (pose ? "" : i)).filter((i) => i !== "").join();
+
+    const one = list([4]);
+    const filled = bridgeMisses(one);
+    expectNear("frame 4 diperkirakan dari 3 dan 5", filled[4][15].x, 0.4, 1e-9);
+    if (one[4] !== null) throw new Error("daftar aslinya ikut berubah");
+    expectEqual("5 frame berturut-turut masih diisi", empty(bridgeMisses(list([2, 3, 4, 5, 6]))), "");
+    expectEqual("6 frame dibiarkan", empty(bridgeMisses(list([2, 3, 4, 5, 6, 7]))), "2,3,4,5,6,7");
+    expectEqual("di awal dan akhir video dibiarkan", empty(bridgeMisses(list([0, 1, 9]))), "0,1,9");
+    // Adegan berganti di frame 5 (frame 5 = frame pertama adegan baru).
+    expectEqual("melewati pergantian adegan dibiarkan", empty(bridgeMisses(list([4, 5]), [5])), "4,5");
+    expectEqual("orang langsung muncul di adegan baru: tetap dibiarkan", empty(bridgeMisses(list([4]), [5])), "4");
+    expectEqual("pergantian adegan di tempat lain tidak berpengaruh", empty(bridgeMisses(list([4]), [3, 6])), "");
+  });
+
+  test("Frame kosong: gerakan melengkung diisi dengan lengkungan, bukan garis lurus", () => {
+    // Titik yang mengelilingi lingkaran berjari-jari 0,2, sejauh 25° per frame. Frame 3 hilang.
+    const on = (i) => {
+      const turn = (i * 25 * Math.PI) / 180;
+      const pose = [];
+      pose[15] = { x: 0.5 + 0.2 * Math.cos(turn), y: 0.5 + 0.2 * Math.sin(turn) };
+      return pose;
+    };
+    const poses = [0, 1, 2, null, 4, 5, 6].map((i) => (i === null ? null : on(i)));
+    const off = (pose) => Math.hypot(pose[15].x - on(3)[15].x, pose[15].y - on(3)[15].y);
+    const straight = 0.2 * (1 - Math.cos((25 * Math.PI) / 180)); // meleset sejauh ini kalau lurus
+    const curved = off(bridgeMisses(poses)[3]);
+    if (curved > straight / 5) throw new Error(`meleset ${curved.toFixed(4)}, garis lurus ${straight.toFixed(4)}`);
+    return `meleset ${((curved / 0.2) * 100).toFixed(1)}% jari-jari (garis lurus: ${((straight / 0.2) * 100).toFixed(1)}%)`;
+  });
+
+  // Di video asli: hilangkan satu frame, di mana pun antara Address dan Impact. Waktu Address,
+  // Top, dan Impact harus tetap sama seperti kalau tidak ada yang hilang.
+  function checkOneMissing(poses, aspect) {
+    const full = findSwingPhases(poses, [], aspect);
+    let farthest = 0;
+    for (let i = full.address; i <= full.impact + 2; i++) {
+      const got = findSwingPhases(bridgeMisses(poses.map((pose, k) => (k === i ? null : pose))), [], aspect);
+      if (!got) throw new Error(`swing tidak ketemu kalau frame ${i} hilang`);
+      for (const phase of ["address", "top", "impact"]) {
+        farthest = Math.max(farthest, Math.abs(got.timing[phase] - full.timing[phase]));
+        expectNear(`${phase} kalau frame ${i} hilang`, got.timing[phase], full.timing[phase], 0.3);
+      }
+    }
+    return `${full.impact + 3 - full.address} frame dicoba satu per satu; waktu paling jauh bergeser ${round(farthest)} frame`;
+  }
+
+  // Satu titik tangan yang meleset jauh (bukan kosong) di tengah downswing: tangan tampak berhenti
+  // di sana. Waktunya boleh kurang teliti, tapi hasilnya harus tetap swing yang mungkin.
+  function checkStuckHands(poses, aspect) {
+    const full = findSwingPhases(poses, [], aspect);
+    for (let i = full.top + 2; i <= full.impact; i++) {
+      const stuck = poses.map((pose, k) => (k === i ? poses[i - 1] : pose));
+      const got = findSwingPhases(stuck, [], aspect);
+      if (!got) throw new Error(`swing tidak ketemu kalau tangan macet di frame ${i}`);
+      const down = got.timing.impact - got.timing.top;
+      const back = got.timing.top - got.timing.address;
+      if (down < 3 || back > down * 10) throw new Error(`downswing ${round(down)} frame kalau tangan macet di frame ${i}`);
+    }
+  }
 
   // ---------- VIDEO SLOW-MOTION ----------
   // Potongan Video 2 yang diperlambat 4×. Patokannya = patokan Video 2, dihitung ulang ke
@@ -291,6 +359,12 @@ export default async function run(h, fresh) {
       // ---------- 4. DUA TAHAP ----------
       test(`${label}, data "${variant}": analisis dua tahap memberi hasil yang sama`, () =>
         checkTwoPass(data.poses, data.aspek));
+
+      // ---------- 5. FRAME KOSONG ----------
+      test(`${label}, data "${variant}": satu frame yang hilang tidak mengubah hasilnya`, () =>
+        checkOneMissing(data.poses, data.aspek));
+      test(`${label}, data "${variant}": tangan yang macet satu frame tidak menghasilkan downswing yang mustahil`, () =>
+        checkStuckHands(data.poses, data.aspek));
     }
   }
 }

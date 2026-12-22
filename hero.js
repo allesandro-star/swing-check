@@ -10,7 +10,7 @@
 // Yang bisa dilakukan pengunjung:
 //   - geser ke kiri/kanan di gambar  → memutar swing maju-mundur dengan jari
 //   - ketuk Address / Top / Impact / Finish → lompat ke momen itu
-import { SWING } from "./hero-data.js?v=28";
+import { SWING } from "./hero-data.js?v=29";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 const SPEED = 0.7;            // kecepatan dibanding swing asli (1 = sama cepat)

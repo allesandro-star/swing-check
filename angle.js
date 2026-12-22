@@ -18,7 +18,7 @@
 //     - Bukti kedua: model juga memperkirakan kedalaman (z). Kalau pemain menghadap
 //       kamera, hidung lebih dekat ke kamera daripada bahu (z hidung lebih kecil).
 
-import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=28";
+import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=29";
 
 // Batas-batas angka (bisa disetel ulang setelah dicoba dengan lebih banyak video):
 // Kaki lebih pendek dari ini (dibanding badan) = dilihat dari atas.
@@ -26,6 +26,12 @@ const OVERHEAD_LEG = 1.25;
 // Perbandingan lebar bahu ÷ panjang badan kalau pemain PERSIS menghadap kamera.
 // Makin pemain berputar, bahu tampak makin sempit (seperti kartu yang diputar).
 const FULL_RATIO = 0.75;
+// "Samping" berlaku dari 65° sampai sekian derajat. Ke arah belakang batasnya lebih longgar
+// (35° dari samping, bukan 25°). Dulu juga 25° (115), dan akibatnya video uji dari 118° hanya
+// mendapat 3 ukuran dan skor 98. Padahal dari situ punggung, lutut, dan wajahnya masih terlihat
+// jelas, dan semua ukuran samping memberi angka yang wajar. Di 125° jarak mendatar tampak 82%
+// dari aslinya: bungkuk punggung 35° terbaca 30°, masih cukup teliti untuk dinilai.
+const SIDE_UNTIL = 125;
 
 // Hasil:
 //   degrees = 0° (persis dari depan) ... 90° (persis dari samping) ... 180° (persis dari belakang)
@@ -100,7 +106,7 @@ export function detectCameraAngle(poses, aspect, phases) {
     angle = "depan"; label = "Depan";
   } else if (degrees < 65) {
     angle = "serong-depan"; label = `Serong depan-${side}`;
-  } else if (degrees <= 115) {
+  } else if (degrees <= SIDE_UNTIL) {
     angle = "samping"; label = `Samping ${side}`;
   } else if (degrees <= 150) {
     angle = "serong-belakang"; label = `Serong belakang-${side}`;

@@ -11,31 +11,27 @@
 //               - penilaian (tempo, postur address, kepala, pinggul, ...) sesuai sudut kameranya
 //             Setelah semua selesai, semua nilai digabung menjadi satu skor.
 
-// 1. Ambil library MediaPipe dari CDN (server file publik di internet).
-//    Nomor versinya dikunci supaya aplikasi tidak rusak kalau MediaPipe berubah nanti.
-import {
-  FilesetResolver,
-  PoseLandmarker,
-} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
-// Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=28";
-import { detectCameraAngle } from "./angle.js?v=28";
+// 1. Ambil bagian-bagian aplikasi dari file kita sendiri.
+//    (Library AI-nya, MediaPipe, TIDAK diambil di sini; lihat loadModel di bagian 3.)
+//    Cara menemukan fase swing, dan menebak sudut kamera:
+import { findSwingPhases, fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=29";
+import { detectCameraAngle } from "./angle.js?v=29";
 // Pengukur gerak kamera (untuk video yang direkam dengan kamera dipegang tangan).
-import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=28";
-import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=28";
+import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=29";
+import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=29";
 // Riwayat latihan: penyimpanan (history.js) dan tampilannya (history-view.js).
-import { makeSession, recordSession, sameScoring } from "./history.js?v=28";
-import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=28";
+import { makeSession, recordSession, isBest, protectHistory } from "./history.js?v=29";
+import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=29";
 // Latihan untuk setiap kekurangan, dan layar untuk membandingkan dua swing.
-import { getDrill } from "./drills.js?v=28";
-import { comparable, showCompare } from "./compare-view.js?v=28";
+import { getDrill } from "./drills.js?v=29";
+import { comparable, showCompare } from "./compare-view.js?v=29";
 // Garis bantu: gambar di atas video yang menunjukkan apa yang diukur sebuah penilaian.
-import { drawGuide, guideColor, guideWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=28";
+import { drawGuide, guideColor, guideWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=29";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=28";
+import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=29";
 // Efek tampilan (angka skor yang naik, kertas warna-warni, kalimat saat menunggu).
-import { countUp, confetti, rotateTips } from "./fx.js?v=28";
+import { countUp, confetti, rotateTips } from "./fx.js?v=29";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -85,6 +81,10 @@ const CAMERA_VIEW_LIMIT = 1200;
 // Gerak kamera hanya dipakai kalau paling sedikit sekian bagian frame di antara Address dan
 // Finish berhasil diukur.
 const CAMERA_MIN_MEASURED = 0.7;
+
+// Kalau yang bisa dinilai lebih sedikit dari ini, pengguna diberi tahu bahwa skornya belum
+// menggambarkan seluruh swing. (Dari depan ±13 hal, dari samping ±9, dari serong hanya 3–5.)
+const FEW_METRICS = 6;
 // ----------------------------------------
 
 // Lebar kanvas kerangka paling kecil (piksel), supaya garisnya tidak pernah terlihat kasar,
@@ -99,14 +99,23 @@ const ZOOM_MS = 380;
 const LOAD_TIMEOUT_MS = 20000;
 const SEEK_TIMEOUT_MS = 3000;
 
-const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm";
+// MediaPipe diambil dari CDN (server file publik di internet), modelnya dari server Google.
+// Nomor versinya dikunci supaya aplikasi tidak rusak kalau MediaPipe berubah nanti.
+// Kalau alamatnya diganti ke server lain, daftar alamat di index.html (Content-Security-Policy)
+// juga harus diganti.
+const MEDIAPIPE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0";
+const LIBRARY_URL = `${MEDIAPIPE}/vision_bundle.mjs`;
+const WASM_URL = `${MEDIAPIPE}/wasm`;
 const MODEL_URL =
   `https://storage.googleapis.com/mediapipe-models/pose_landmarker/` +
   `pose_landmarker_${MODEL_TYPE}/float16/1/pose_landmarker_${MODEL_TYPE}.task`;
 
-// Waktu video (dalam detik) untuk sampel nomor `i`.
+// Waktu video (dalam detik) untuk sampel nomor `i`, dan sebaliknya (hasilnya boleh pecahan).
 function sampleTime(i) {
   return (i + SAMPLE_OFFSET) / SAMPLES_PER_SECOND;
+}
+function frameAt(time) {
+  return Math.max(0, time * SAMPLES_PER_SECOND - SAMPLE_OFFSET);
 }
 
 // Teks sudut kamera untuk ditampilkan, misalnya "Serong depan-kanan · ±40°".
@@ -155,6 +164,7 @@ const scoreFocus = document.getElementById("score-focus");
 const scoreNotes = document.getElementById("score-notes");
 const handedButtons = document.querySelectorAll("#handed button");
 const handedNote = document.getElementById("handed-note");
+const lastResultButton = document.getElementById("last-result");
 const historyButton = document.getElementById("history-button");
 const historyBack = document.getElementById("history-back");
 const historyEl = document.getElementById("history");
@@ -184,8 +194,9 @@ let lastTimestamp = 0;     // MediaPipe butuh waktu (timestamp) yang selalu naik
 let lastVideoTime = Infinity; // waktu video dari frame terakhir yang diberikan ke MediaPipe
 let timeOffset = 0;        // selisih antara waktu MediaPipe dan waktu video (milidetik)
 let failMessage = "";      // pesan untuk video terakhir yang gagal (ditampilkan lagi di akhir)
-let modelNeedsReload = false; // model AI sempat error: muat ulang saat "Mulai lagi"
 let modelFailed = false;   // model AI gagal dimuat (biasanya karena tidak ada internet)
+let modelLoads = 0;        // nomor pemuatan model yang terakhir (yang lebih lama diabaikan)
+let libraryTries = 0;      // berapa kali library MediaPipe gagal diambil
 let revealed = false;      // skor analisis ini sudah pernah tampil? (perayaannya cukup sekali)
 let guideList = [];        // penilaian video yang tampil, urut seperti di daftar (untuk garis bantu)
 let activeGuide = null;    // garis bantu yang sedang tampil: { metric, verdict }, atau null
@@ -205,7 +216,8 @@ function say(text, alert = false) {
   statusEl.textContent = text;
   statusEl.classList.toggle("alert", alert);
 }
-const MODEL_FAILED_TEXT = "Gagal memuat model. Periksa koneksi internet lalu muat ulang halaman.";
+const MODEL_FAILED_TEXT = "AI gagal dimuat. Periksa koneksi internetmu. Dicoba lagi otomatis saat " +
+  "internetnya kembali, atau saat kamu menekan \"Analisis\".";
 
 // Kalimat yang berganti-ganti di kartu kemajuan, supaya menunggu tidak membosankan.
 const WAITING_TIPS = [
@@ -300,47 +312,94 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && wantScreenOn) keepScreenOn(true);
 });
 
-// 3. Muat model pose sejak awal (di latar belakang), supaya siap saat dibutuhkan.
-//    Coba pakai chip grafis HP (GPU) dulu karena lebih cepat, kalau gagal pakai CPU.
-async function loadModel() {
+// 3. Ambil library MediaPipe, lalu muat model pose. Dikerjakan sejak awal (di latar belakang),
+//    supaya siap saat dibutuhkan. Coba pakai chip grafis HP (GPU) dulu karena lebih cepat,
+//    kalau gagal pakai CPU. `cpuOnly` = langsung CPU.
+//
+//    Library-nya diambil di sini, bukan di baris "import" paling atas file ini. Kalau ditulis
+//    di atas dan internetnya mati, SELURUH aplikasi ikut mati: tombolnya tidak bisa ditekan
+//    dan Riwayat tidak bisa dibuka. Di sini, kegagalannya bisa ditangani dan dicoba lagi.
+async function loadModel(cpuOnly) {
+  let library;
+  try {
+    // Browser bisa mengingat bahwa sebuah file gagal diambil dan tidak mencobanya lagi. Jadi
+    // percobaan ulang memakai alamat yang sedikit berbeda; file yang diambil tetap sama.
+    library = await import(libraryTries ? `${LIBRARY_URL}?ulang=${libraryTries}` : LIBRARY_URL);
+  } catch (err) {
+    libraryTries++;
+    throw err;
+  }
+  const { FilesetResolver, PoseLandmarker } = library;
   const vision = await FilesetResolver.forVisionTasks(WASM_URL);
-  const options = (delegate) => ({
+  const create = (delegate) => PoseLandmarker.createFromOptions(vision, {
     baseOptions: { modelAssetPath: MODEL_URL, delegate },
     runningMode: "VIDEO",
     numPoses: 1,
   });
+  if (cpuOnly) return create("CPU");
   try {
-    return await PoseLandmarker.createFromOptions(vision, options("GPU"));
+    return await create("GPU");
   } catch (err) {
     console.warn("GPU tidak tersedia, memakai CPU.", err);
-    return await PoseLandmarker.createFromOptions(vision, options("CPU"));
+    return create("CPU");
   }
 }
 
-// Dipanggil saat halaman dibuka, dan lagi kalau model sempat error lalu pengguna menekan
-// "Mulai lagi" (model yang baru menggantikan yang rusak).
-function startModelLoad() {
+// Dipanggil saat halaman dibuka, saat mencoba lagi sesudah gagal, dan kalau modelnya rusak di
+// tengah analisis (model yang baru menggantikan yang rusak).
+function startModelLoad({ cpuOnly = false } = {}) {
+  const myLoad = ++modelLoads;
+  closeModel(poseLandmarker);
   poseLandmarker = null;
-  modelNeedsReload = false;
   modelFailed = false;
   setPill("loading");
-  loadModel()
+  loadModel(cpuOnly)
     .then((model) => {
+      if (myLoad !== modelLoads) return closeModel(model); // sudah ada pemuatan yang lebih baru
       poseLandmarker = model;
       setPill("ready");
-      if (!busy && screens.result.hidden) say("Model siap.");
+      if (!busy && screens.result.hidden) say("AI siap.");
       processQueue(); // kalau sudah ada video yang menunggu, mulai analisis
     })
     .catch((err) => {
+      if (myLoad !== modelLoads) return;
       console.error(err);
       modelFailed = true;
-      keepScreenOn(false);
       setPill("error");
-      hideProgress();
+      giveUpWaiting();
       say(MODEL_FAILED_TEXT, true);
     });
 }
+
+// Lepaskan model lama dari memori HP. Model yang rusak bisa saja menolak; itu tidak apa-apa.
+function closeModel(model) {
+  try {
+    if (model) model.close();
+  } catch (err) {
+    console.warn("Model lama tidak bisa ditutup.", err);
+  }
+}
+
+// AI gagal dimuat padahal ada video yang menunggu. Kalau belum ada yang selesai, kembali ke
+// layar Unggah: pilihan videonya masih ada, jadi cukup menekan "Analisis" lagi. Kalau sebagian
+// sudah selesai, tampilkan hasil yang ada.
+function giveUpWaiting() {
+  const waiting = videos.filter((v) => v.state === "antri");
+  if (!waiting.length) return;
+  if (videos.some((v) => v.state === "selesai")) {
+    for (const v of waiting) failVideo(v, "Tidak dianalisis", `${v.label} tidak dianalisis karena AI gagal dimuat.`);
+    updateVideoTabs();
+    finishAll();
+  } else {
+    stopAnalysis();
+    buildUploadBoxes();
+    showScreen("upload");
+  }
+}
+
 startModelLoad();
+// Internetnya kembali? Coba muat lagi tanpa perlu disuruh.
+window.addEventListener("online", () => { if (modelFailed) startModelLoad(); });
 
 // 4. PINDAH LAYAR: tampilkan satu layar, sembunyikan yang lain.
 function showScreen(name) {
@@ -350,8 +409,41 @@ function showScreen(name) {
   // Baris status berisi kabar analisis; di dua layar ini tidak ada hubungannya.
   statusEl.hidden = name === "history" || name === "compare";
   if (name === "start") refreshStart();
+  else guardBack();
   window.scrollTo(0, 0);
+  // Tombol yang baru ditekan ikut tersembunyi bersama layarnya. Pindahkan fokus ke layar yang
+  // baru, supaya pembaca layar dan pengguna keyboard mulai dari sana.
+  screens[name].focus({ preventScroll: true });
 }
+
+// TOMBOL KEMBALI milik HP (atau geser dari tepi layar). Aplikasi ini hanya satu halaman, jadi
+// tanpa bantuan "kembali" berarti keluar dari aplikasi, dan hasil analisisnya hilang.
+// Caranya: di luar layar awal, kita menitipkan SATU catatan tambahan di riwayat browser.
+// Saat pengguna menekan kembali, catatan itu yang terpakai (halamannya tetap terbuka), lalu
+// kita mengerjakan hal yang sama dengan tombol "← Kembali" di layar itu.
+let guarded = Boolean(history.state?.swingCheck); // catatan tambahannya sedang terpasang?
+history.scrollRestoration = "manual"; // letak gulirannya kita atur sendiri di showScreen
+function guardBack() {
+  if (guarded) return;
+  history.pushState({ swingCheck: true }, "");
+  guarded = true;
+}
+window.addEventListener("popstate", () => {
+  // Sesudah "kembali" catatannya terpakai; sesudah "maju" (di komputer) catatannya ada lagi.
+  guarded = Boolean(history.state?.swingCheck);
+  const screen = document.body.dataset.screen;
+  if (screen === "upload") backButton.click();
+  else if (screen === "history") historyBack.click();
+  else if (screen === "compare") compareBack.click();
+  else if (screen === "result" && progressEl.hidden) leaveResult();
+  else if (screen === "result") {
+    // Analisis masih berjalan: jangan sampai batal hanya karena layarnya tergeser.
+    guardBack();
+    if (stopTips) stopTips();
+    stopTips = null;
+    progressTip.textContent = "Analisis masih berjalan. Ketuk \"← Mulai lagi\" kalau mau membatalkannya.";
+  }
+});
 
 // ---------- LAYAR 4: riwayat ----------
 // Bisa dibuka dari layar awal atau dari layar hasil; "Kembali" pulang ke asalnya.
@@ -364,8 +456,16 @@ function openHistory(from) {
 }
 historyButton.addEventListener("click", () => openHistory("start"));
 historyBack.addEventListener("click", () => showScreen(historyFrom));
-// Segarkan layar awal: kartu riwayat dan petunjuk memasang di layar utama.
+// Segarkan layar awal: kartu "Hasil terakhir", kartu riwayat, dan petunjuk memasang di layar
+// utama.
 function refreshStart() {
+  lastResultButton.hidden = !hasResult();
+  if (hasResult()) {
+    const combined = combineScores(videos.map((v) => v.score));
+    lastResultButton.querySelector(".history-card-text").textContent = combined
+      ? `Skor ${combined.total} · ${combined.grade}`
+      : `${videos.length} video, tanpa skor`;
+  }
   const sessions = fillHistoryCard(historyButton);
   // iPad terbaru mengaku sebagai Mac, tapi punya layar sentuh.
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -383,7 +483,7 @@ let closeCompare = null;
 compareButton.addEventListener("click", () => {
   video.pause();
   showScreen("compare");
-  closeCompare = showCompare(compareEl, videos, { sampleTime, poseAt, drawSkeleton });
+  closeCompare = showCompare(compareEl, videos, { sampleTime, frameAt, poseAt, drawSkeleton });
 });
 compareBack.addEventListener("click", () => {
   if (closeCompare) closeCompare();
@@ -395,19 +495,21 @@ compareBack.addEventListener("click", () => {
 for (const button of countButtons) {
   button.addEventListener("click", () => {
     const count = Number(button.dataset.count);
-    chosenFiles = new Array(count).fill(null);
-    buildUploadBoxes(count);
+    // Video yang sudah telanjur dipilih tidak hilang kalau jumlahnya diganti.
+    chosenFiles = Array.from({ length: count }, (_, i) => chosenFiles[i] || null);
+    buildUploadBoxes();
     showScreen("upload");
   });
 }
 
 // ---------- LAYAR 2: unggah ----------
-// Buat kotak unggah sebanyak `count`. Setiap kotak adalah <label> yang membuka galeri HP.
-function buildUploadBoxes(count) {
+// Buat satu kotak unggah untuk setiap tempat di `chosenFiles`. Setiap kotak adalah <label>
+// yang membuka galeri HP. Kotak yang videonya sudah dipilih langsung terisi.
+function buildUploadBoxes() {
   clearThumbs();
-  uploadTitle.textContent = `Unggah ${count} video`;
+  uploadTitle.textContent = `Unggah ${chosenFiles.length} video`;
   uploadBoxesEl.innerHTML = "";
-  for (let i = 0; i < count; i++) {
+  chosenFiles.forEach((chosen, i) => {
     const box = document.createElement("label");
     box.className = "upload-box";
     // Kiri: gambar kecil (tanda + selama masih kosong). Kanan: judul dan nama filenya.
@@ -417,21 +519,22 @@ function buildUploadBoxes(count) {
         <span class="upload-box-title">Video ${i + 1}</span>
         <span class="upload-box-file">Ketuk untuk memilih video</span>
       </span>
-      <input type="file" accept="video/*" hidden>`;
+      <input type="file" accept="video/*" class="visually-hidden">`;
     const input = box.querySelector("input");
     input.addEventListener("change", () => {
-      const file = input.files[0];
-      if (!file) return;
-      chosenFiles[i] = file;
-      box.classList.add("filled");
-      box.querySelector(".upload-box-file").textContent = file.name;
-      showThumb(box.querySelector(".upload-thumb"), file, i);
-      updateAnalyzeButton();
+      if (!input.files[0]) return;
+      chosenFiles[i] = input.files[0];
+      showThumb(box.querySelector(".upload-thumb"), chosenFiles[i], i);
+      updateUpload();
     });
     uploadBoxesEl.appendChild(box);
-  }
-  updateAnalyzeButton();
+    if (chosen) showThumb(box.querySelector(".upload-thumb"), chosen, i);
+  });
+  updateUpload();
 }
+
+// Dua file dianggap sama kalau nama, ukuran, dan tanggalnya sama.
+const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 
 // GAMBAR KECIL di kotak unggah: sebuah <video> mungil dari file yang dipilih, berhenti di
 // awal. "#t=0.1" di akhir alamatnya berarti "tampilkan gambar di detik 0,1".
@@ -460,8 +563,19 @@ function clearThumbs() {
   thumbUrls = [];
 }
 
-// Tombol Analisis baru bisa ditekan kalau semua kotak sudah terisi.
-function updateAnalyzeButton() {
+// Perbarui tulisan di setiap kotak dan tombol Analisis.
+function updateUpload() {
+  [...uploadBoxesEl.children].forEach((box, i) => {
+    const file = chosenFiles[i];
+    if (!file) return;
+    // Video yang sama dipilih dua kali? Beri tahu, karena tidak menambah apa-apa.
+    const twin = chosenFiles.findIndex((other) => other && sameFile(other, file));
+    box.classList.add("filled");
+    box.classList.toggle("same", twin < i);
+    box.querySelector(".upload-box-file").textContent =
+      twin < i ? `Sama dengan Video ${twin + 1}. Ketuk untuk mengganti` : file.name;
+  });
+  // Tombol Analisis baru bisa ditekan kalau semua kotak sudah terisi.
   const missing = chosenFiles.filter((f) => !f).length;
   analyzeButton.disabled = missing > 0;
   analyzeButton.textContent = missing > 0 ? `Pilih ${missing} video lagi` : "Analisis";
@@ -470,12 +584,7 @@ function updateAnalyzeButton() {
 backButton.addEventListener("click", () => showScreen("start"));
 
 analyzeButton.addEventListener("click", () => {
-  // Model AI gagal dimuat: tidak ada gunanya menunggu. Tampilkan lagi pesannya di atas.
-  if (modelFailed) {
-    say(MODEL_FAILED_TEXT, true);
-    window.scrollTo(0, 0);
-    return;
-  }
+  if (modelFailed) startModelLoad(); // tadi gagal: coba lagi
   clearResults();
   clearThumbs(); // analisis butuh memori: gambar kecil di layar Unggah tidak diperlukan lagi
   session++;
@@ -494,6 +603,7 @@ analyzeButton.addEventListener("click", () => {
     phases: null,
     detected: null,
     score: null,
+    retried: false, // sudah pernah dicoba ulang karena AI-nya error?
     tab: null,
   }));
   buildVideoTabs();
@@ -505,32 +615,64 @@ analyzeButton.addEventListener("click", () => {
 });
 
 // ---------- LAYAR 3: hasil ----------
-restartButton.addEventListener("click", () => {
+// "Mulai lagi" = pulang ke layar awal. Hasil yang sudah jadi TIDAK dibuang: selama belum ada
+// analisis baru, hasilnya masih bisa dibuka lagi lewat kartu "Hasil terakhir" di layar awal.
+// Jadi salah pencet tidak menghilangkan apa-apa. Analisis yang belum selesai dibatalkan.
+let lastShown = null; // video yang terakhir dilihat di layar hasil
+function hasResult() {
+  return finishedSession === session && videos.some((v) => v.state === "selesai" && v.detected);
+}
+
+function leaveResult() {
+  if (hasResult()) {
+    lastShown = activeVideo;
+    releasePlayer();
+  } else {
+    stopAnalysis();
+  }
+  chosenFiles = [];
+  say("");
+  showScreen("start");
+}
+restartButton.addEventListener("click", leaveResult);
+
+lastResultButton.addEventListener("click", () => {
+  showScreen("result");
+  const entry = lastShown || videos.find((v) => v.state === "selesai" && v.detected);
+  if (entry) showResult(entry);
+});
+
+// Batalkan analisis yang sedang berjalan atau masih menunggu.
+function stopAnalysis() {
   session++; // analisis yang masih berjalan akan berhenti sendiri
   keepScreenOn(false);
   hideProgress();
   clearResults();
-  chosenFiles = [];
-  if (modelNeedsReload || modelFailed) startModelLoad();
-  say(poseLandmarker ? "Model siap." : "Memuat model...");
-  showScreen("start");
-});
+}
+
+// Kosongkan pemutar, supaya videonya tidak memakai memori HP lagi.
+function releasePlayer() {
+  if (cancelLoad) cancelLoad();
+  video.pause();
+  activeVideo = null;
+  video.removeAttribute("src");
+  video.load(); // menyuruh browser benar-benar melepas videonya
+  forgetGuides();
+  clearCanvas();
+}
 
 // Kosongkan semua hasil analisis sebelumnya.
 function clearResults() {
-  video.pause();
+  releasePlayer();
   for (const v of videos) URL.revokeObjectURL(v.url);
   videos = [];
-  activeVideo = null;
-  video.removeAttribute("src");
+  lastShown = null;
   stage.hidden = true;
   controls.hidden = true;
   phasesEl.hidden = true;
   scoreEl.hidden = true;
   summaryEl.hidden = true;
   compareButton.hidden = true;
-  forgetGuides();
-  clearCanvas();
 }
 
 // Buat satu tombol untuk setiap video di bagian atas layar Hasil.
@@ -588,12 +730,13 @@ function updateVideoTabs() {
 
 // 5. ANTREAN: analisis video satu per satu, sampai tidak ada yang menunggu.
 async function processQueue() {
-  if (busy || !poseLandmarker) return;
+  if (busy) return;
   const next = videos.find((v) => v.state === "antri");
   if (!next) {
     finishAll();
     return;
   }
+  if (!poseLandmarker) return; // startModelLoad memanggil fungsi ini lagi setelah AI-nya siap
   busy = true;
   const mySession = session;
   try {
@@ -602,11 +745,20 @@ async function processQueue() {
     // Ada yang gagal di tengah analisis (misalnya memori HP penuh atau videonya rusak).
     // Tanpa penjagaan ini aplikasi akan berhenti selamanya di "Menganalisis... 37%".
     console.error(err);
-    modelNeedsReload = true;
-    if (mySession === session) {
+    const current = mySession === session;
+    if (current && err.fromModel && !next.retried) {
+      // AI-nya yang bermasalah, bukan videonya. Coba video ini sekali lagi dengan AI yang baru.
+      next.retried = true;
+      next.state = "antri";
+      next.progress = 0;
+      showProgress("Menyiapkan ulang AI", overallProgress());
+    } else if (current) {
       failVideo(next, "Analisis gagal",
         `${next.label} gagal dianalisis. Coba "Mulai lagi"; kalau tetap gagal, muat ulang halaman.`);
     }
+    // Model yang sudah error tidak bisa dipakai lagi. Penggantinya memakai CPU: lebih lambat,
+    // tapi tidak bergantung pada chip grafis, yang paling sering menjadi penyebabnya.
+    if (err.fromModel) startModelLoad({ cpuOnly: true });
   } finally {
     busy = false; // apa pun yang terjadi, antrean boleh jalan lagi
   }
@@ -640,8 +792,15 @@ function finishAll() {
   }
 }
 
-// Masukkan sebuah video ke pemutar, lalu tunggu sampai frame pertamanya siap.
+// Masukkan sebuah video ke pemutar, lalu tunggu sampai frame pertamanya siap. Hasilnya:
+//   "siap"  : videonya terbuka
+//   "gagal" : videonya tidak bisa dibuka
+//   "batal" : sebelum terbuka, pengguna sudah memilih video lain atau menekan "Mulai lagi".
+//             Penantian yang lama harus dihentikan. Dulu tidak, sehingga 20 detik kemudian
+//             muncul pesan "tidak bisa dibuka" untuk video yang sudah tidak dilihat lagi.
+let cancelLoad = null; // menghentikan penantian yang sedang berjalan (null = tidak ada)
 function loadIntoPlayer(entry) {
+  if (cancelLoad) cancelLoad();
   activeVideo = entry;
   video.pause();
   controls.hidden = true;
@@ -655,17 +814,19 @@ function loadIntoPlayer(entry) {
   updateVideoTabs();
 
   return new Promise((resolve) => {
-    const finish = (ok) => {
+    const finish = (outcome) => {
       clearTimeout(giveUp);
       video.removeEventListener("loadeddata", onLoaded);
       video.removeEventListener("error", onError);
-      resolve(ok);
+      cancelLoad = null;
+      resolve(outcome);
     };
-    const onLoaded = () => finish(true);
-    const onError = () => finish(false);
+    cancelLoad = () => finish("batal");
+    const onLoaded = () => finish("siap");
+    const onError = () => finish("gagal");
     // Pengaman: kalau browser tidak memberi kabar sama sekali (tidak "siap", tidak juga
     // "error"), anggap video ini tidak bisa dibuka, daripada menunggu selamanya.
-    const giveUp = setTimeout(() => finish(false), LOAD_TIMEOUT_MS);
+    const giveUp = setTimeout(() => finish("gagal"), LOAD_TIMEOUT_MS);
     video.addEventListener("loadeddata", onLoaded);
     video.addEventListener("error", onError);
     video.src = entry.url;
@@ -686,14 +847,15 @@ async function analyzeVideo(entry) {
 
   const loaded = await loadIntoPlayer(entry);
   if (!stillCurrent()) return;
-  if (!loaded) {
+  if (loaded !== "siap") {
     failVideo(entry, "Gagal dibuka", `${entry.label} tidak bisa dibuka. Coba video lain (MP4 atau MOV).`);
     return;
   }
   video.pause();
-  // Beberapa file (misalnya hasil rekaman layar tertentu) tidak punya info panjang video.
-  if (!Number.isFinite(video.duration) || video.duration <= 0) {
-    failVideo(entry, "Gagal dibaca", `Panjang ${entry.label} tidak terbaca. Coba video lain.`);
+  // Beberapa file (misalnya hasil rekaman layar tertentu) tidak punya info panjang video, dan
+  // file yang isinya hanya suara tidak punya gambar.
+  if (!Number.isFinite(video.duration) || video.duration <= 0 || !video.videoWidth) {
+    failVideo(entry, "Gagal dibaca", `Panjang atau gambar ${entry.label} tidak terbaca. Coba video lain.`);
     return;
   }
 
@@ -709,7 +871,6 @@ async function analyzeVideo(entry) {
   let done = 0;         // berapa sampel yang sudah dibaca
   let planned = total;  // berapa sampel yang akan dibaca seluruhnya (untuk persen kemajuan)
   let task = "Menganalisis"; // sedang apa (untuk judul kartu kemajuan)
-  lastVideoTime = Infinity; // video baru: waktu untuk MediaPipe mulai dari lompatan baru
   stage.classList.add("scanning"); // bingkai kamera dan garis pindai di atas video
 
   // Baca sampel nomor `from` sampai `to` (melompat `step` setiap kali): lompat ke frame itu,
@@ -721,8 +882,7 @@ async function analyzeVideo(entry) {
     for (let i = from; i <= to; i += step) {
       const time = sampleTime(i);
       if (!(await seekReliably(time, stillCurrent))) return false;
-      const result = poseLandmarker.detectForVideo(video, mediaPipeTime(time));
-      raw[i] = result.landmarks[0] || null;
+      raw[i] = findBody(time);
       thumbs[i] = tinyThumbnail();
       if (everyView || (keepAllViews && i % COARSE_STEP === 0)) views[i] = cameraView(size);
 
@@ -754,10 +914,11 @@ async function analyzeVideo(entry) {
     }
     return true;
   };
-  // Dari semua yang sudah dibaca sejauh ini: isi frame yang belum dibaca, haluskan, cari fase.
+  // Dari semua yang sudah dibaca sejauh ini: isi frame yang belum dibaca dan frame yang orangnya
+  // sekejap tidak terlihat, haluskan, lalu cari fasenya.
   const findPhases = () => {
     const cuts = findCuts(thumbs);
-    const poses = smoothPoses(fillGaps(raw), cuts);
+    const poses = smoothPoses(bridgeMisses(fillGaps(raw), cuts), cuts);
     return { cuts, poses, phases: findSwingPhases(poses, cuts, aspect) };
   };
 
@@ -766,6 +927,7 @@ async function analyzeVideo(entry) {
     // TAHAP 1 (kasar): 1 dari setiap 3 frame, di seluruh video.
     task = "Mencari swing di";
     planned = Math.ceil(total / COARSE_STEP) + 100; // 100 = kira-kira banyaknya frame di tahap 2
+    await clearAiMemory();
     if (!(await read(0, total - 1, COARSE_STEP))) return;
     // Mungkin ada pergantian adegan di antara dua sampel kasar? Baca juga frame di antaranya.
     for (let i = COARSE_STEP; i < total; i += COARSE_STEP) {
@@ -782,6 +944,7 @@ async function analyzeVideo(entry) {
 
   // TAHAP 2 (rapat): setiap frame di bagian `dense`. Sampel kasar di bagian ini dibaca ulang,
   // supaya seluruh bagian ini dibaca berurutan, persis seperti cara lama.
+  await clearAiMemory();
   if (!(await read(dense.from, dense.to))) return;
   let found = findPhases();
 
@@ -792,6 +955,7 @@ async function analyzeVideo(entry) {
     task = "Membaca seluruh";
     done = 0;
     planned = total;
+    await clearAiMemory();
     if (!(await read(0, total - 1))) return;
     found = findPhases();
     dense = { from: 0, to: total - 1 };
@@ -827,8 +991,13 @@ async function analyzeVideo(entry) {
 // Tampilkan hasil sebuah video yang sudah selesai dianalisis.
 async function showResult(entry) {
   const loaded = await loadIntoPlayer(entry);
-  if (!loaded) {
-    say(`${entry.label} tidak bisa dibuka lagi. Tekan "Mulai lagi" lalu pilih videonya kembali.`, true);
+  if (loaded === "batal") return;
+  if (loaded === "gagal") {
+    // Pemutarnya dikosongkan, jadi tombol videonya bisa diketuk lagi untuk mencoba ulang.
+    releasePlayer();
+    stage.hidden = true;
+    updateVideoTabs();
+    say(`${entry.label} tidak bisa dibuka lagi. Ketuk tombol videonya untuk mencoba sekali lagi.`, true);
     return;
   }
   const angle = entry.detected ? angleText(entry.detected) : "tidak ada orang";
@@ -859,16 +1028,24 @@ function showSummary() {
   }
   const scored = videos.filter((v) => v.score).length;
   const saved = saveToHistory(combined.total);
+  // Dari sudut serong hanya beberapa hal yang bisa diukur. Skor tinggi dari sedikit ukuran
+  // belum berarti swing-nya bagus, jadi itu dikatakan apa adanya (dan tidak dirayakan).
+  const few = combined.count < FEW_METRICS;
+  const goodView = videos.some((v) => v.score && ["depan", "samping"].includes(v.detected.angle));
+  const advice = goodView
+    ? "Pastikan seluruh badanmu terlihat jelas, dari kepala sampai kaki."
+    : "Rekam juga dari depan atau tepat dari samping: dari sana jauh lebih banyak yang bisa dinilai.";
   // Cincin skor di kiri (terisi sebesar skornya), keterangan di kanan.
   summaryEl.innerHTML = `
     <div class="summary-top">
       <div class="ring ${scoreClass(combined.total)}" style="--p:${combined.total}"><span>${combined.total}</span></div>
       <div>
-        ${saved.best ? `<div class="summary-badge">★ Skor terbaikmu sejauh ini</div>` : ""}
+        ${saved.best && !few ? `<div class="summary-badge">★ Skor terbaikmu dari sudut ini</div>` : ""}
         <div class="summary-grade">${combined.grade}</div>
-        <div class="summary-text">${scored > 1 ? `Rata-rata ${scored} video, ${combined.count} ukuran.` : `${combined.count} ukuran dinilai.`} Mulai dari 100, setiap kekurangan memotong skor.</div>
+        <div class="summary-text">${combined.count} hal dinilai${scored > 1 ? ` dari ${scored} video (hal yang sama dirata-rata)` : ""}. Mulai dari 100, setiap kekurangan memotong skor.</div>
       </div>
     </div>
+    ${few ? `<p class="notes">Hanya ${combined.count} hal yang bisa dinilai, jadi skornya belum menggambarkan seluruh swing-mu. ${advice}</p>` : ""}
     <div class="focus"></div>`;
   fillFocus(summaryEl.querySelector(".focus"), combined.focus, combined.main);
   summaryEl.append(saved.box);
@@ -882,23 +1059,23 @@ function showSummary() {
     revealed = true;
     window.scrollTo({ top: 0, behavior: "smooth" }); // skornya ada di paling atas
     countUp(summaryEl.querySelector(".ring"), combined.total);
-    if (saved.best || combined.total >= 70) confetti();
+    if (!few && (saved.best || combined.total >= 70)) confetti();
   }
 }
 
 // Catat hasil ini di riwayat. Dipanggil juga saat pilihan kanan/kidal diganti: catatannya
 // diperbarui, bukan ditambah. Hasilnya { box, best }:
 //   box  = kotak "dibanding sesi lalu" untuk ditampilkan
-//   best = true kalau skor ini lebih tinggi dari SEMUA sesi lain yang tercatat
+//   best = true kalau skor ini lebih tinggi dari semua sesi lain yang sebanding dengannya:
+//          dinilai dengan cara yang sama, dan direkam dari sudut yang sama
 function saveToHistory(total) {
   const box = document.createElement("div");
   let best = false;
   try {
     const result = recordSession(localStorage, makeSession(videos, total));
+    protectHistory();
     box.append(comparisonBox(result));
-    // Hanya sesi yang dinilai dengan cara yang sama: skor cara lama tidak sebanding.
-    const others = result.sessions.filter((s) => s.id !== result.session.id && sameScoring(s, result.session));
-    best = others.length > 0 && others.every((s) => s.total < result.session.total);
+    best = isBest(result.sessions, result.session);
   } catch (err) {
     console.warn("Riwayat tidak tersimpan.", err);
     box.className = "compare";
@@ -1239,7 +1416,7 @@ function fullCard(metric, groupColor, lead, main = false) {
     ${main ? `<div class="main-badge">Masalah utama</div>` : ""}
     <div class="metric-top"><span class="metric-name"></span><span class="metric-score ${color}">${metric.score}</span></div>
     <div class="metric-value"><b></b><span></span></div>
-    ${metric.penalty ? `<span class="metric-cut ${color}">Memotong skor ${metric.penalty} poin</span>` : ""}
+    ${metric.penalty ? `<span class="metric-cut ${color}">Memotong skor ${videos.length > 1 ? "video ini " : ""}${metric.penalty} poin</span>` : ""}
     ${tag ? `<span class="metric-tag"></span>` : ""}
     <div class="metric-bar ${color}"><span style="width:${metric.score}%"></span></div>
     ${metric.score < GOOD_SCORE ? `<p class="metric-tip ${color}"><span></span></p>` : ""}
@@ -1278,11 +1455,16 @@ function compactRow(metric) {
   return item;
 }
 
+// Tandai tombol yang sedang dipilih: warnanya (kelas "active"), dan `aria-pressed` supaya
+// pembaca layar juga menyebutkannya.
+function markActive(button, on) {
+  button.classList.toggle("active", on);
+  button.setAttribute("aria-pressed", on);
+}
+
 // Baris "Pegolf: Otomatis / Kanan / Kidal" dan keterangan di bawahnya.
 function showHanded(entry) {
-  for (const button of handedButtons) {
-    button.classList.toggle("active", button.dataset.handed === handedChoice);
-  }
+  for (const button of handedButtons) markActive(button, button.dataset.handed === handedChoice);
   const score = entry.score;
   if (!score) {
     handedNote.textContent = "";
@@ -1319,17 +1501,26 @@ for (const button of handedButtons) {
 function startPlayback() {
   controls.hidden = false;
   phasesEl.hidden = !activeVideo.phases;
-  video.playbackRate = 1;
-  slowButton.classList.remove("active");
-  slowButton.textContent = "Gerak lambat 0,25×";
+  setSlow(false);
   video.currentTime = 0;
   video.play().catch(() => updatePlayButton());
 }
 
 // 7. Setelah ukuran video diketahui, bentuk kotak dan kanvas mengikuti bentuk video.
 video.addEventListener("loadedmetadata", () => {
-  const aspect = video.videoWidth / video.videoHeight;
-  stage.style.setProperty("--ar", aspect);
+  stage.style.setProperty("--ar", video.videoWidth / video.videoHeight);
+  fitCanvas();
+});
+// Kotaknya bisa berubah ukuran, misalnya saat HP diputar dari berdiri ke rebah. Perubahan kecil
+// (di bawah seperlima) dibiarkan, karena tidak terlihat bedanya.
+new ResizeObserver(() => {
+  const shown = shownWidth();
+  if (!stage.clientWidth || !video.videoWidth || Math.abs(canvas.width - shown) < shown * 0.2) return;
+  fitCanvas();
+  drawFrameAt(shownTime);
+}).observe(stage);
+
+function shownWidth() {
   // Kanvas cukup sebesar TAMPILANNYA di layar, bukan sebesar resolusi asli video.
   // Video 4K punya 8 juta piksel, padahal di layar HP yang terlihat hanya sebagian kecilnya;
   // kanvas sebesar itu memboroskan memori dan baterai setiap kali kerangka digambar.
@@ -1338,22 +1529,29 @@ video.addEventListener("loadedmetadata", () => {
   // Ukurannya TIDAK dibatasi resolusi video: garis dan huruf digambar kita sendiri, jadi
   // bisa tetap tajam walaupun videonya beresolusi rendah atau sedang diperbesar.
   const shown = Math.round(stage.clientWidth * (window.devicePixelRatio || 1));
-  canvas.width = Math.min(MAX_CANVAS_WIDTH, Math.max(MIN_CANVAS_WIDTH, shown));
-  canvas.height = Math.round(canvas.width / aspect);
-});
+  return Math.min(MAX_CANVAS_WIDTH, Math.max(MIN_CANVAS_WIDTH, shown));
+}
+function fitCanvas() {
+  canvas.width = shownWidth();
+  canvas.height = Math.round((canvas.width * video.videoHeight) / video.videoWidth);
+}
 
 // Lompat ke waktu tertentu di video, lalu tunggu sampai frame itu siap.
-// Hasilnya true kalau siap, false kalau browser tidak memberi kabar dalam SEEK_TIMEOUT_MS.
+// Hasilnya true kalau siap, false kalau browser tidak memberi kabar dalam SEEK_TIMEOUT_MS
+// atau pemutarnya dikosongkan ("Mulai lagi" ditekan).
 function seekTo(time) {
   return new Promise((resolve) => {
     const done = (ready) => {
       clearTimeout(safety);
       video.removeEventListener("seeked", onSeeked);
+      video.removeEventListener("emptied", onEmptied);
       resolve(ready);
     };
     const onSeeked = () => done(true);
+    const onEmptied = () => done(false);
     const safety = setTimeout(() => done(false), SEEK_TIMEOUT_MS);
     video.addEventListener("seeked", onSeeked);
+    video.addEventListener("emptied", onEmptied);
     video.currentTime = time;
   });
 }
@@ -1369,6 +1567,7 @@ function seekTo(time) {
 async function seekReliably(time, stillCurrent) {
   let tries = 0;
   while (tries < 3) {
+    if (!stillCurrent()) return false;
     // Percobaan ulang digeser 1 milidetik, supaya browser benar-benar melompat lagi.
     const ready = await seekTo(time + tries * 0.001);
     if (!stillCurrent()) return false;
@@ -1397,10 +1596,39 @@ function untilVisible() {
   });
 }
 
+// INGATAN AI. Di mode "VIDEO", MediaPipe mengingat frame sebelumnya: badan dicari di dekat
+// letak terakhirnya, dan posisinya dihaluskan dengan yang sebelumnya. Bagus selama kita membaca
+// berurutan. Tapi ingatan itu tidak hilang sendiri saat kita pindah ke video lain atau mundur
+// ke tengah video, dan itu mengubah hasilnya: video yang SAMA pernah mendapat skor 45 sampai
+// 55, tergantung apa yang dibaca sebelumnya.
+// Jadi ingatannya dikosongkan setiap kali kita mulai membaca dari titik baru. Caranya: pilihan
+// yang sama diatur sekali lagi, dan MediaPipe memulai dari nol (±0,2 detik).
+async function clearAiMemory() {
+  try {
+    await poseLandmarker.setOptions({ runningMode: "VIDEO" });
+  } catch (err) {
+    throw aiError(err);
+  }
+  lastVideoTime = Infinity; // hitungan waktu untuk MediaPipe juga mulai dari awal lagi
+  lastTimestamp = 0;
+}
+
+// Kerangka orang di frame yang sedang tampil: 33 titik, atau null kalau tidak ada orang.
+function findBody(videoTime) {
+  try {
+    return poseLandmarker.detectForVideo(video, mediaPipeTime(videoTime)).landmarks[0] || null;
+  } catch (err) {
+    throw aiError(err);
+  }
+}
+
+// Error dari AI-nya sendiri diberi tanda, supaya processQueue tahu modelnya harus diganti.
+const aiError = (err) => Object.assign(new Error(`AI: ${err?.message ?? err}`), { fromModel: true });
+
 // Waktu (timestamp) untuk MediaPipe, dari waktu video. MediaPipe memakainya untuk tahu
 // seberapa cepat tubuh bergerak di antara dua frame, dan angkanya harus SELALU NAIK.
-// Selama kita membaca maju, selisihnya mengikuti waktu video. Kalau kita mundur (video baru,
-// atau tahap 2 yang kembali ke tengah video), kita lompat 1 detik ke depan lalu lanjut.
+// Selama kita membaca maju, selisihnya mengikuti waktu video. Kalau kita mundur sedikit
+// (memeriksa pergantian adegan), kita lompat 1 detik ke depan lalu lanjut.
 function mediaPipeTime(videoTime) {
   if (videoTime <= lastVideoTime) timeOffset = lastTimestamp + 1000 - videoTime * 1000;
   lastVideoTime = videoTime;
@@ -1528,8 +1756,7 @@ function smoothPoses(raw, cuts) {
 // dianalisis, kita ambil posisi di tengah-tengahnya (interpolasi), supaya gerakan mulus.
 function poseAt(poses, time) {
   if (!poses.length) return null;
-  // Kebalikan dari sampleTime(): dari waktu video ke nomor sampel (boleh pecahan).
-  const position = Math.max(0, time * SAMPLES_PER_SECOND - SAMPLE_OFFSET);
+  const position = frameAt(time);
   const i = Math.min(Math.floor(position), poses.length - 1);
   const a = poses[i];
   const b = poses[Math.min(i + 1, poses.length - 1)];
@@ -1544,12 +1771,12 @@ playButton.addEventListener("click", () => {
   else video.pause();
 });
 
-slowButton.addEventListener("click", () => {
-  const slow = video.playbackRate !== 0.25;
+slowButton.addEventListener("click", () => setSlow(video.playbackRate !== 0.25));
+function setSlow(slow) {
   video.playbackRate = slow ? 0.25 : 1;
   slowButton.classList.toggle("active", slow);
   slowButton.textContent = slow ? "Kecepatan normal" : "Gerak lambat 0,25×";
-});
+}
 
 function updatePlayButton() {
   playButton.textContent = video.paused ? "Putar" : "Jeda";
@@ -1581,9 +1808,7 @@ function jumpToPhase(name) {
 }
 
 function markActivePhase(name) {
-  for (const button of phaseButtons) {
-    button.classList.toggle("active", button.dataset.phase === name);
-  }
+  for (const button of phaseButtons) markActive(button, button.dataset.phase === name);
 }
 
 // 10. Menggambar kerangka yang tersimpan untuk frame yang sedang tampil di layar.
@@ -1647,6 +1872,16 @@ function clearCanvas() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
 
+// Tulang: pasangan nomor titik MediaPipe yang dihubungkan garis.
+const BONES = [
+  [0, 1], [1, 2], [2, 3], [3, 7], [0, 4], [4, 5], [5, 6], [6, 8], [9, 10], // wajah
+  [11, 12], [11, 23], [12, 24], [23, 24],                                  // badan
+  [11, 13], [13, 15], [15, 17], [15, 19], [15, 21], [17, 19],              // lengan kiri
+  [12, 14], [14, 16], [16, 18], [16, 20], [16, 22], [18, 20],              // lengan kanan
+  [23, 25], [25, 27], [27, 29], [27, 31], [29, 31],                        // kaki kiri
+  [24, 26], [26, 28], [28, 30], [28, 32], [30, 32],                        // kaki kanan
+];
+
 // Warna kerangka, sama dengan pegolf di halaman depan dan di ikon.
 const SKELETON = { bone: "#d6f7e6", joint: "#f5c970", edge: "rgba(9, 26, 20, 0.7)" };
 
@@ -1673,7 +1908,7 @@ function drawSkeleton(landmarks, target = canvas, size = Math.min(target.width, 
     pen.strokeStyle = color;
     pen.lineWidth = width;
     pen.beginPath();
-    for (const { start, end } of PoseLandmarker.POSE_CONNECTIONS) {
+    for (const [start, end] of BONES) {
       const a = landmarks[start];
       const b = landmarks[end];
       if (!visible(a) || !visible(b)) continue;

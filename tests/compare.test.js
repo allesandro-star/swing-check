@@ -2,7 +2,7 @@
 
 export default async function run(h, fresh) {
   const { test, expectEqual, expectNear } = h;
-  const { frameAtStep, playerWindow, comparable } = await import("../compare-view.js" + fresh);
+  const { frameAtStep, stepAtFrame, playerWindow, comparable } = await import("../compare-view.js" + fresh);
   const { sharedMetrics } = await import("../history.js" + fresh);
   const phases = { address: 10, top: 40, impact: 50, finish: 70 };
 
@@ -12,6 +12,15 @@ export default async function run(h, fresh) {
     expectEqual("Top–Impact", frameAtStep(phases, 1.5), 45);
     expectEqual("Impact", frameAtStep(phases, 2), 50);
     expectEqual("Finish", frameAtStep(phases, 3), 70);
+  });
+
+  test("Bandingkan: saat video diputar, penggeser mengikuti videonya", () => {
+    // Kebalikan dari tes di atas: dari nomor frame kembali ke letak penggeser.
+    for (const step of [0, 0.25, 1, 1.5, 2, 2.9, 3]) {
+      expectNear(`tahap ${step}`, stepAtFrame(phases, frameAtStep(phases, step)), step, 1e-9);
+    }
+    expectEqual("sebelum Address", stepAtFrame(phases, 0), 0);
+    expectEqual("sesudah Finish", stepAtFrame(phases, 200), 3);
   });
 
   const person = (x0, x1, y0, y1) =>

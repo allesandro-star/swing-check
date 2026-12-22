@@ -49,7 +49,7 @@ import {
   SAMPLES_PER_SECOND, median, moveShapes,
   NOSE, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST,
   L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=28";
+} from "./util.js?v=29";
 
 // Nomor cara menilai. Naikkan kalau cara menghitung skor berubah sehingga skor lama tidak
 // sebanding lagi dengan skor baru. Riwayat (history.js) hanya membandingkan sesi yang
@@ -87,7 +87,8 @@ const CAMERA_WARN = 0.3;
 //   handed : "kanan" atau "kidal" kalau pengguna memilih sendiri; kosong = dideteksi otomatis
 //   camera : gerak kamera per frame (diukur camera.js, disiapkan app.js): daftar { x, y }
 //            dalam satuan yang sama dengan titik tubuh, atau null di frame yang gerak
-//            kameranya tidak diketahui. Kosong = kamera dianggap diam.
+//            kameranya tidak diketahui. null = sudah dicoba, tapi tidak bisa diukur (pengguna
+//            diberi tahu). Kosong = tidak diukur. Di kedua keadaan itu kamera dianggap diam.
 export function scoreSwing(seen, phases, angle, aspect, options = {}) {
   if (!phases || !angle || angle.angle === "atas") return null;
   const fps = options.fps || SAMPLES_PER_SECOND;
@@ -263,6 +264,11 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
         "badan). Gerak itu sudah dibuang dari hitungan."
       );
     }
+  } else if (options.camera !== undefined) {
+    notes.push(
+      "Gerak kamera tidak bisa diukur di video ini, jadi kameranya dianggap diam. Kalau HP-nya " +
+      "dipegang tangan, penilaian kepala dan pinggul bisa meleset."
+    );
   }
 
   // ---------- KEPALA STABIL (semua sudut kecuali dari atas, belakang, dan depan) ----------
@@ -351,7 +357,7 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
   const armAfter = after ? after.angle : null;
   if (armAfter !== null) {
     // Untuk garis bantu: titik lengan di frame yang sudutnya paling dekat dengan nilai tengahnya.
-    const seen = (id) => ({ x: poses[after.frame][id].x * aspect, y: poses[after.frame][id].y });
+    const jointAt = (id) => ({ x: poses[after.frame][id].x * aspect, y: poses[after.frame][id].y });
     metrics.push({
       name: "Lengan depan lurus setelah Impact",
       short: "Chicken wing",
@@ -371,7 +377,7 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
           ["ideal", "tekukan yang masih ideal"],
         ],
         shapes: jointShapes(
-          seen(LS.shoulder), seen(LS.elbow), seen(LS.wrist), 0, 35, `${Math.round(armAfter)}°`, "ujung"
+          jointAt(LS.shoulder), jointAt(LS.elbow), jointAt(LS.wrist), 0, 35, `${Math.round(armAfter)}°`, "ujung"
         ),
       },
     });
@@ -1177,16 +1183,38 @@ export function totalScore(metrics) {
   return Math.max(0, 100 - cut);
 }
 
-// Gabungkan hasil beberapa video menjadi satu skor: rata-rata skor setiap video. Potongannya
-// tidak dijumlahkan, karena dua video dari swing yang sama akan memotong kesalahan yang sama
-// dua kali. Fokus latihan dan masalah utama diambil dari semua ukuran semua video.
+// SATUKAN UKURAN DARI BEBERAPA VIDEO. Ukuran yang sama di dua video dirata-rata menjadi satu,
+// supaya kesalahan yang sama tidak memotong skor dua kali. Yang eksperimental dibuang.
+// `list` = daftar hasil scoreSwing. Hasilnya daftar ukuran { name, short, phase, score, weight,
+// penalty }, masing-masing hanya sekali.
+export function mergeMetrics(list) {
+  const groups = new Map(); // nama ukuran → ukuran itu dari setiap video
+  for (const m of list.flatMap((s) => s.metrics)) {
+    if (m.experimental) continue;
+    if (!groups.has(m.name)) groups.set(m.name, []);
+    groups.get(m.name).push(m);
+  }
+  return [...groups.values()].map((same) => {
+    // Nama kesalahannya diambil dari video yang nilainya paling rendah.
+    const { name, short, phase, weight = 1 } = same.reduce((a, b) => (b.score < a.score ? b : a));
+    const score = Math.round(same.reduce((sum, m) => sum + m.score, 0) / same.length);
+    return { name, short, phase, score, weight, penalty: penaltyOf({ score, weight }) };
+  });
+}
+
+// SKOR GABUNGAN beberapa video: 100 dikurangi potongan dari ukuran-ukuran yang sudah
+// disatukan. Jadi video dari sudut lain hanya MENAMBAH hal yang diperiksa.
+//   Dulu skornya rata-rata skor setiap video. Akibatnya video samping yang bagus menutupi
+//   kesalahan di video depan: 49 dan 100 menjadi 75 ("Baik"), padahal kesalahannya tetap ada.
 export function combineScores(scores) {
   const usable = scores.filter((s) => s && Number.isFinite(s.total));
   if (!usable.length) return null;
-  const total = Math.round(usable.reduce((sum, s) => sum + s.total, 0) / usable.length);
-  const all = usable.flatMap((s) => s.metrics);
-  const count = all.filter((m) => !m.experimental).length;
-  return { total, grade: gradeText(total), count, focus: focusList(all), main: mainIssue(all) };
+  const metrics = mergeMetrics(usable);
+  const total = totalScore(metrics);
+  return {
+    total, grade: gradeText(total), count: metrics.length,
+    focus: focusList(metrics), main: mainIssue(metrics),
+  };
 }
 
 export function gradeText(score) {

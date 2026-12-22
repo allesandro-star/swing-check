@@ -12,7 +12,7 @@
 //   "ideal" : daerah yang ideal, hijau tembus pandang
 //   "up" dan "down" : jalur tangan saat naik dan saat turun
 
-import { moveShapes } from "./util.js?v=28";
+import { moveShapes } from "./util.js?v=29";
 
 // Warna dipilih yang terang supaya terbaca di atas rumput maupun langit. Setiap garis juga
 // diberi tepi gelap, sama seperti kerangka.
