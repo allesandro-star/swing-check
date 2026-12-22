@@ -14,7 +14,7 @@
 // pegolf buatan yang direkam dari ribuan tempat. Di video asli melesetnya rata-rata setengah
 // frame (0,02 detik), paling jauh sedikit di atas satu frame.
 
-import { L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=33";
+import { L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=34";
 
 // Nama dan keterangan setiap posisi, sesuai urutannya. Keterangannya hanya menjelaskan
 // MOMENNYA, bukan menilai swing pemain, dan harus tetap benar untuk setengah ayunan.

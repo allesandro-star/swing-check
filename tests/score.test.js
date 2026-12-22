@@ -242,17 +242,47 @@ export default async function run(h, fresh) {
   test("Tempo: backswing sangat cepat mendapat nilai rendah", () => {
     const score = analyze(sideFigure(swingPath(1, 12)));
     const tempo = score.metrics[0];
-    expectEqual("label", tempo.short, "Tempo terburu-buru");
+    expectEqual("label", tempo.short, "Backswing terburu-buru");
     if (tempo.score >= 70) throw new Error(`nilai terlalu tinggi: ${tempo.score} (${tempo.value})`);
-    if (!score.focus.includes("Tempo terburu-buru")) throw new Error("tidak masuk Fokus latihan");
+    if (!score.focus.includes("Backswing terburu-buru")) throw new Error("tidak masuk Fokus latihan");
     return `${tempo.value} → nilai ${tempo.score}`;
   });
 
   test("Tempo: backswing sangat lambat mendapat nilai rendah", () => {
     const tempo = analyze(sideFigure(swingPath(1, 60))).metrics[0];
-    expectEqual("label", tempo.short, "Tempo terlalu lambat");
+    expectEqual("label", tempo.short, "Backswing terlalu lambat");
     if (tempo.score >= 70) throw new Error(`nilai terlalu tinggi: ${tempo.score} (${tempo.value})`);
     return `${tempo.value} → nilai ${tempo.score}`;
+  });
+
+  test("Tempo: jeda yang lama di Top disebut sebagai jeda, bukan backswing yang lambat", () => {
+    const score = analyze(sideFigure(swingPath(1, 24, 18)));
+    const [tempo] = score.metrics;
+    expectEqual("label", tempo.short, "Jeda di Top terlalu lama");
+    expectNear("jeda (detik)", score.tempo.pause, 18 / 30, 0.05);
+    if (!tempo.tip.includes("berhenti")) throw new Error(`saran: ${tempo.tip}`);
+    expectEqual("nilai di kartunya sama", score.tempo.score, tempo.score);
+    return `${tempo.value} → nilai ${tempo.score}`;
+  });
+
+  test("Tempo: downswing yang pelan tidak disebut backswing yang terburu-buru", () => {
+    const tempo = analyze(sideFigure(swingPath(1, 22, 2, 16))).metrics[0];
+    expectEqual("label", tempo.short, "Downswing terlalu pelan");
+    return `${tempo.value} → nilai ${tempo.score}`;
+  });
+
+  test("Tempo: 2,5 sampai 4 ideal, dan nilainya turun di luar itu", () => {
+    // Waktunya ditentukan langsung: downswing 9 frame, jadi angkanya pasti.
+    const poses = sideFigure(swingPath()), phases = findSwingPhases(poses);
+    const at = (back) => {
+      const timing = { ...phases.timing, address: 63 - back, settle: 63, top: 63, impact: 72 };
+      return scoreSwing(poses, { ...phases, timing }, SIDE, 1).metrics[0].score;
+    };
+    // Ketelitiannya 1 frame, jadi nilainya baru turun kalau back ÷ 8 di bawah 2,5 atau back ÷ 10
+    // di atas 4.
+    for (const [back, want] of [[20, 100], [27, 100], [40, 100], [16, 50], [12, 0], [50, 50], [60, 0]]) {
+      expectNear(`backswing ${back} frame`, at(back), want, 0.5);
+    }
   });
 
   // ---------- Slow-motion ----------
@@ -276,6 +306,26 @@ export default async function run(h, fresh) {
     expectEqual("tempo eksperimental", tempo.experimental, true);
     expectEqual("skor total", score.total, expectedTotal(score.metrics));
     return `tempo ${tempo.value}`;
+  });
+
+  // Di video slow-motion Top bisa terbaca terlambat. Downswing-nya jadi terlihat singkat, tapi
+  // seluruh swing-nya tetap lama. Tanpa patokan itu aplikasi mengira tangannya berhenti
+  // beberapa detik di atas (ketahuan di potongan Video 3 yang diperlambat 4×).
+  test("Slow-motion 4×: tetap terdeteksi walaupun Top terbaca terlambat", () => {
+    const poses = sideFigure(swingPath(4));
+    const phases = findSwingPhases(poses);
+    const top = phases.timing.impact - 0.55 * 30; // downswing 0,55 detik: di bawah batas 0,6
+    const late = { ...phases, top: Math.round(top), timing: { ...phases.timing, top } };
+    const score = scoreSwing(poses, late, SIDE, 1);
+    expectEqual("slowMotion", score.slowMotion, true);
+    expectEqual("penyebab tempo", score.tempo.cause, null);
+  });
+
+  test("Slow-motion: berhenti 1 detik di Top bukan slow-motion, tapi jeda yang terlalu lama", () => {
+    const score = analyze(sideFigure(swingPath(1, 24, 30)));
+    expectEqual("slowMotion", score.slowMotion, false);
+    expectEqual("penyebab tempo", score.tempo.cause, "jeda");
+    return `jeda ${h.round(score.tempo.pause)} detik, tempo ${h.round(score.tempo.ratio)} : 1`;
   });
 
   // ---------- Lutut belakang ----------

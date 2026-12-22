@@ -49,11 +49,12 @@
 // tidak bisa berbeda. Penjelasan bentuknya ada di bagian "GARIS BANTU" di bawah file ini.
 
 import {
-  SAMPLES_PER_SECOND, median, moveShapes,
+  SAMPLES_PER_SECOND, median, moveShapes, num,
   NOSE, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST,
   L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=33";
-import { swingPositions } from "./positions.js?v=33";
+} from "./util.js?v=34";
+import { swingPositions } from "./positions.js?v=34";
+import { readTempo, tempoFault, IDEAL_TEMPO, ZERO_TEMPO } from "./tempo.js?v=34";
 
 // Nomor cara menilai. Naikkan kalau cara menghitung skor berubah sehingga skor lama tidak
 // sebanding lagi dengan skor baru. Riwayat (history.js) hanya membandingkan sesi yang
@@ -61,7 +62,8 @@ import { swingPositions } from "./positions.js?v=33";
 //   1 = skor rata-rata (sampai Desember 2026)
 //   2 = skor 100 dikurangi potongan, ditambah ukuran baru dari depan
 //   3 = dari samping: bahu dan punggung saat Top ikut dinilai, batas pinggul diperketat
-export const SCORING_VERSION = 3;
+//   4 = daerah ideal tempo diperlebar menjadi 2,5–4 (lihat patokannya di tempo.js)
+export const SCORING_VERSION = 4;
 
 // Potongan skor (lihat penjelasan SKOR di atas): ukuran di bawah GOOD_SCORE memotong
 // PENALTY_SHARE dari jaraknya ke GOOD_SCORE. GOOD_SCORE juga batas kelompok "Sudah bagus" di
@@ -72,9 +74,14 @@ const PENALTY_SHARE = 0.2;
 // Label untuk dua ukuran early extension (lihat penjelasan SKOR di atas).
 const HALF_WEIGHT_TAG = "Bobot ½ · bagian dari early extension";
 
-// Downswing sungguhan berlangsung 0,2–0,45 detik. Kalau di video lebih lama dari ini,
-// videonya hampir pasti slow-motion.
+// VIDEO SLOW-MOTION dikenali dengan dua patokan. Salah satunya saja sudah cukup:
+//   - downswing-nya lebih lama dari SLOW_MOTION_DOWNSWING detik (sungguhan: 0,2–0,45 detik);
+//   - seluruh swing-nya, dari Address sampai Impact, lebih lama dari SLOW_MOTION_SWING detik
+//     (di empat video asli 1,1–1,4 detik; yang diperlambat 3× 2,5 detik atau lebih).
+// Patokan kedua perlu, karena lama downswing bergantung pada letak Top. Di video slow-motion titik
+// tangan kadang tertahan di atas, jadi Top terbaca terlambat dan downswing-nya terlihat singkat.
 const SLOW_MOTION_DOWNSWING = 0.6;
+const SLOW_MOTION_SWING = 2.4;
 
 // Kalau selama swing gambarnya bergeser lebih dari CAMERA_NOTE (bagian dari panjang badan
 // pemain) karena kameranya bergerak, pengguna diberi tahu. Di atas CAMERA_WARN gerak
@@ -178,56 +185,45 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
 
   // ---------- TEMPO (semua sudut) ----------
   // Dihitung dari waktu yang lebih teliti (phases.timing), yang boleh berupa pecahan frame.
+  // Cara menghitungnya, patokannya, dan kata-katanya ada di tempo.js.
   const timing = phases.timing || phases;
-  const backFrames = timing.top - timing.address;
-  const downFrames = timing.impact - timing.top;
   // Video slow-motion? Di video seperti itu:
   //   - lama (detik) bukan lama yang sebenarnya, jadi "Finish ditahan" tidak bisa diukur;
   //   - tempo kurang bisa dipercaya: gerakan per frame sangat kecil sehingga awal backswing
   //     sulit ditentukan (diuji dengan video asli yang diperlambat 4×), dan di iPhone efek
   //     slow-motion bisa mulai atau berakhir di tengah swing.
   // Jadi tempo tetap ditampilkan sebagai perkiraan, tapi tidak ikut dihitung di skor.
-  const slowMotion = downFrames / fps > SLOW_MOTION_DOWNSWING;
+  const slowMotion = (timing.impact - timing.top) / fps > SLOW_MOTION_DOWNSWING ||
+    (timing.impact - timing.address) / fps > SLOW_MOTION_SWING;
   if (slowMotion) {
     notes.push(
-      "Video ini tampaknya slow-motion (downswing " + num(downFrames / fps) + " detik; biasanya " +
-      "0,2–0,4 detik). Di video seperti ini waktu sulit diukur dengan tepat, jadi tempo hanya " +
+      "Gerakan di video ini jauh lebih pelan daripada swing biasa, jadi videonya tampaknya " +
+      "slow-motion. Di video seperti ini waktu sulit diukur dengan tepat, jadi tempo hanya " +
       "perkiraan dan tidak masuk skor, dan \"Finish ditahan\" tidak dinilai. Untuk hasil " +
       "paling akurat, pakai video kecepatan normal."
     );
   }
-  if (backFrames > 0 && downFrames > 1) {
-    const ratio = backFrames / downFrames;
-    // Ketelitian: Top dan Impact masing-masing bisa meleset kira-kira setengah frame, jadi
-    // lama downswing bisa meleset 1 frame. Di video 30 frame per detik downswing hanya
-    // 7–9 frame, jadi 1 frame itu besar pengaruhnya. Kita hitung tempo untuk kedua
-    // kemungkinan (`low` dan `high`), lalu memberi nilai dari angka yang PALING DEKAT ke
-    // rentang ideal. Jadi nilai hanya turun kalau tempo jelas-jelas di luar ideal.
-    const low = backFrames / (downFrames + 1);
-    const high = backFrames / (downFrames - 1);
+  const tempo = readTempo(timing, fps, slowMotion);
+  if (tempo) {
+    const { ratio, low, high } = tempo;
+    tempo.score = Math.round(rangeScore(tempo.fair, ...IDEAL_TEMPO, ...ZERO_TEMPO));
     const handsTop = mid(top[L_WRIST], top[R_WRIST]); // untuk garis bantu
-    let fair = 3;                    // sebagian kemungkinan ada di dalam rentang ideal
-    if (high < 2.5) fair = high;     // semua kemungkinan di bawah ideal
-    else if (low > 3.5) fair = low;  // semua kemungkinan di atas ideal
     metrics.push({
       name: "Tempo (backswing : downswing)",
-      short: ratio < 3 ? "Tempo terburu-buru" : "Tempo terlalu lambat",
+      ...tempoFault(tempo), // short, tip, dan drill: sesuai bagian yang jadi penyebabnya
       value: `${num(ratio)} : 1 (kira-kira ${num(low)}–${num(high)})`,
-      ideal: "2,5–3,5 : 1",
-      score: rangeScore(fair, 2.5, 3.5, 1.5, 5),
+      ideal: "2,5–4 : 1",
+      score: tempo.score,
       ...(slowMotion ? { experimental: true, tag: "Perkiraan (video slow-motion)" } : {}),
       phase: "top",
-      drill: ratio < 3 ? "tempo-cepat" : "tempo-lambat",
-      tip: ratio < 3
-        ? "Backswing terlalu cepat. Ayunkan ke atas lebih pelan dan tenang, lalu baru percepat ke bawah."
-        : "Backswing sangat lambat dibanding downswing. Coba ayunan ke atas yang lebih mengalir.",
-      explain: "Pemain profesional rata-rata butuh waktu 3 kali lebih lama untuk naik daripada turun.",
+      explain: "Pemain profesional rata-rata butuh waktu 3 sampai 4 kali lebih lama untuk naik daripada turun.",
       guide: {
         at: phases.top,
         // Di video slow-motion lamanya bukan lama yang sebenarnya, jadi tidak ditulis.
         legend: [
-          ["up", "jalur tangan saat naik" + (slowMotion ? "" : ` (${num(backFrames / fps, 2)} detik)`)],
-          ["down", "jalur tangan saat turun" + (slowMotion ? "" : ` (${num(downFrames / fps, 2)} detik)`)],
+          ["up", "jalur tangan saat naik" +
+            (slowMotion ? "" : ` (${num(tempo.up, 2)} detik, lalu jeda ${num(tempo.pause, 2)} detik)`)],
+          ["down", "jalur tangan saat turun" + (slowMotion ? "" : ` (${num(tempo.down, 2)} detik)`)],
         ],
         note: "Setiap titik = posisi tangan di satu frame video. Titik yang rapat berarti tangan " +
           "bergerak pelan; yang renggang berarti cepat.",
@@ -1237,6 +1233,7 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
     handedSure: guess.sure,               // apakah deteksi otomatisnya yakin
     handedChosen: options.handed === handed, // true kalau dipilih sendiri oleh pengguna
     slowMotion,
+    tempo,       // rincian tempo untuk kartunya (tempo-view.js); null = tidak bisa dihitung
     cameraMoved, // geseran gambar karena kamera, dibanding panjang badan (null = tidak diukur)
   };
 }
@@ -1599,8 +1596,4 @@ function clamp01(v) {
 }
 function percent(v) {
   return `${Math.round(v * 100)}%`;
-}
-// Angka dengan koma desimal (cara menulis di Indonesia): 2.5 → "2,5".
-function num(v, digits = 1) {
-  return v.toFixed(digits).replace(".", ",");
 }

@@ -5,8 +5,8 @@
 // berjalan dari 0 (Address) → 1 (Top) → 2 (Impact) → 3 (Finish), lalu setiap video melompat
 // ke frame-nya sendiri untuk tahap itu.
 
-import { sharedMetrics, SMALL_METRIC_CHANGE } from "./history.js?v=33";
-import { SAMPLES_PER_SECOND } from "./util.js?v=33";
+import { sharedMetrics, SMALL_METRIC_CHANGE } from "./history.js?v=34";
+import { SAMPLES_PER_SECOND } from "./util.js?v=34";
 
 const STEPS = ["address", "top", "impact", "finish"];
 const NAMES = ["Address", "Top", "Impact", "Finish"];

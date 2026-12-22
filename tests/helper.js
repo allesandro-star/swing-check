@@ -39,14 +39,14 @@ export const move = (from, to, frames, curve = ease) =>
   });
 
 // Satu swing lengkap. `slow` = berapa kali lebih lambat (4 = slow-motion 4×).
-// `back` = lama backswing dalam frame (bawaan 30; downswing selalu 9, jadi tempo ±3 : 1).
-export function swingPath(slow = 1, back = 30) {
+// `back` = lama backswing, `pause` = lama berhenti di Top, `down` = lama downswing (dalam frame).
+export function swingPath(slow = 1, back = 30, pause = 3, down = 9) {
   const f = (frames) => Math.round(frames * slow);
   return [
     ...hold(ADDRESS, f(30)),              // Address: diam
     ...move(ADDRESS, TOP, f(back)),       // backswing
-    ...hold(TOP, f(3)),                   // berhenti sesaat di Top
-    ...move(TOP, ADDRESS, f(9), easeIn),  // downswing sampai Impact
+    ...hold(TOP, f(pause)),               // berhenti sesaat di Top
+    ...move(TOP, ADDRESS, f(down), easeIn), // downswing sampai Impact
     ...move(ADDRESS, FINISH, f(10), easeOut), // follow-through
     ...hold(FINISH, f(45)),               // Finish: diam
   ];
@@ -218,10 +218,11 @@ export async function loadData(name) {
 //   top     = stik berhenti naik dan berbalik arah
 //   impact  = stik mengenai bola
 // Yang paling sulit ditentukan adalah address, karena stik mulai bergerak sangat pelan.
+// `pause` = berapa lama TANGAN hampir diam di atas sebelum turun, juga dilihat di gambarnya.
 export const REAL = [
-  { file: "video1", label: "Video 1 (dari samping)", truth: { address: 3.45, top: 4.22, impact: 4.495 } },
-  { file: "video2", label: "Video 2 (serong belakang)", truth: { address: 5.47, top: 6.46, impact: 6.755 } },
-  { file: "video3", label: "Video 3 (dari samping)", truth: { address: 3.35, top: 4.44, impact: 4.667 } },
+  { file: "video1", label: "Video 1 (dari samping)", truth: { address: 3.45, top: 4.22, impact: 4.495 }, pause: 0.13 },
+  { file: "video2", label: "Video 2 (serong belakang)", truth: { address: 5.47, top: 6.46, impact: 6.755 }, pause: 0.21 },
+  { file: "video3", label: "Video 3 (dari samping)", truth: { address: 3.35, top: 4.44, impact: 4.667 }, pause: 0.2 },
 ];
 
 // Angka acak yang selalu sama urutannya (supaya tes bisa diulang dengan hasil yang sama).

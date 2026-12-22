@@ -287,6 +287,14 @@ export default async function run(h, fresh) {
     strip.mark(41); // momen garis bantu yang bukan salah satu posisi
     expectEqual("bukan posisi", `${lit()}|${pressed()}|${strip.marked()}`, "||false");
     expectEqual("keterangan", note.textContent, hint);
+    strip.mark(37, "<b>Jeda</b> · hampir diam"); // momen lain yang punya keterangan sendiri
+    expectEqual("momen lain", `${lit()}|${pressed()}|${strip.marked()}`, "||false");
+    expectEqual("keterangannya", `${note.textContent} ${note.getAttribute("aria-live")}`, "Jeda · hampir diam polite");
+    strip.start(5); // videonya diputar lagi: kembali ke petunjuk
+    expectEqual("sesudah diputar", note.textContent, hint);
+    strip.mark(37, "<b>Jeda</b> · hampir diam");
+    strip.mark(null);
+    expectEqual("video habis", note.textContent, hint);
     strip.follow(45.2); // video sedang diputar, baru melewati posisi 5
     expectEqual("dilewati", `${lit()}|${pressed()}|${strip.marked()}`, "5||false");
     expectEqual("keterangan", note.textContent, hint);

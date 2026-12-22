@@ -25,6 +25,11 @@ export function median(values) {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
+// Angka dengan koma desimal (cara menulis di Indonesia): 2.5 → "2,5".
+export function num(v, digits = 1) {
+  return v.toFixed(digits).replace(".", ",");
+}
+
 // Pindahkan semua titik dalam daftar bentuk garis bantu (lihat "GARIS BANTU" di score.js).
 // `move` = fungsi yang menerima satu titik [x, y] dan mengembalikan titik barunya.
 // `scale` = pengali untuk ukuran yang bukan titik (jari-jari lingkaran dan kipas).

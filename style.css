@@ -993,6 +993,86 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .phases button:active { transform: scale(0.95); }
 .phases button.active { background: var(--deep); border-color: var(--deep); color: var(--gold); }
 
+/* ---------- IRAMA SWING ---------- */
+/* Lama setiap bagian swing, dan letak temponya (dibuat tempo-view.js). Warnanya searah dengan
+   garis bantu di video: warna hangat = tangan naik, biru = tangan turun. */
+.tempo {
+  --up: #c4953b;
+  --pause: #b3aa95;
+  --down: #3f86bf;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.tempo .up { --part: var(--up); }
+.tempo .pause { --part: var(--pause); }
+.tempo .down { --part: var(--down); }
+.tempo-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.tempo-ratio { font-family: var(--serif); font-size: 1.5rem; font-weight: 600; line-height: 1.1; white-space: nowrap; }
+
+/* Garis waktu: lebar setiap bagian sesuai lamanya. */
+.tempo-time { position: relative; display: flex; gap: 2px; height: 12px; margin-top: 16px; }
+.tempo-time span { flex: 0 1 0; background: var(--part); }
+.tempo-time span:first-child { border-radius: 6px 0 0 6px; }
+.tempo-time .down { border-radius: 0 6px 6px 0; }
+/* Garis penunjuk, berjalan selama video diputar. --done = 0 (Address) sampai 1 (Impact). */
+.tempo-time i {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  left: calc(var(--done, 0) * 100%);
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--card);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.tempo.running .tempo-time i { opacity: 1; }
+
+/* Ketiga bagiannya, dengan detiknya. Ketuk untuk melihat awalnya di video. */
+.tempo-parts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; margin-top: 8px; }
+.tempo-parts button {
+  padding: 8px 0;
+  border: none;
+  background: none;
+  text-align: left;
+  white-space: nowrap; /* kalau hurufnya diperbesar, bagian terakhir pindah ke baris baru */
+  transition: transform 0.15s var(--bounce);
+}
+.tempo-parts button:active { transform: scale(0.95); }
+.tempo-parts b { display: block; font-family: var(--serif); font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+.tempo-parts b:empty { display: none; }
+.tempo-parts small { font-family: var(--sans); font-size: 0.75rem; font-weight: 400; color: var(--muted); }
+.tempo-parts span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.82rem; }
+.tempo-parts span::after { content: "›"; margin: -3px 0 0 -1px; font-size: 1rem; line-height: 1; } /* bisa diketuk */
+.tempo-parts span::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--part); }
+
+/* Letak temponya: daerah hijau = ideal, pita abu-abu = kemungkinan karena ketelitiannya
+   terbatas, titik = temponya. */
+.tempo-scale { position: relative; height: 8px; margin-top: 18px; border-radius: 4px; background: var(--line); }
+.tempo-scale .zone, .tempo-scale .range { position: absolute; top: 0; bottom: 0; }
+.tempo-scale .zone { background: #a9d3bb; }
+.tempo-scale .range { top: -4px; bottom: -4px; border-radius: 8px; background: rgba(27, 36, 32, 0.16); }
+.tempo-scale i {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--card);
+}
+.tempo-ends { position: relative; display: flex; justify-content: space-between; margin-top: 8px; color: var(--muted); font-size: 0.75rem; }
+.tempo-ends b { position: absolute; transform: translateX(-50%); color: var(--good); font-weight: 600; white-space: nowrap; }
+.tempo-line { margin: 14px 0 0; font-size: 0.95rem; line-height: 1.5; }
+.tempo .why { margin-top: 4px; }
+.tempo .why p + p { margin-top: 8px; }
+
 /* ---------- PENILAIAN ---------- */
 .score { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
 .score-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 10px; }
@@ -1352,6 +1432,9 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 /* ---------- LAYAR SEMPIT (HP kecil) ---------- */
 @media (max-width: 350px) {
   .position-note { min-height: 4.2em; } /* di sini keterangannya sampai tiga baris */
+  .tempo-parts b { font-size: 1.1rem; }
+  .tempo-parts small { font-size: 0.7rem; }
+  .tempo-parts span { gap: 5px; font-size: 0.76rem; }
   .stage { --below: 228px; }
   h1 { font-size: 1.1rem; }
   .ai-pill { padding: 5px 10px 5px 8px; font-size: 0.7rem; }

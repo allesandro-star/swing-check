@@ -8,7 +8,7 @@
 // Nanti kalau ada akun dan login, hanya loadHistory() dan saveHistory() yang perlu diganti
 // supaya membaca dari server. Bentuk datanya sudah siap: setiap sesi punya id unik.
 
-import { mergeMetrics, totalScore, gradeText, focusList, SCORING_VERSION } from "./score.js?v=33";
+import { mergeMetrics, totalScore, gradeText, focusList, GOOD_SCORE, SCORING_VERSION } from "./score.js?v=34";
 
 const HISTORY_KEY = "swing-check-riwayat";
 const FORMAT = 1; // nomor bentuk data; naikkan kalau susunannya berubah
@@ -29,6 +29,14 @@ const MIN_SHARED = 3;
 export const scoringOf = (session) => session.scoring ?? 1;
 export const sameScoring = (a, b) => scoringOf(a) === scoringOf(b);
 export const isCurrentScoring = (session) => scoringOf(session) === SCORING_VERSION;
+
+// Cara 4 hanya berbeda dari cara 3 di satu hal: daerah ideal temponya lebih lebar. Jadi sesi
+// cara 3 yang temponya sudah bagus (tidak memotong skor) mendapat skor yang sama persis di
+// cara 4. Sesi seperti itu dianggap cara 4, supaya tetap bisa dibandingkan.
+function comparableScoring(scoring, metrics) {
+  const sameTempo = metrics.every((m) => !m.name.startsWith("Tempo") || m.score >= GOOD_SCORE);
+  return scoring === 3 && sameTempo ? 4 : scoring;
+}
 
 // SUDUT KAMERA sebuah sesi, tanpa sisi kiri atau kanan: "Depan", "Samping", atau gabungannya
 // seperti "Depan + Samping". Setiap sudut memeriksa hal yang berbeda, dan makin banyak yang
@@ -95,7 +103,7 @@ function cleanSession(s) {
       weight: m.weight > 0 && m.weight <= 1 ? m.weight : 1,
     }));
   if (!metrics.length) return null;
-  const scoring = Number.isInteger(s.scoring) && s.scoring > 0 ? s.scoring : 1;
+  const scoring = comparableScoring(Number.isInteger(s.scoring) && s.scoring > 0 ? s.scoring : 1, metrics);
   const angles = Array.isArray(s.angles) ? s.angles.filter((a) => typeof a === "string") : [];
   // Skor gabungan dulu disimpan sebagai RATA-RATA skor setiap video; sekarang dihitung dari
   // ukuran-ukurannya (lihat combineScores di score.js). Ukurannya ikut tersimpan, jadi skor

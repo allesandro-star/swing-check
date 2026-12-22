@@ -23,6 +23,11 @@ export default async function run(h, fresh) {
   const { findSwingPhases, findSwingCandidates, fillGaps, bridgeMisses, denseWindow, insideWindow } =
     await import("../phases.js" + fresh);
   const { test, expectNear, expectEqual, round, ADDRESS, FINISH, hold, move, easeIn, swingPath, expected } = h;
+  // Berapa lama tangan berhenti di atas (dalam frame): dari `settle` sampai `top`.
+  const pauseOf = ({ timing }) => {
+    if (!(timing.settle > timing.address && timing.settle <= timing.top)) throw new Error("jedanya di luar backswing");
+    return timing.top - timing.settle;
+  };
 
   // ---------- 1. SWING BUATAN ----------
   // Ubah jalur tangan menjadi "pose" seperti keluaran MediaPipe (hanya titik yang dipakai).
@@ -92,6 +97,19 @@ export default async function run(h, fresh) {
       found.push(tempo.toFixed(1));
     }
     return `tempo ${found.join(", ")} (harapan 2,0 lalu 3,7 lalu 5,3)`;
+  });
+
+  test("Buatan: jeda di Top terukur benar", () => {
+    const found = [];
+    for (const back of [20, 30]) {
+      for (const pause of [0, 3, 6, 12, 20]) {
+        const got = findSwingPhases(toPoses(swingPath(1, back, pause)));
+        if (!got) throw new Error(`jeda ${pause} frame: swing tidak terdeteksi`);
+        expectNear(`jeda ${pause} frame, backswing ${back}`, pauseOf(got), pause, 1);
+        found.push(pauseOf(got).toFixed(1));
+      }
+    }
+    return `jeda ${found.join(", ")} frame (harapan 0, 3, 6, 12, 20, dua kali)`;
   });
 
   test("Buatan: tangan yang tidak pernah berhenti sesudah Finish", () => {
@@ -292,7 +310,7 @@ export default async function run(h, fresh) {
       Math.abs(data.seconds(phases.impact) - truth.impact) <= 0.25;
   }
 
-  for (const { file, label, truth } of h.REAL) {
+  for (const { file, label, truth, pause } of h.REAL) {
     for (const variant of ["batas", "baru"]) {
       let data;
       try {
@@ -323,10 +341,16 @@ export default async function run(h, fresh) {
         return `tempo ${tempo.toFixed(2)} : 1 (patokan ${want.toFixed(2)} : 1)`;
       });
 
+      test(`${label}, data "${variant}": jeda di Top cocok dengan gambarnya`, () => {
+        const got = pauseOf(findSwingPhases(data.poses, [], data.aspek)) / data.sampelPerDetik;
+        expectNear("jeda (detik)", got, pause, 0.05);
+        return `jeda ${round(got)} detik (patokan ${pause})`;
+      });
+
       // ---------- 3. KETAHANAN ----------
       test(`${label}, data "${variant}": tahan gangguan kecil (100 percobaan acak)`, () => {
         let wrong = 0;
-        const tempos = [];
+        const tempos = [], pauses = [];
         for (let trial = 0; trial < 100; trial++) {
           const random = h.seededRandom(trial * 7 + 1);
           const amount = trial < 50 ? 0.001 : 0.002; // 0,1% dan 0,2% dari ukuran gambar
@@ -336,7 +360,10 @@ export default async function run(h, fresh) {
           }));
           const got = findSwingPhases(shaken, [], data.aspek);
           if (!sameSwing(got, data, truth)) wrong++;
-          else tempos.push(tempoOf(got.timing));
+          else {
+            tempos.push(tempoOf(got.timing));
+            pauses.push(pauseOf(got) / data.sampelPerDetik);
+          }
         }
         if (wrong) throw new Error(`${wrong} dari 100 percobaan memilih momen yang salah`);
         tempos.sort((a, b) => a - b);
@@ -344,6 +371,7 @@ export default async function run(h, fresh) {
         // dalam 15% dari patokan.
         const want = tempoOf(truth);
         expectNear("tempo tengah", tempos[50], want, want * 0.15);
+        for (const got of pauses) expectNear("jeda di Top (detik)", got, pause, 0.1);
         return `100 dari 100 tetap memilih swing yang sama; tempo antara ${tempos[0].toFixed(1)} ` +
           `dan ${tempos[99].toFixed(1)} (tengah ${tempos[50].toFixed(1)})`;
       });
@@ -386,7 +414,7 @@ export default async function run(h, fresh) {
       // ---------- 6. GAMBAR LEBIH SEDIKIT ----------
       test(`${label}, data "${variant}": tetap tepat di video 24 dan 25 gambar per detik`, () => {
         const full = findSwingPhases(data.poses, [], data.aspek);
-        let late = 0;
+        let late = 0, off = 0;
         for (const fps of [24, 25]) {
           for (let shift = 0; shift < 1; shift += 1 / 16) {
             const got = findSwingPhases(h.fewerPictures(data.poses, fps, shift), [], data.aspek);
@@ -394,12 +422,18 @@ export default async function run(h, fresh) {
             // Gambar yang tampil rata-rata sudah berumur 0,02 detik, jadi Impact juga terlihat
             // sedikit lebih lambat.
             expectNear("Impact", data.seconds(got.timing.impact), truth.impact + 0.02, 0.04);
+            // Address pernah terbaca 0,2 detik terlambat: di awal backswing tangan sering turun
+            // sedikit lalu berbelok naik, dan titik beloknya tampak seperti sedang diam.
+            const address = data.seconds(got.timing.address);
+            expectNear("Address", address, truth.address, 0.11);
+            off = Math.max(off, Math.abs(address - truth.address));
+            expectNear("jeda di Top (detik)", pauseOf(got) / data.sampelPerDetik, pause, 0.1);
             // Finish pernah baru ketemu dua detik kemudian, karena gerakannya tampak tersendat.
             expectNear("Finish", got.finish, full.finish, 4);
             late = Math.max(late, Math.abs(got.finish - full.finish));
           }
         }
-        return `Finish paling jauh bergeser ${late} frame`;
+        return `Address paling jauh meleset ${round(off)} detik, Finish bergeser ${late} frame`;
       });
     }
   }

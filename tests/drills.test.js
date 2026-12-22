@@ -3,10 +3,12 @@
 export default async function run(h, fresh) {
   const { test, expectEqual } = h;
   const { getDrill, DRILL_NAMES } = await import("../drills.js" + fresh);
-  const source = await fetch("../score.js" + fresh).then((r) => r.text());
+  // Namanya disebut di dua file: tempo.js untuk tempo, score.js untuk yang lain.
+  const source = (await Promise.all(["score.js", "tempo.js"].map((file) =>
+    fetch(`../${file}${fresh}`).then((r) => r.text())))).join("\n");
 
-  test("Latihan: setiap drill di score.js ada isinya, dan tidak ada yang tidak terpakai", () => {
-    // Semua nama di baris "drill: ..." score.js.
+  test("Latihan: setiap drill di score.js dan tempo.js ada isinya, dan tidak ada yang tidak terpakai", () => {
+    // Semua nama di baris "drill: ...".
     const used = new Set([...source.matchAll(/^\s*drill: (.*),$/gm)]
       .flatMap((line) => [...line[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])));
     const missing = [...used].filter((name) => !DRILL_NAMES.includes(name));

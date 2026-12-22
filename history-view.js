@@ -3,8 +3,8 @@
 
 import {
   loadHistory, deleteSession, importHistory, toText, compareWithPrevious,
-  sessionGrade, sessionFocus, SMALL_CHANGE, sameScoring, isCurrentScoring, viewOf,
-} from "./history.js?v=33";
+  sessionGrade, sessionFocus, SMALL_CHANGE, sameScoring, scoringOf, isCurrentScoring, viewOf,
+} from "./history.js?v=34";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
 const SURE_MS = 4000;      // berapa lama "Ketuk lagi untuk menghapus" berlaku (milidetik)
@@ -53,9 +53,12 @@ export function comparisonBox(result) {
   // Video yang dulu dinilai dengan cara lama: jelaskan kenapa skornya sekarang berbeda.
   const rescored = result.replaced && !sameScoring(result.replaced, result.session);
   if (rescored) {
+    const change = scoringOf(result.replaced) < 3
+      ? "Cara menilai sekarang lebih ketat dan memeriksa lebih banyak hal"
+      : "Batas ideal temponya sudah diperbarui";
     box.append(make("p", "compare-note",
-      `Video ini dulu tercatat dengan skor ${result.replaced.total}. Cara menilai sekarang lebih ketat ` +
-      "dan memeriksa lebih banyak hal, jadi catatannya diganti dengan skor baru ini."));
+      `Video ini dulu tercatat dengan skor ${result.replaced.total}. ${change}, ` +
+      "jadi catatannya diganti dengan skor baru ini."));
     if (!compared) return box;
   }
   if (!compared) {
@@ -63,7 +66,7 @@ export function comparisonBox(result) {
     box.append(make("p", "compare-note", result.repeated
       ? "Video ini sudah pernah dicatat. Catatannya diperbarui."
       : older
-        ? "Cara menilai sudah diperbarui dan sekarang lebih ketat, jadi skor ini tidak dibandingkan dengan sesi lama. Sesi berikutnya akan dibandingkan dengan yang ini."
+        ? "Cara menilai sudah diperbarui, jadi skor ini tidak dibandingkan dengan sesi lama. Sesi berikutnya akan dibandingkan dengan yang ini."
         : "Tersimpan di Riwayat. Sesi berikutnya akan dibandingkan dengan yang ini."));
     return box;
   }
@@ -118,7 +121,7 @@ export function showHistory(root) {
   }
   if (old) {
     root.append(make("p", "hint",
-      `${old} sesi bertanda "cara lama" dinilai sebelum cara menilai diperbarui. Cara baru lebih ketat, ` +
+      `${old} sesi bertanda "cara lama" dinilai sebelum cara menilai diperbarui, ` +
       "jadi skornya tidak sebanding dan tidak ikut di grafik."));
   }
   if (!sessions.length) {

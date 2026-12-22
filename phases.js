@@ -21,7 +21,7 @@
 // Caranya dua tahap: pertama cari swing-nya dengan waktu yang masih kasar (langkah 1–4),
 // lalu perhalus waktu Address, Top, dan Impact (langkah 5), karena tempo dihitung dari situ.
 
-import { median, blendPose, L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=33";
+import { median, blendPose, L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=34";
 
 // Tangan dianggap "diam" kalau kecepatannya di bawah 15% dari kecepatan tertinggi.
 const STILL_RATIO = 0.15;
@@ -80,6 +80,10 @@ const MIN_BACK_DIP = 0.6;
 // Tangan dianggap "benar-benar diam" kalau kecepatannya di bawah 5% dari kecepatan tertinggi
 // saat downswing (sepertiga dari batas "diam" biasa di atas).
 const REALLY_STILL_RATIO = 0.05;
+// Di awal backswing tangan sering turun sedikit dulu, lalu berbelok naik. Di TITIK BELOK itu
+// tangan juga tampak diam, tapi hanya 2 frame, dan sesudahnya langsung melesat: lebih dari
+// TURN_JUMP kali batas "benar-benar diam". Yang seperti itu bukan Address.
+const TURN_JUMP = 3;
 
 // --- Analisis dua tahap (lihat app.js: kasar dulu, lalu rapat di sekitar swing) ---
 // Bagian yang dibaca rapat: dari 30 frame (1 detik) sebelum Address sampai 30 frame setelah
@@ -121,6 +125,7 @@ export function findSwingPhases(poses, cuts = [], aspect = 1) {
         // Waktu yang lebih teliti (boleh pecahan, misalnya 104,3), dipakai untuk tempo.
         timing: {
           address: result.timing.address + start,
+          settle: result.timing.settle + start,
           top: result.timing.top + start,
           impact: result.timing.impact + start,
         },
@@ -497,7 +502,10 @@ function phasesFromAddress(track, peak, runStart, runEnd) {
 //    adalah Top: titik tangan yang meleset di satu frame bisa membuat tangan tampak berhenti di
 //    tengah downswing. Jadi Top-nya diganti dengan waktu kasar. Kalau masih tidak mungkin,
 //    ketiganya memakai waktu kasar, yang sudah lolos syarat itu.
-function exactTiming({ hands, step }, { address, top, impact, swingSpeed }) {
+//
+//    Hasilnya juga berisi `settle`: saat tangan SAMPAI DI ATAS dan hampir berhenti. Dari `settle`
+//    sampai `top` itulah jeda di Top. Dipakai untuk rincian tempo (tempo.js).
+function exactTiming({ hands, speed, step }, { address, top, impact, swingSpeed }) {
   const exact = {
     address: takeawayStart(hands, address, top - address, swingSpeed * REALLY_STILL_RATIO),
     top: downswingStart(step, top, impact),
@@ -509,12 +517,14 @@ function exactTiming({ hands, step }, { address, top, impact, swingSpeed }) {
     return back >= MIN_BACK_FRAMES && down >= MIN_DOWN_FRAMES && back <= down * MAX_TEMPO;
   };
   const rough = { address, top, impact };
-  return [exact, { ...exact, top }].find(possible) || rough;
+  const timing = [exact, { ...exact, top }].find(possible) || rough;
+  return { ...timing, settle: backswingEnd(speed, timing.address, timing.top) };
 }
 
 // Address = saat tangan TERAKHIR benar-benar diam sebelum backswing.
 // Kita mundur dari `runEnd` (saat tangan masih "cukup diam") melewati bagian awal backswing
-// yang pelan, sampai ketemu dua frame berturut-turut yang benar-benar diam.
+// yang pelan, sampai ketemu dua frame berturut-turut yang benar-benar diam, dan itu bukan
+// titik belok (lihat TURN_JUMP).
 // Mundurnya dibatasi: paling jauh selama backswing (kasar) itu sendiri, minimal 10 frame.
 // Dengan begitu gerakan persiapan jauh sebelum swing tidak ikut terhitung.
 //
@@ -532,8 +542,10 @@ function takeawayStart(hands, runEnd, backFrames, reallyStill) {
   const crossing = (i, level) => i + (level - net(i)) / (net(i + 1) - net(i));
 
   const limit = Math.max(1, runEnd - Math.max(10, backFrames));
+  const isStill = (i) => net(Math.max(0, i)) <= reallyStill;
+  const isTurn = (i) => !isStill(i - 2) && net(Math.min(last, i + 2)) > TURN_JUMP * reallyStill;
   for (let i = runEnd; i >= limit; i--) {
-    if (net(i) > reallyStill || net(i - 1) > reallyStill) continue;
+    if (!isStill(i) || !isStill(i - 1) || isTurn(i)) continue;
     if (!(net(i + 1) > reallyStill)) return i + 1;
     const moving = crossing(i, reallyStill); // saat gerakan melewati batas "benar-benar diam"
 
@@ -576,6 +588,36 @@ function downswingStart(step, top, impact) {
   const start = low.time - (high.time - low.time) / 2;
   // Tidak mungkin sebelum tangan berhenti di atas, atau setelah momen tercepat.
   return Math.min(fastest - 1, Math.max(top - 1, start));
+}
+
+// Tangan sampai di atas = saat gerakan naiknya HABIS. Ini cermin dari downswingStart: menjelang
+// Top kecepatan tangan turun hampir lurus dari yang tercepat sampai hampir nol. Dua titik di
+// turunan itu (75% dan 25% dari yang tercepat) disambung garis lurus, dan saat garis itu
+// menyentuh nol, tangannya sudah sampai. Yang dipakai kecepatan yang sudah dirata-rata, supaya
+// gerakan yang tampak tersendat di video 24 atau 25 gambar per detik tidak mengganggu.
+//
+// Setelah itu tangan sering masih bergeser pelan, dan stiknya masih menyelesaikan ayunannya.
+// Diperiksa dengan gambar keempat video uji: waktunya cocok dalam ±1 frame.
+function backswingEnd(speed, address, top) {
+  let fastest = Math.max(1, Math.ceil(address));
+  for (let i = fastest; i <= top; i++) if (speed[i] > speed[fastest]) fastest = i;
+  const max = speed[fastest];
+  if (!(max > 0)) return top;
+
+  // Maju dari frame `from` sampai kecepatannya turun di bawah `level`, lalu hitung waktu
+  // persisnya di antara dua frame.
+  const crossing = (level, from) => {
+    for (let i = from; i < top; i++) {
+      if (speed[i + 1] < level) {
+        return { frame: i, time: i - 0.5 + (speed[i] - level) / (speed[i] - speed[i + 1]) };
+      }
+    }
+    return null;
+  };
+  const high = crossing(max * 0.75, fastest);
+  const low = high && crossing(max * 0.25, high.frame);
+  if (!low) return top; // tangan tidak sempat melambat: tidak ada jeda
+  return Math.min(top, low.time + (low.time - high.time) / 2);
 }
 
 // Impact = saat tangan di titik TERENDAH (y paling besar; y = 0 ada di atas gambar),

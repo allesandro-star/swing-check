@@ -133,6 +133,22 @@ export default async function run(h, fresh) {
     expectEqual("cara menilai sekarang", H.loadHistory(store)[0].scoring, again.scoring);
   });
 
+  test("Riwayat: sesi cara 3 yang temponya bagus tetap dibandingkan, yang lain tidak", () => {
+    // Cara 4 hanya mengubah batas ideal tempo, jadi skor sesi seperti itu tidak berubah.
+    const TEMPO = "Tempo (backswing : downswing)";
+    const load = (scores, scoring) => {
+      const store = fakeStorage();
+      store.setItem(KEY, H.toText([{ ...session(1, scores), scoring }]));
+      return H.loadHistory(store)[0];
+    };
+    expectEqual("tempo bagus", H.isCurrentScoring(load({ [TEMPO]: 90, A: 50 }, 3)), true);
+    expectEqual("tempo memotong skor", H.isCurrentScoring(load({ [TEMPO]: 60, A: 90 }, 3)), false);
+    expectEqual("tempo tidak dinilai", H.isCurrentScoring(load({ A: 50 }, 3)), true);
+    expectEqual("cara yang lebih lama", H.isCurrentScoring(load({ [TEMPO]: 90, A: 50 }, 2)), false);
+    const old = load({ [TEMPO]: 90, A: 30, B: 90 }, 3), now = session(2, { [TEMPO]: 100, A: 80, B: 90 });
+    expectEqual("dibandingkan", H.compareWithPrevious([old, now], now).previous.id, old.id);
+  });
+
   test("Riwayat: sesi dengan sudut berbeda dilewati, dan sesi pertama tidak dibandingkan", () => {
     const side = session(1, { A: 50, B: 50, C: 50 });
     const front = session(2, { P: 50, Q: 50, A: 50 });

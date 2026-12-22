@@ -15,27 +15,29 @@
 // 1. Ambil bagian-bagian aplikasi dari file kita sendiri.
 //    (Library AI-nya, MediaPipe, TIDAK diambil di sini; lihat loadModel di bagian 3.)
 //    Cara menemukan fase swing, dan menebak sudut kamera:
-import { findSwingPhases, fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=33";
-import { detectCameraAngle } from "./angle.js?v=33";
+import { findSwingPhases, fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=34";
+import { detectCameraAngle } from "./angle.js?v=34";
 // Empat posisi lagi di antara fase-fase itu, dan deretan gambarnya di bawah video.
-import { swingPositions } from "./positions.js?v=33";
-import { photographer, positionStrip } from "./positions-view.js?v=33";
+import { swingPositions } from "./positions.js?v=34";
+import { photographer, positionStrip } from "./positions-view.js?v=34";
+// Kartu "Irama swing": lama naik, jeda, dan turun.
+import { tempoCard } from "./tempo-view.js?v=34";
 // Pengukur gerak kamera (untuk video yang direkam dengan kamera dipegang tangan).
-import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=33";
-import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=33";
+import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=34";
+import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=34";
 // Riwayat latihan: penyimpanan (history.js) dan tampilannya (history-view.js).
-import { makeSession, recordSession, isBest, protectHistory } from "./history.js?v=33";
-import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=33";
+import { makeSession, recordSession, isBest, protectHistory } from "./history.js?v=34";
+import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=34";
 // Latihan untuk setiap kekurangan, dan layar untuk membandingkan dua swing.
-import { getDrill } from "./drills.js?v=33";
-import { comparable, showCompare } from "./compare-view.js?v=33";
+import { getDrill } from "./drills.js?v=34";
+import { comparable, showCompare } from "./compare-view.js?v=34";
 // Garis bantu: gambar di atas video yang menunjukkan apa yang diukur sebuah penilaian.
-import { drawGuide, guideColor, guideWindow, swingWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=33";
+import { drawGuide, guideColor, guideWindow, swingWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=34";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose, sharpenFast } from "./util.js?v=33";
+import { SAMPLES_PER_SECOND, blendPose, sharpenFast, num } from "./util.js?v=34";
 // Efek tampilan (angka skor yang naik, kertas warna-warni, kalimat saat menunggu).
-import { countUp, confetti, rotateTips } from "./fx.js?v=33";
+import { countUp, confetti, rotateTips } from "./fx.js?v=34";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -208,6 +210,7 @@ let activeGuide = null;    // garis bantu yang sedang tampil: { metric, verdict 
 // Deretan 8 gambar di bawah video. Gambar yang diketuk dibuka oleh showMoment (bagian 9).
 const positionNote = document.getElementById("position-note");
 const strip = positionStrip(document.getElementById("positions"), positionNote, (frame) => showMoment(frame));
+const tempo = tempoCard(document.getElementById("tempo"), (frame, note) => showMoment(frame, note));
 
 // KABAR UNTUK PENGGUNA ada di tiga tempat:
 //   - pil kecil di kanan atas : model AI sedang dimuat, siap, atau gagal   → setPill()
@@ -669,6 +672,7 @@ function releasePlayer() {
   video.removeAttribute("src");
   video.load(); // menyuruh browser benar-benar melepas videonya
   strip.hide();
+  tempo.hide();
   forgetGuides();
   clearCanvas();
 }
@@ -817,6 +821,7 @@ function loadIntoPlayer(entry) {
   resting = null; // lompatan di video sebelumnya tidak berlaku lagi
   controls.hidden = true;
   strip.hide();
+  tempo.hide();
   scoreEl.hidden = true;
   forgetGuides();
   zoomTo(WHOLE, { instant: true }); // video baru selalu mulai dari gambar utuh
@@ -1051,11 +1056,9 @@ async function showResult(entry) {
     return;
   }
   const angle = entry.detected ? angleText(entry.detected) : "tidak ada orang";
-  // toFixed(1) = satu angka di belakang koma; titik diganti koma (cara menulis di Indonesia).
-  const seconds = (value) => value.toFixed(1).replace(".", ",");
   say(
-    `${entry.label}: sudut ${angle}. Video ${seconds(entry.duration)} detik, ` +
-    `dianalisis dalam ${seconds(entry.seconds)} detik (model ${MODEL_TYPE}).` +
+    `${entry.label}: sudut ${angle}. Video ${num(entry.duration)} detik, ` +
+    `dianalisis dalam ${num(entry.seconds)} detik (model ${MODEL_TYPE}).` +
     (entry.phases ? "" : " Fase swing tidak terdeteksi.")
   );
   showScore(entry);
@@ -1185,6 +1188,8 @@ function showScore(entry) {
   // Penilaiannya dibuat ulang, jadi garis bantu yang lama tidak berlaku lagi.
   forgetGuides();
   showHanded(entry);
+  const swingTempo = entry.score && entry.score.tempo; // null = tidak bisa dihitung: kartunya disembunyikan
+  tempo.show(swingTempo, entry.phases, swingTempo && scoreClass(swingTempo.score));
   if (!entry.phases) {
     scoreEl.hidden = true;
     return;
@@ -1889,13 +1894,14 @@ video.addEventListener("ended", () => {
 });
 
 // Buka satu momen swing: jeda video, lompat ke frame itu, dan perbesar ke pemainnya. Dipakai
-// deretan 8 gambar, dan tombol "Lihat saat ..." untuk penilaian yang tidak punya garis bantu.
+// deretan 8 gambar, kartu "Irama swing", dan tombol "Lihat saat ..." untuk penilaian yang tidak
+// punya garis bantu. `note` = keterangan untuk momen di luar kedelapan posisi.
 // sampleTime() mengubah nomor frame menjadi waktu video dalam detik.
-function showMoment(frame) {
+function showMoment(frame, note) {
   if (!activeVideo || !activeVideo.phases) return;
   clearGuide();
   jumpTo(sampleTime(frame));
-  strip.mark(frame);
+  strip.mark(frame, note);
   zoomTo(restView());
   // Videonya ditaruh di atas layar, supaya deretan gambar dan keterangannya ikut terlihat.
   stage.scrollIntoView({ behavior: scrolling(), block: "start" });
@@ -1934,6 +1940,7 @@ function drawFrameAt(time) {
   const guide = activeGuide && activeGuide.metric.guide;
   const onMoment = guide && Math.abs(time - sampleTime(guide.at)) < 1.5 / SAMPLES_PER_SECOND;
   shownTime = time;
+  tempo.follow(frameAt(time));
   // Garis bantu dihitung dari kerangka yang dihaluskan, jadi di sana kerangkanya juga yang itu.
   let pose = poseAt(guide ? activeVideo.poses : activeVideo.drawn, time);
   // Kalau gambarnya sedang diperbesar, kerangka dan garisnya digambar lewat jendela yang sama.

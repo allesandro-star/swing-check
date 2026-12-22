@@ -8,7 +8,7 @@ export default async function run(h, fresh) {
   // satu yang lupa dinaikkan, browser bisa mencampur file baru dengan salinan lama.
   const files = [
     "index.html", "app.js", "hero.js", "phases.js", "angle.js", "score.js", "history.js", "history-view.js",
-    "compare-view.js", "guide-view.js", "positions.js", "positions-view.js",
+    "compare-view.js", "guide-view.js", "positions.js", "positions-view.js", "tempo.js", "tempo-view.js",
   ];
   let texts = null;
   try {

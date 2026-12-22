@@ -27,7 +27,18 @@ const DRILLS = {
       "Hitung \"satu, dua, tiga\" saat naik dan \"satu\" saat turun, dengan hitungan yang sedikit lebih cepat.",
     ],
     reps: "5 rangkaian tanpa bola, lalu 10 bola",
-    sign: "Stik bergerak terus, tidak tersendat di tengah backswing.",
+    sign: "Stik bergerak terus, tidak tersendat di tengah backswing atau di Top.",
+  },
+  "bunyi-ayunan": {
+    title: "Bunyi ayunan di depan bola",
+    need: "Stik dibalik (pegang di dekat kepalanya), tanpa bola",
+    steps: [
+      "Pegang stik terbalik: tangan di dekat kepala stik, gagangnya di bawah. Ambil posisi Address.",
+      "Naik dengan tenang, lalu ayunkan melewati tempat bola. Dengarkan bunyi anginnya.",
+      "Ulangi sampai bunyi paling keras terdengar tepat di tempat bola atau sedikit sesudahnya, bukan di dekat bahu.",
+    ],
+    reps: "10 ayunan, lalu 10 bola dengan stik yang dipegang biasa",
+    sign: "Bunyinya satu kali dan paling keras di dekat bola.",
   },
   "kepala-diam": {
     title: "Dahi menempel di dinding",

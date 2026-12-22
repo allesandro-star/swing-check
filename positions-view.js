@@ -9,8 +9,8 @@
 // Gambarnya hanya ada di memori, sampai analisis berikutnya dimulai atau halamannya ditutup.
 // Tidak ikut disimpan di riwayat, dan tidak dikirim ke mana pun.
 
-import { POSITIONS } from "./positions.js?v=33";
-import { playerWindow } from "./compare-view.js?v=33";
+import { POSITIONS } from "./positions.js?v=34";
+import { playerWindow } from "./compare-view.js?v=34";
 
 const SHAPE = 3 / 4; // bentuk setiap gambar: lebar ÷ tinggi
 const WIDTH = 240;   // lebar gambar dalam piksel (di layar HP yang tajam: ±75 titik × 3)
@@ -43,8 +43,8 @@ const HINT = "Ketuk gambar untuk melihat momennya di video.";
 // sebuah gambar diketuk. Hasilnya beberapa fungsi untuk app.js:
 //   show(frames, pictures) : isi dengan posisi sebuah video, lalu tampilkan
 //   hide()                 : sembunyikan
-//   mark(frame)            : tandai posisi yang sedang DIBUKA (null, atau frame yang bukan salah
-//                            satu posisi = tidak ada yang ditandai)
+//   mark(frame, other)     : tandai posisi yang sedang DIBUKA (null, atau frame yang bukan salah
+//                            satu posisi = tidak ada yang ditandai; keterangannya jadi `other`)
 //   marked()               : ada posisi yang sedang dibuka?
 //   start(frame)           : video mulai diputar dari `frame`; posisi yang dibuka ditutup
 //   follow(frame)          : selama video diputar, tandai posisi yang terakhir dilewati
@@ -90,17 +90,17 @@ export function positionStrip(root, note, onPick) {
 
   // Pindahkan bingkai emasnya ke posisi nomor `k`. Hanya posisi yang dibuka yang diberitahukan
   // ke pembaca layar (aria-pressed dan keterangannya); yang sekadar dilewati tidak.
-  function light(k, isOpen) {
+  function light(k, isOpen, other = "") {
     lit = k;
     open = isOpen && k >= 0;
     tiles.forEach((tile, n) => {
       tile.classList.toggle("active", n === k);
       tile.setAttribute("aria-pressed", open && n === k);
     });
-    const text = open ? `<b>${POSITIONS[k].name}</b> · ${POSITIONS[k].note}` : HINT;
+    const text = open ? `<b>${POSITIONS[k].name}</b> · ${POSITIONS[k].note}` : other || HINT;
     if (text === noteText) return;
     noteText = text;
-    note.setAttribute("aria-live", open ? "polite" : "off"); // petunjuknya tidak ikut dibacakan
+    note.setAttribute("aria-live", text === HINT ? "off" : "polite"); // petunjuknya tidak ikut dibacakan
     note.innerHTML = text;
   }
 
@@ -123,8 +123,8 @@ export function positionStrip(root, note, onPick) {
       light(-1, false);
       root.hidden = note.hidden = true;
     },
-    mark(frame) {
-      light(frame === null ? -1 : frames.indexOf(frame), true);
+    mark(frame, other) {
+      light(frame === null ? -1 : frames.indexOf(frame), true, other);
       // Tidak ada yang ditandai: deretannya tetap di tempat. Kalau bergeser sendiri (misalnya saat
       // videonya habis), gambar yang baru mau diketuk pengguna berpindah dari bawah jarinya.
       if (open) glideTo(lit);
@@ -140,7 +140,7 @@ export function positionStrip(root, note, onPick) {
       let k = -1;
       // Setengah frame lebih awal: di layar, momennya sudah tampak sama.
       frames.forEach((at, n) => { if (at !== null && at <= frame + 0.5) k = n; });
-      if (k === lit && !open) return;
+      if (k === lit && noteText === HINT) return;
       light(k, false);
       if (!touched) glideTo(k);
     },
