@@ -101,8 +101,9 @@ export default async function run(h, fresh) {
   });
 
   test("Skor gabungan: nama kesalahan diambil dari video yang nilainya paling rendah", () => {
-    const tempo = (short, score) => ({ metrics: [{ name: "Tempo", short, score, weight: 0.5, phase: "top" }], total: 90 });
-    const [merged] = mergeMetrics([tempo("Tempo terlalu lambat", 80), tempo("Tempo terburu-buru", 20)]);
+    const tempo = (short, score, when) => ({ metrics: [{ name: "Tempo", short, score, when, weight: 0.5, phase: "top" }], total: 90 });
+    const [merged] = mergeMetrics([tempo("Tempo terlalu lambat", 80, "saat Top"), tempo("Tempo terburu-buru", 20, "saat downswing")]);
+    expectEqual("tulisan momennya ikut", merged.when, "saat downswing");
     expectEqual("nama", merged.short, "Tempo terburu-buru");
     expectEqual("nilai", merged.score, 50);
     expectEqual("potongan (bobot ½)", merged.penalty, 4); // 35 × ⅕ × ½ = 3,5 → 4
@@ -271,6 +272,17 @@ export default async function run(h, fresh) {
       throw new Error("kepala dinilai dua kali");
     }
     return `${score.metrics.length} ukuran`;
+  });
+
+  test("Dari depan: videonya habis sebelum Finish, jadi Finish tidak dinilai", () => {
+    // Deretan 8 posisi menulis "Tidak terekam" di sana, jadi tidak boleh ada nilai untuk Finish.
+    const poses = frontFigure(swingPath()), phases = findSwingPhases(poses);
+    const rated = (finished) => scoreSwing(poses, { ...phases, finished }, { angle: "depan" }, 1).metrics.map((m) => m.name);
+    const whole = rated(true), cut = rated(false);
+    const gone = whole.filter((name) => !cut.includes(name));
+    expectEqual("ukuran di Finish", gone.includes("Berat badan di kaki depan saat Finish"), true);
+    expectEqual("ukuran lain tetap dinilai", cut.length, whole.length - gone.length);
+    expectEqual("yang hilang hanya itu", gone.length, 1);
   });
 
   // Setiap kesalahan baru dari depan, satu per satu. Yang lain tetap seperti pemain yang baik,

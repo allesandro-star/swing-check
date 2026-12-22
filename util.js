@@ -1,5 +1,5 @@
-// Hal-hal kecil yang dipakai bersama oleh app.js, phases.js, angle.js, dan score.js.
-// Ditulis satu kali di sini, supaya kalau diubah tidak perlu mengubah tiga file.
+// Hal-hal kecil yang dipakai bersama oleh beberapa file. Ditulis satu kali di sini, supaya kalau
+// diubah tidak perlu mengubah semuanya satu per satu.
 
 // Berapa frame yang dianalisis untuk setiap 1 detik video.
 // JANGAN diubah begitu saja: semua angka "sekian frame" di phases.js, angle.js, dan score.js
@@ -54,4 +54,31 @@ export function blendPose(a, b, t) {
     z: between(p.z ?? 0, b[j].z ?? 0), // z = perkiraan kedalaman (jarak dari kamera)
     visibility: between(p.visibility ?? 1, b[j].visibility ?? 1),
   }));
+}
+
+// KERANGKA YANG DIGAMBAR. Penghalusan (smoothPoses di app.js) meratakan 5 frame. Itu pas untuk
+// menilai, dan untuk badan yang tenang. Tapi saat downswing tangan berpindah jauh di setiap frame,
+// dan rata-ratanya jatuh di samping tangan yang sebenarnya. Jadi titik yang sedang bergerak cepat
+// digambar persis di tempat AI melihatnya di frame itu.
+//   read   : kerangka seperti yang dibaca AI
+//   smooth : kerangka yang sama sesudah dihaluskan
+// Kecepatan = perpindahan per frame, dibanding tinggi badan pemain.
+const SLOW = 0.02; // sampai kecepatan ini tetap memakai yang halus
+const FAST = 0.06; // mulai kecepatan ini memakai bacaan AI (di antaranya: campuran keduanya)
+
+export function sharpenFast(read, smooth, aspect) {
+  return smooth.map((pose, i) => {
+    const before = read[i - 1], now = read[i], after = read[i + 1];
+    if (!pose || !before || !now || !after) return pose;
+    let top = Infinity, bottom = -Infinity;
+    pose.forEach((p) => { top = Math.min(top, p.y); bottom = Math.max(bottom, p.y); });
+    return pose.map((p, j) => {
+      // Diukur dari frame sebelumnya ke frame sesudahnya. Dengan begitu titik yang salah terbaca
+      // sekejap di satu frame tidak dianggap bergerak cepat, dan tetap dihaluskan.
+      const moved = Math.hypot((after[j].x - before[j].x) * aspect, after[j].y - before[j].y) / 2;
+      const speed = moved / Math.max(0.01, bottom - top);
+      const part = Math.min(1, Math.max(0, (speed - SLOW) / (FAST - SLOW)));
+      return { ...p, x: p.x + (now[j].x - p.x) * part, y: p.y + (now[j].y - p.y) * part };
+    });
+  });
 }

@@ -21,7 +21,7 @@
 // Caranya dua tahap: pertama cari swing-nya dengan waktu yang masih kasar (langkah 1–4),
 // lalu perhalus waktu Address, Top, dan Impact (langkah 5), karena tempo dihitung dari situ.
 
-import { median, blendPose, L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=29";
+import { median, blendPose, L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=32";
 
 // Tangan dianggap "diam" kalau kecepatannya di bawah 15% dari kecepatan tertinggi.
 const STILL_RATIO = 0.15;
@@ -36,6 +36,13 @@ const MIN_PEAK_SPEED = 0.005;
 const AWAY_RATIO = 0.3;
 // Berapa frame berturut-turut tangan harus diam supaya dihitung "benar-benar diam".
 const STILL_FRAMES = 6;
+// Follow-through biasanya paling lama dua kali downswing. Lebih dari 4 kali = terlambat, dan
+// diam sebentar (3 frame) saja sudah dianggap Finish.
+const MAX_FOLLOW = 4;
+const SHORT_STILL = 3;
+// Kalau videonya masih berjalan 15 frame (setengah detik) lagi sesudah Finish, ayunannya pasti
+// sudah selesai terekam, walaupun tangannya tidak sempat berhenti di sana.
+const AFTER_FINISH = 15;
 // Tangan dianggap "di bawah" (posisi Address) kalau lebih rendah dari setengah jalan
 // antara bahu dan pinggul.
 const LOW_HANDS = 0.5;
@@ -110,6 +117,7 @@ export function findSwingPhases(poses, cuts = [], aspect = 1) {
         top: result.top + start,
         impact: result.impact + start,
         finish: result.finish + start,
+        finished: result.finished,
         // Waktu yang lebih teliti (boleh pecahan, misalnya 104,3), dipakai untuk tempo.
         timing: {
           address: result.timing.address + start,
@@ -316,16 +324,19 @@ function phasesAroundPeak(track, peak) {
   //    Address = bagian diam TERAKHIR sebelum momen itu, dengan tangan di BAWAH (sekitar pinggul).
   //    Syarat "tangan di bawah" penting: di puncak backswing tangan juga berhenti sebentar,
   //    tapi posisinya di atas bahu. Persiapan dan waggle sebelumnya otomatis terlewati.
-  //    Syarat kedua (berlaku dari sudut mana pun, juga dari atas): saat momen tercepat,
-  //    tangan lewat DEKAT posisi Address (itulah Impact), sedangkan posisi Top jauh dari situ.
+  //    Syarat kedua (berlaku dari sudut mana pun, juga dari atas): tangan pergi JAUH dari
+  //    posisi Address (itulah Top), lalu lewat DEKAT posisi itu lagi (itulah Impact).
+  //    Dicari sejak posisi terjauhnya, bukan sejak momen tercepat: momen tercepat kadang jatuh
+  //    sedikit SESUDAH Impact, dan saat itu tangannya sudah jauh lagi.
   const passesNearImpact = (from, to) => {
     const frames = hands.slice(from, to + 1);
     const c = { x: median(frames.map((h) => h.x)), y: median(frames.map((h) => h.y)) };
     let far = 0;
-    for (let k = to; k <= peak; k++) far = Math.max(far, Math.hypot(hands[k].x - c.x, hands[k].y - c.y));
-    let near = Infinity;
-    for (let k = peak; k <= Math.min(n - 1, peak + 15); k++) {
-      near = Math.min(near, Math.hypot(hands[k].x - c.x, hands[k].y - c.y));
+    let near = Infinity; // jarak terdekat sesudah posisi terjauh itu
+    for (let k = to; k <= Math.min(n - 1, peak + 15); k++) {
+      const away = Math.hypot(hands[k].x - c.x, hands[k].y - c.y);
+      if (k <= peak && away > far) { far = away; near = Infinity; }
+      else near = Math.min(near, away);
     }
     return far > 0 && near < far * 0.6;
   };
@@ -394,9 +405,11 @@ function phasesFromAddress(track, peak, runStart, runEnd) {
   if (top === -1) return reject("tidak ada puncak backswing", true);
 
   // Impact = tangan paling dekat ke posisi Address setelah Top, sebelum tangan jauh lagi
-  // (follow-through). Momen tercepat ada di dalam rentang ini.
-  let throughStart = n - 1;
-  for (let i = peak; i < n; i++) if (dist[i] >= farBack * 0.5) { throughStart = i; break; }
+  // (follow-through). Momen tercepat kadang jatuh saat tangan masih turun dan masih jauh.
+  // Jadi ikuti dulu tangannya sampai berhenti mendekat, baru cari kapan jauh lagi.
+  let throughStart = peak;
+  while (throughStart < n - 1 && dist[throughStart + 1] < dist[throughStart]) throughStart++;
+  while (throughStart < n - 1 && dist[throughStart] < farBack * 0.5) throughStart++;
   const impact = indexOfMin(dist, top, throughStart);
 
   // Kecepatan tangan tercepat selama DOWNSWING swing ini (dari Top sampai Impact).
@@ -409,9 +422,17 @@ function phasesFromAddress(track, peak, runStart, runEnd) {
   // Finish = setelah Impact, tangan jauh dan diam beberapa frame berturut-turut.
   // Kalau tidak ketemu, ambil saat tangan paling jauh setelah Impact.
   const away = farBack * AWAY_RATIO;
-  let finish = -1;
-  for (let i = findStillRun(speed, still, impact, n - 1); i !== -1; i = findStillRun(speed, still, i + 1, n - 1)) {
-    if (dist[i] > away) { finish = i; break; }
+  const stillSince = (frames) => {
+    let i = findStillRun(speed, still, impact, n - 1, frames);
+    while (i !== -1 && dist[i] <= away) i = findStillRun(speed, still, i + 1, n - 1, frames);
+    return i;
+  };
+  let finish = stillSince(STILL_FRAMES);
+  // Di video 24 atau 25 gambar per detik gerakannya tampak tersendat, dan tangan yang sebenarnya
+  // sudah berhenti baru dianggap diam beberapa detik kemudian.
+  if (finish === -1 || finish - impact > MAX_FOLLOW * (impact - top)) {
+    const brief = stillSince(SHORT_STILL);
+    if (brief !== -1) finish = brief;
   }
   if (finish === -1) finish = indexOfMax(dist, impact, n - 1);
 
@@ -455,6 +476,8 @@ function phasesFromAddress(track, peak, runStart, runEnd) {
   result.top = Math.round(timing.top);
   result.impact = Math.round(timing.impact);
   result.finish = Math.max(finish, result.impact);
+  // Finish-nya memang terekam? Kalau tidak, videonya habis selagi tangannya masih berayun.
+  result.finished = speed[finish] <= still || n - 1 - finish >= AFTER_FINISH;
   return result;
 }
 
@@ -573,13 +596,13 @@ function lowestPoint(hands, top, impact) {
   return bend < 0 ? lowest + (0.5 * (before - after)) / bend : lowest;
 }
 
-// Frame pertama (mulai dari `from`) di mana tangan diam STILL_FRAMES frame berturut-turut.
+// Frame pertama (mulai dari `from`) di mana tangan diam selama `frames` frame berturut-turut.
 // Hasilnya -1 kalau tidak ada.
-function findStillRun(speed, still, from, to) {
+function findStillRun(speed, still, from, to, frames) {
   let run = 0;
   for (let i = from; i <= to; i++) {
     run = speed[i] < still ? run + 1 : 0;
-    if (run === STILL_FRAMES) return i - STILL_FRAMES + 1;
+    if (run === frames) return i - frames + 1;
   }
   return -1;
 }

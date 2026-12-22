@@ -8,7 +8,7 @@ export default async function run(h, fresh) {
   // satu yang lupa dinaikkan, browser bisa mencampur file baru dengan salinan lama.
   const files = [
     "index.html", "app.js", "hero.js", "phases.js", "angle.js", "score.js", "history.js", "history-view.js",
-    "compare-view.js", "guide-view.js",
+    "compare-view.js", "guide-view.js", "positions.js", "positions-view.js",
   ];
   let texts = null;
   try {
@@ -28,8 +28,10 @@ export default async function run(h, fresh) {
       }
     });
     if (versions.size !== 1) throw new Error("nomor versi tidak sama: " + found.join(", "));
-    // index.html (keterangan, style.css, hero.js, app.js) + 11 import di app.js + 8 file lain.
-    if (found.length < 23) throw new Error(`hanya ketemu di ${found.length} tempat: ` + found.join(", "));
+    // File kita yang dimuat TANPA nomor versi, misalnya: import ... from "./util.js";
+    const bare = files.flatMap((file, i) =>
+      (texts[i].match(/(from "\.\/|src="|href=")[\w-]+\.(js|css)"/g) || []).map((text) => `${file}: ${text}`));
+    expectEqual("dimuat tanpa nomor versi", bare.join(", "), "");
     return `v=${[...versions][0]} di ${found.length} tempat`;
   });
 
@@ -44,6 +46,18 @@ export default async function run(h, fresh) {
     // aplikasi ikut mati (lihat loadModel di app.js).
     expectEqual("import dari internet", /^\s*(import|\}) .*from "https:/m.test(texts[1]), false);
     return [...used].join(", ");
+  });
+
+  // Safari sebelum 15.4 belum mengenal svh, dvh, dan lvh. Baris CSS yang tidak dikenal biasanya
+  // dilewati, dan baris cadangan di atasnya yang dipakai. Tapi baris yang juga berisi var() tidak
+  // dilewati: seluruh aturannya batal, dan kotak videonya hilang. Jadi satuan itu hanya boleh ada
+  // di dalam @supports, atau di baris tanpa var().
+  const css = await fetch("../style.css" + fresh).then((r) => r.text()).catch(() => "");
+  test("Proyek: satuan layar baru di style.css tidak merusak Safari lama", () => {
+    if (!css) throw new Error("style.css tidak bisa dibuka");
+    const plain = css.replace(/\/\*[^]*?\*\//g, "").replace(/@supports[^{]*\{[^{}]*\{[^{}]*\}\s*\}/g, "");
+    const risky = plain.split(/[;{}]/).filter((rule) => /\d[sdl]vh\b/.test(rule) && rule.includes("var("));
+    expectEqual("baris yang berbahaya", risky.map((rule) => rule.trim()).join(), "");
   });
 
   // Data pegolf animasi di halaman depan (hero-data.js): satu baris = satu momen, berisi x dan

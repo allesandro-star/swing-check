@@ -215,6 +215,36 @@ export const changePoints = (poses, change) =>
     return copy;
   });
 
+// Data yang sama, seandainya videonya hanya punya `fps` gambar per detik. Aplikasi tetap melihat
+// 30 kali per detik, jadi sebagian gambar terlihat dua kali dan gerakannya tersendat. Sesudah itu
+// dihaluskan seperti di smoothPoses (app.js). `shift` (0 sampai 1) = kapan gambar-gambarnya tampil.
+export function fewerPictures(poses, fps, shift) {
+  const last = poses.length - 1;
+  const seen = poses.map((_, i) => {
+    // Saat gambar yang sedang tampil itu direkam (dalam nomor frame, boleh pecahan).
+    const taken = Math.max(0, ((Math.floor((i * fps) / 30 + shift) - shift) * 30) / fps);
+    const a = poses[Math.floor(taken)], b = poses[Math.min(last, Math.floor(taken) + 1)];
+    if (!a || !b) return a || b;
+    const between = (from, to) => from + (to - from) * (taken % 1);
+    return changePoints([a], (p, id) => ({ x: between(p.x, b[id].x), y: between(p.y, b[id].y) }))[0];
+  });
+  return smooth(seen);
+}
+
+// Penghalusan yang sama dengan smoothPoses di app.js (bobot 1-2-3-2-1), tanpa pergantian adegan.
+export const smooth = (poses) =>
+  poses.map((pose, i) => pose && changePoints([pose], (_, id) => {
+    let x = 0, y = 0, total = 0;
+    for (let k = -2; k <= 2; k++) {
+      if (!poses[i + k]) continue;
+      const weight = 3 - Math.abs(k);
+      x += poses[i + k][id].x * weight;
+      y += poses[i + k][id].y * weight;
+      total += weight;
+    }
+    return { x: x / total, y: y / total };
+  })[0]);
+
 // ---------- Tampilkan hasil di halaman ----------
 export function showResults() {
   const passed = results.filter((r) => r.ok).length;

@@ -108,17 +108,20 @@ export default async function run(h, fresh) {
     for (const metric of analyze(lefty, "samping").score.metrics) checkGuide(metric, lefty.length);
   });
 
-  test("Garis bantu: momen yang ditampilkan sesuai dengan fasenya", () => {
+  test("Garis bantu: momen yang ditampilkan sesuai dengan fasenya, dan disebut benar di tombolnya", () => {
     const { score, phases } = analyze(sideFigure(swingPath()), "samping");
     for (const metric of score.metrics) {
       const { at } = metric.guide;
       if (metric.name === "Jalur tangan saat downswing") {
         // Momen saat tangan melewati ketinggian tengah waktu turun: di antara Top dan Impact.
         if (!(at > phases.top && at < phases.impact)) throw new Error(`jalur tangan: momen ${at}`);
+        expectEqual("jalur tangan", metric.when, "saat downswing");
       } else if (metric.name === "Lengan depan lurus setelah Impact") {
         if (!(at > phases.impact && at <= phases.impact + 6)) throw new Error(`setelah Impact: momen ${at}`);
+        expectEqual("lengan setelah Impact", metric.when, "sesudah Impact");
       } else {
         expectEqual(`momen "${metric.name}"`, at, phases[metric.phase]);
+        expectEqual(`sebutan "${metric.name}"`, metric.when, undefined); // memakai nama fasenya
       }
     }
   });

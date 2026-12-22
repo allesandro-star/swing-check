@@ -5,7 +5,8 @@
 // berjalan dari 0 (Address) → 1 (Top) → 2 (Impact) → 3 (Finish), lalu setiap video melompat
 // ke frame-nya sendiri untuk tahap itu.
 
-import { sharedMetrics, SMALL_METRIC_CHANGE } from "./history.js?v=29";
+import { sharedMetrics, SMALL_METRIC_CHANGE } from "./history.js?v=32";
+import { SAMPLES_PER_SECOND } from "./util.js?v=32";
 
 const STEPS = ["address", "top", "impact", "finish"];
 const NAMES = ["Address", "Top", "Impact", "Finish"];
@@ -13,6 +14,8 @@ const STAGE_ASPECT = 3 / 4; // bentuk setiap kotak: lebar ÷ tinggi
 const SLIDER_MAX = 300;     // 100 langkah di antara dua fase
 const STAGE_PIXELS = 480;   // ketajaman kerangka: piksel kanvas untuk selebar kotak
 const PLAY_RATE = 0.25;
+// Bisakah browser memberi kabar setiap kali sebuah gambar tampil? (Lihat renderLoop di app.js.)
+const hasFrameCallback = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
 
 // Nomor frame (boleh pecahan) untuk sebuah tahap swing, 0 sampai 3.
 export function frameAtStep(phases, step) {
@@ -34,7 +37,9 @@ export function stepAtFrame(phases, frame) {
 
 // Bagian gambar yang ditampilkan, supaya pemain mengisi kotak dan kedua pemain terlihat
 // hampir sama besar. Hasilnya dalam satuan "tinggi video": { left, top, width, height }.
-export function playerWindow(poses, phases, aspect, shape = STAGE_ASPECT) {
+// `room` = tinggi kotak dibanding badan pemainnya. (Dipakai juga oleh positions-view.js, untuk
+// memotong gambar kecil delapan posisi swing.)
+export function playerWindow(poses, phases, aspect, { shape = STAGE_ASPECT, room = 1.4 } = {}) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let i = phases.address; i <= phases.finish; i++) {
     for (const p of poses[i] || []) {
@@ -47,7 +52,7 @@ export function playerWindow(poses, phases, aspect, shape = STAGE_ASPECT) {
   if (x0 > x1) { x0 = 0; x1 = aspect; y0 = 0; y1 = 1; }
   // Ruang tambahan di sekeliling badan, supaya stiknya ikut terlihat.
   const body = Math.max(y1 - y0, (x1 - x0) / shape);
-  let height = Math.min(whole, 1.4 * body);
+  let height = Math.min(whole, room * body);
   // Lebih lebar dari gambarnya? Perkecil ruangnya supaya tidak ada pita hitam di samping,
   // asalkan badannya tetap muat.
   if (height * shape > aspect) height = Math.min(height, Math.max(aspect / shape, 1.08 * body));
@@ -100,7 +105,13 @@ export function showCompare(root, videos, tools) {
     const select = column.querySelector("select");
     const video = column.querySelector("video");
     const canvas = column.querySelector("canvas");
-    const s = { column, select, video, canvas, inner: column.querySelector(".compare-inner"), entry: null, next: null };
+    // next    : tujuan lompatan berikutnya, kalau penggeser pindah lagi selagi videonya melompat
+    // resting : momen tempat videonya diam sesudah melompat; null kalau sejak itu diputar
+    // shown   : waktu gambar yang sedang tampil
+    const s = {
+      column, select, video, canvas, inner: column.querySelector(".compare-inner"),
+      entry: null, next: null, resting: null, shown: 0,
+    };
     choices.forEach((entry, i) => {
       select.append(new Option(entry.score ? `${entry.label} · ${entry.score.total}` : entry.label, i));
     });
@@ -112,11 +123,22 @@ export function showCompare(root, videos, tools) {
       if (chosen[other] === chosen[side]) chosen[other] = previous;
       loadAll();
     });
+    video.addEventListener("play", () => { s.resting = null; });
     video.addEventListener("seeked", () => {
-      draw(s);
+      draw(s, video.currentTime);
       // Penggeser sudah pindah lagi selagi video melompat? Susul ke posisi terbarunya.
       if (s.next !== null) { const time = s.next; s.next = null; video.currentTime = time; }
     });
+    // Kerangkanya mengikuti gambar yang benar-benar tampil, bukan jam videonya (lihat renderLoop
+    // di app.js).
+    if (hasFrameCallback) {
+      const newPicture = (now, picture) => {
+        if (closed) return;
+        draw(s, tools.sampleTime(picture.mediaTime * SAMPLES_PER_SECOND));
+        video.requestVideoFrameCallback(newPicture);
+      };
+      video.requestVideoFrameCallback(newPicture);
+    }
     video.addEventListener("loadeddata", () => seekSide(s));
     video.addEventListener("error", () => {
       if (closed || !s.entry) return;
@@ -129,15 +151,19 @@ export function showCompare(root, videos, tools) {
   const step = () => Number(slider.value) / 100;
   const timeOf = (s) => tools.sampleTime(frameAtStep(s.entry.phases, step()));
 
-  function draw(s) {
-    if (s.entry) tools.drawSkeleton(tools.poseAt(s.entry.poses, s.video.currentTime), s.canvas, STAGE_PIXELS);
+  // Gambari kerangka untuk gambar yang tampil di waktu `time`. Kalau videonya sudah diam di tujuan
+  // lompatannya, waktu persis tujuan itu yang dipakai.
+  function draw(s, time) {
+    const landed = s.resting !== null && s.video.paused && !s.video.seeking && s.next === null;
+    s.shown = landed ? s.resting : time;
+    if (s.entry) tools.drawSkeleton(tools.poseAt(s.entry.drawn, s.shown), s.canvas, STAGE_PIXELS);
   }
 
   // Lompat ke tahap yang ditunjuk penggeser. Selama lompatan sebelumnya belum selesai,
   // cukup ingat tujuan terakhirnya, supaya HP tidak kewalahan saat penggeser digeser cepat.
-  function seekSide(s) {
-    const time = timeOf(s);
+  function seekSide(s, time = timeOf(s)) {
     if (s.video.readyState < 1) return; // nanti dipanggil lagi oleh "loadeddata"
+    s.resting = s.video.paused ? time : null;
     if (s.video.seeking) s.next = time;
     else s.video.currentTime = time;
   }
@@ -146,7 +172,7 @@ export function showCompare(root, videos, tools) {
     stop();
     slider.value = value;
     markPhase();
-    sides.forEach(seekSide);
+    for (const s of sides) seekSide(s);
   }
 
   function markPhase() {
@@ -166,6 +192,7 @@ export function showCompare(root, videos, tools) {
       if (s.entry === chosen[side]) return;
       s.entry = chosen[side];
       s.next = null;
+      s.shown = 0; // waktu dari video sebelumnya tidak berlaku lagi
       const { poses, phases, aspect } = s.entry;
       const w = playerWindow(poses, phases, aspect);
       Object.assign(s.inner.style, {
@@ -208,17 +235,17 @@ export function showCompare(root, videos, tools) {
     let running = false;
     for (const s of sides) {
       const end = tools.sampleTime(s.entry.phases.finish);
-      if (s.video.currentTime >= end || s.video.ended) s.video.pause();
+      if (!hasFrameCallback && !s.video.paused) draw(s, s.video.currentTime);
+      if ((s.shown >= end && !s.video.seeking) || s.video.ended) s.video.pause();
       // Dijeda oleh browser, misalnya karena pindah aplikasi: berhenti, supaya tombolnya tidak
       // terus bertuliskan "Jeda".
       else if (s.video.paused) return stop();
       else running = true;
-      draw(s);
     }
     if (!running) return moveTo(SLIDER_MAX);
     // Penggesernya ikut berjalan, mengikuti video kiri.
     const left = sides[0];
-    slider.value = stepAtFrame(left.entry.phases, tools.frameAt(left.video.currentTime)) * 100;
+    slider.value = stepAtFrame(left.entry.phases, tools.frameAt(left.shown)) * 100;
     markPhase();
     requestAnimationFrame(tick);
   }
@@ -227,6 +254,14 @@ export function showCompare(root, videos, tools) {
     playing = false;
     playButton.textContent = "Putar lambat";
     for (const s of sides) s.video.pause();
+  }
+
+  // Tombol Jeda: kedua video berhenti tepat di gambar yang terakhir digambari kerangkanya
+  // (lihat juga tombol Jeda di app.js).
+  function pause() {
+    const moving = sides.filter((s) => !s.video.paused);
+    stop();
+    for (const s of moving) seekSide(s, s.shown);
   }
 
   // Tunggu sampai lompatan ke Address selesai (paling lama 2 detik).
@@ -277,7 +312,7 @@ export function showCompare(root, videos, tools) {
   slider.value = 100; // mulai dari Top: momen yang paling enak dibandingkan
   slider.addEventListener("input", () => moveTo(slider.value));
   phaseButtons.forEach((button, i) => button.addEventListener("click", () => moveTo(i * 100)));
-  playButton.addEventListener("click", () => (playing ? stop() : play()));
+  playButton.addEventListener("click", () => (playing ? pause() : play()));
   // Untuk membandingkan pegolf kidal dengan pegolf kanan.
   mirrorButton.addEventListener("click", () => {
     const on = sides[1].column.classList.toggle("mirrored");

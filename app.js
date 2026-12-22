@@ -6,7 +6,8 @@
 //   2. UNGGAH : pengguna mengisi kotak video sebanyak itu, lalu menekan "Analisis".
 //   3. HASIL  : video dianalisis BERGILIRAN. Setiap video mendapat:
 //               - kerangka tubuh di setiap frame (dihaluskan supaya tidak goyang)
-//               - 4 fase swing (Address, Top, Impact, Finish)
+//               - 4 fase swing (Address, Top, Impact, Finish), dan 4 posisi lagi di antaranya
+//               - gambar dari kedelapan posisi itu, untuk dilihat satu per satu
 //               - perkiraan sudut kamera (dalam derajat)
 //               - penilaian (tempo, postur address, kepala, pinggul, ...) sesuai sudut kameranya
 //             Setelah semua selesai, semua nilai digabung menjadi satu skor.
@@ -14,24 +15,27 @@
 // 1. Ambil bagian-bagian aplikasi dari file kita sendiri.
 //    (Library AI-nya, MediaPipe, TIDAK diambil di sini; lihat loadModel di bagian 3.)
 //    Cara menemukan fase swing, dan menebak sudut kamera:
-import { findSwingPhases, fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=29";
-import { detectCameraAngle } from "./angle.js?v=29";
+import { findSwingPhases, fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=32";
+import { detectCameraAngle } from "./angle.js?v=32";
+// Empat posisi lagi di antara fase-fase itu, dan deretan gambarnya di bawah video.
+import { swingPositions } from "./positions.js?v=32";
+import { photographer, positionStrip } from "./positions-view.js?v=32";
 // Pengukur gerak kamera (untuk video yang direkam dengan kamera dipegang tangan).
-import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=29";
-import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=29";
+import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=32";
+import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=32";
 // Riwayat latihan: penyimpanan (history.js) dan tampilannya (history-view.js).
-import { makeSession, recordSession, isBest, protectHistory } from "./history.js?v=29";
-import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=29";
+import { makeSession, recordSession, isBest, protectHistory } from "./history.js?v=32";
+import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=32";
 // Latihan untuk setiap kekurangan, dan layar untuk membandingkan dua swing.
-import { getDrill } from "./drills.js?v=29";
-import { comparable, showCompare } from "./compare-view.js?v=29";
+import { getDrill } from "./drills.js?v=32";
+import { comparable, showCompare } from "./compare-view.js?v=32";
 // Garis bantu: gambar di atas video yang menunjukkan apa yang diukur sebuah penilaian.
-import { drawGuide, guideColor, guideWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=29";
+import { drawGuide, guideColor, guideWindow, swingWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=32";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=29";
+import { SAMPLES_PER_SECOND, blendPose, sharpenFast } from "./util.js?v=32";
 // Efek tampilan (angka skor yang naik, kertas warna-warni, kalimat saat menunggu).
-import { countUp, confetti, rotateTips } from "./fx.js?v=29";
+import { countUp, confetti, rotateTips } from "./fx.js?v=32";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -91,13 +95,16 @@ const FEW_METRICS = 6;
 // dan paling besar, supaya tidak memboroskan memori di layar yang sangat tajam.
 const MIN_CANVAS_WIDTH = 360;
 const MAX_CANVAS_WIDTH = 1200;
-// Lama gerakan memperbesar ke pemain (dan kembali) saat garis bantu dibuka, dalam milidetik.
+// Lama gerakan memperbesar ke pemain (dan kembali) saat garis bantu atau salah satu posisi
+// swing dibuka, dalam milidetik.
 const ZOOM_MS = 380;
 
 // Berapa lama menunggu sebuah video terbuka, dan menunggu satu lompatan frame, sebelum
 // dianggap gagal (dalam milidetik; 1000 = 1 detik).
 const LOAD_TIMEOUT_MS = 20000;
 const SEEK_TIMEOUT_MS = 3000;
+// Berapa lama paling lama menunggu gambarnya berganti sesudah pindah frame (lihat newPicture).
+const PICTURE_WAIT_MS = 60;
 
 // MediaPipe diambil dari CDN (server file publik di internet), modelnya dari server Google.
 // Nomor versinya dikunci supaya aplikasi tidak rusak kalau MediaPipe berubah nanti.
@@ -153,8 +160,6 @@ const ctx = canvas.getContext("2d");
 const controls = document.getElementById("controls");
 const playButton = document.getElementById("play-button");
 const slowButton = document.getElementById("slow-button");
-const phasesEl = document.getElementById("phases");
-const phaseButtons = phasesEl.querySelectorAll("button");
 const summaryEl = document.getElementById("summary");
 const scoreEl = document.getElementById("score");
 const scoreTitle = document.getElementById("score-title");
@@ -200,6 +205,9 @@ let libraryTries = 0;      // berapa kali library MediaPipe gagal diambil
 let revealed = false;      // skor analisis ini sudah pernah tampil? (perayaannya cukup sekali)
 let guideList = [];        // penilaian video yang tampil, urut seperti di daftar (untuk garis bantu)
 let activeGuide = null;    // garis bantu yang sedang tampil: { metric, verdict }, atau null
+// Deretan 8 gambar di bawah video. Gambar yang diketuk dibuka oleh showMoment (bagian 9).
+const positionNote = document.getElementById("position-note");
+const strip = positionStrip(document.getElementById("positions"), positionNote, (frame) => showMoment(frame));
 
 // KABAR UNTUK PENGGUNA ada di tiga tempat:
 //   - pil kecil di kanan atas : model AI sedang dimuat, siap, atau gagal   → setPill()
@@ -224,7 +232,7 @@ const WAITING_TIPS = [
   "AI menandai 33 titik di tubuhmu, di setiap frame video.",
   "Videomu tidak dikirim ke mana pun. Semuanya dihitung di HP ini.",
   "Tahukah kamu? Pemain profesional butuh waktu 3 kali lebih lama untuk naik daripada turun.",
-  "Sebentar lagi kamu bisa melompat ke Address, Top, Impact, dan Finish.",
+  "Sebentar lagi swing-mu tampil dalam 8 gambar, dari Address sampai Finish.",
   "Biarkan halaman ini tetap terbuka sampai selesai.",
   "Rekaman paling enak dibaca: seluruh badan terlihat, dari kepala sampai kaki.",
 ];
@@ -450,7 +458,7 @@ window.addEventListener("popstate", () => {
 let historyFrom = "start";
 function openHistory(from) {
   historyFrom = from;
-  video.pause();
+  pauseHere();
   showScreen("history");
   showHistory(historyEl);
 }
@@ -481,7 +489,7 @@ refreshStart();
 // ---------- LAYAR 5: bandingkan dua swing ----------
 let closeCompare = null;
 compareButton.addEventListener("click", () => {
-  video.pause();
+  pauseHere();
   showScreen("compare");
   closeCompare = showCompare(compareEl, videos, { sampleTime, frameAt, poseAt, drawSkeleton });
 });
@@ -598,9 +606,12 @@ analyzeButton.addEventListener("click", () => {
     state: "antri", // "antri" → "analisis" → "selesai" (atau "gagal")
     problem: "",    // kalau gagal: alasan singkat, misalnya "Gagal dibuka"
     progress: 0,
-    poses: [],
+    poses: [],   // kerangka setiap frame, sudah dihaluskan (untuk penilaian)
+    drawn: [],   // kerangka yang digambar di atas video (lihat sharpenFast di util.js)
     aspect: 1,   // lebar ÷ tinggi video, diisi saat dianalisis
     phases: null,
+    positions: null, // nomor frame 8 posisi swing
+    pictures: null,  // gambar kecil dari setiap posisi
     detected: null,
     score: null,
     retried: false, // sudah pernah dicoba ulang karena AI-nya error?
@@ -657,6 +668,7 @@ function releasePlayer() {
   activeVideo = null;
   video.removeAttribute("src");
   video.load(); // menyuruh browser benar-benar melepas videonya
+  strip.hide();
   forgetGuides();
   clearCanvas();
 }
@@ -669,7 +681,6 @@ function clearResults() {
   lastShown = null;
   stage.hidden = true;
   controls.hidden = true;
-  phasesEl.hidden = true;
   scoreEl.hidden = true;
   summaryEl.hidden = true;
   compareButton.hidden = true;
@@ -717,7 +728,7 @@ function updateVideoTabs() {
       angle = angleText(entry.detected);
       if (!entry.phases) note = "Swing tidak terdeteksi";
       else if (entry.score) note = `Skor ${entry.score.total}`;
-      else note = "✓ 4 fase · tidak dinilai";
+      else note = "✓ 8 posisi · tidak dinilai";
       warning = !entry.phases;
     }
     entry.tab.querySelector(".video-tab-angle").textContent = angle;
@@ -803,12 +814,12 @@ function loadIntoPlayer(entry) {
   if (cancelLoad) cancelLoad();
   activeVideo = entry;
   video.pause();
+  resting = null; // lompatan di video sebelumnya tidak berlaku lagi
   controls.hidden = true;
-  phasesEl.hidden = true;
+  strip.hide();
   scoreEl.hidden = true;
   forgetGuides();
   zoomTo(WHOLE, { instant: true }); // video baru selalu mulai dari gambar utuh
-  markActivePhase(null);
   clearCanvas();
   stage.hidden = false;
   updateVideoTabs();
@@ -830,11 +841,25 @@ function loadIntoPlayer(entry) {
     video.addEventListener("loadeddata", onLoaded);
     video.addEventListener("error", onError);
     video.src = entry.url;
-    // Di iPhone, video kadang baru mau memuat gambar setelah diputar sebentar.
-    // Video tanpa suara (muted) boleh diputar otomatis, jadi kita putar lalu langsung jeda.
-    video.play().then(() => { if (entry.state === "analisis") video.pause(); }).catch(() => {});
+    // Di iPhone, video kadang baru mau memuat gambar setelah diputar sebentar. Video tanpa
+    // suara (muted) boleh diputar otomatis, jadi kita putar. Untuk analisis, yang menghentikannya
+    // lagi adalah standStill().
+    video.play().catch(() => {});
   });
 }
+
+// Hentikan video yang baru dibuka, sampai benar-benar diam. Menjeda video tepat saat ia mulai
+// berjalan tidak selalu berhasil di Safari: katanya sudah dijeda, padahal gambarnya maju terus,
+// dan AI membaca gambar yang salah. Jadi tunggu dulu sampai videonya memang sudah berjalan
+// (biasanya kurang dari 0,1 detik), baru dijeda.
+async function standStill() {
+  const start = performance.now();
+  while (!video.paused && video.currentTime === 0 && performance.now() - start < 500) await wait(10);
+  video.pause();
+}
+
+// Tunggu sekian milidetik.
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 6. ANALISIS satu video: lompat ke setiap frame, cari posisi tubuh, simpan hasilnya.
 async function analyzeVideo(entry) {
@@ -851,7 +876,8 @@ async function analyzeVideo(entry) {
     failVideo(entry, "Gagal dibuka", `${entry.label} tidak bisa dibuka. Coba video lain (MP4 atau MOV).`);
     return;
   }
-  video.pause();
+  await standStill();
+  if (!stillCurrent()) return;
   // Beberapa file (misalnya hasil rekaman layar tertentu) tidak punya info panjang video, dan
   // file yang isinya hanya suara tidak punya gambar.
   if (!Number.isFinite(video.duration) || video.duration <= 0 || !video.videoWidth) {
@@ -883,7 +909,7 @@ async function analyzeVideo(entry) {
       const time = sampleTime(i);
       if (!(await seekReliably(time, stillCurrent))) return false;
       raw[i] = findBody(time);
-      thumbs[i] = tinyThumbnail();
+      thumbs[i] = lastPicture;
       if (everyView || (keepAllViews && i % COARSE_STEP === 0)) views[i] = cameraView(size);
 
       drawSkeleton(raw[i]); // tampilkan sambil jalan, supaya terlihat prosesnya
@@ -914,12 +940,31 @@ async function analyzeVideo(entry) {
     }
     return true;
   };
+  // Cari kedelapan posisi swing, lalu potret satu per satu untuk deretan gambar di bawah video.
+  // Deretan ini hanya pelengkap: kalau ada yang gagal di sini, skornya tetap keluar.
+  const takePictures = async ({ poses, phases }) => {
+    try {
+      entry.positions = swingPositions(poses, phases);
+      entry.pictures = entry.positions.map(() => null);
+      const shoot = photographer(poses, phases, aspect);
+      for (const [k, frame] of entry.positions.entries()) {
+        if (frame === null) continue; // posisi ini tidak terekam
+        showProgress(title("Memotret swing di"), overallProgress());
+        if (!(await seekReliably(sampleTime(frame), stillCurrent))) return; // "Mulai lagi" ditekan
+        drawSkeleton(poses[frame]);
+        entry.pictures[k] = shoot(video);
+      }
+    } catch (err) {
+      console.warn("Deretan 8 posisi swing tidak lengkap.", err);
+    }
+  };
   // Dari semua yang sudah dibaca sejauh ini: isi frame yang belum dibaca dan frame yang orangnya
   // sekejap tidak terlihat, haluskan, lalu cari fasenya.
   const findPhases = () => {
     const cuts = findCuts(thumbs);
-    const poses = smoothPoses(bridgeMisses(fillGaps(raw), cuts), cuts);
-    return { cuts, poses, phases: findSwingPhases(poses, cuts, aspect) };
+    const read = bridgeMisses(fillGaps(raw), cuts);
+    const poses = smoothPoses(read, cuts);
+    return { cuts, read, poses, phases: findSwingPhases(poses, cuts, aspect) };
   };
 
   let dense = { from: 0, to: total - 1 }; // bagian yang dibaca rapat (bawaan: seluruh video)
@@ -961,10 +1006,15 @@ async function analyzeVideo(entry) {
     dense = { from: 0, to: total - 1 };
   }
 
-  if (found.phases && !(await readMissingViews(found.phases))) return;
+  if (found.phases) {
+    if (!(await readMissingViews(found.phases))) return;
+    await takePictures(found);
+    if (!stillCurrent()) return;
+  }
 
   const cuts = found.cuts;
   entry.poses = found.poses;
+  entry.drawn = sharpenFast(found.read, found.poses, aspect);
   entry.aspect = aspect;
   entry.phases = found.phases;
   entry.detected = detectCameraAngle(entry.poses, entry.aspect, entry.phases);
@@ -982,7 +1032,7 @@ async function analyzeVideo(entry) {
     `(${entry.samplesRead} dari ${total} sampel dibaca, rapat di ${dense.from}–${dense.to}) ` +
     // Data garis bantu (`guide`) tidak ikut ditulis: isinya ratusan titik, bukan untuk dibaca.
     JSON.stringify(
-      { sudut: entry.detected, phases: entry.phases, cuts, skor: entry.score },
+      { sudut: entry.detected, phases: entry.phases, posisi: entry.positions, cuts, skor: entry.score },
       (key, value) => (key === "guide" ? undefined : value)
     )
   );
@@ -1057,7 +1107,7 @@ function showSummary() {
   summaryEl.classList.toggle("reveal", !revealed);
   if (!revealed) {
     revealed = true;
-    window.scrollTo({ top: 0, behavior: "smooth" }); // skornya ada di paling atas
+    window.scrollTo({ top: 0, behavior: scrolling() }); // skornya ada di paling atas
     countUp(summaryEl.querySelector(".ring"), combined.total);
     if (!few && (saved.best || combined.total >= 70)) confetti();
   }
@@ -1109,8 +1159,9 @@ function fillFocus(box, focus, main) {
       <span></span>
     </div>`;
   box.querySelector(".main-issue b").textContent = main.short;
+  const when = whenOf(main);
   box.querySelector(".main-issue span").textContent =
-    `Saat ${PHASE_NAMES[main.phase] || main.phase} · memotong skor ${main.penalty} poin. Latih ini dulu.`;
+    `${when[0].toUpperCase()}${when.slice(1)} · memotong skor ${main.penalty} poin. Latih ini dulu.`;
   const rest = focus.filter((name) => name !== main.short);
   if (!rest.length) return;
   const title = document.createElement("div");
@@ -1146,7 +1197,7 @@ function showScore(entry) {
     item.className = "metric";
     item.textContent = entry.detected && entry.detected.angle === "atas"
       ? "Video dari atas belum bisa dinilai: saat downswing tangan bergerak menjauhi kamera, " +
-        "jadi gerakannya tidak terlihat jelas. Fase swing tetap bisa dilihat."
+        "jadi gerakannya tidak terlihat jelas. Posisi swing-nya tetap bisa dilihat di atas."
       : "Belum ada yang bisa diukur dari video ini.";
     scoreList.appendChild(item);
     return;
@@ -1214,6 +1265,9 @@ function groupColor(group) {
 }
 
 const PHASE_NAMES = { address: "Address", top: "Top", impact: "Impact", finish: "Finish" };
+// Kapan sebuah penilaian diukur: "saat Top", atau tulisannya sendiri (when di score.js) kalau
+// momennya bukan salah satu dari empat itu.
+const whenOf = (metric) => metric.when || `saat ${PHASE_NAMES[metric.phase] || metric.phase}`;
 
 // Tombol kecil "Lihat garisnya saat Top": lompat ke momen itu, gambar garis bantunya di atas
 // video, dan gulir ke videonya.
@@ -1221,7 +1275,7 @@ function seeButton(metric) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "see-button";
-  button.textContent = `▶ Lihat ${metric.guide ? "garisnya " : ""}saat ${PHASE_NAMES[metric.phase] || metric.phase}`;
+  button.textContent = `▶ Lihat ${metric.guide ? "garisnya " : ""}${whenOf(metric)}`;
   button.addEventListener("click", () => showGuide(metric));
   return button;
 }
@@ -1244,24 +1298,22 @@ function showGuide(metric, { scroll = true } = {}) {
   const phases = activeVideo && activeVideo.phases;
   if (!phases) return;
   if (!metric.guide) {
-    jumpToPhase(metric.phase);
+    showMoment(phases[metric.phase]);
     return;
   }
   activeGuide = { metric, verdict: verdictOf(metric) };
   fillGuideNote();
   updateGuideUi();
-  video.pause();
   // Perbesar ke pemain (kalau pemainnya kecil di gambar), supaya garisnya terbaca.
   const moment = poseAt(activeVideo.poses, sampleTime(metric.guide.at));
   zoomTo(guideWindow(metric.guide, moment, activeVideo.aspect));
-  // Tombol fase hanya menyala kalau momennya memang tepat di fase itu.
-  markActivePhase(metric.guide.at === phases[metric.phase] ? metric.phase : null);
+  strip.mark(metric.guide.at); // menyala hanya kalau momennya memang salah satu dari 8 posisi
   const time = sampleTime(metric.guide.at);
   // Sudah di frame itu: tinggal digambar. Kalau belum, lompat dulu; kerangka dan garisnya
   // digambar begitu frame itu siap (peristiwa "seeked").
-  if (Math.abs(video.currentTime - time) < 0.001 && !video.seeking) drawFrameAt(time);
-  else video.currentTime = time;
-  if (scroll) stage.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (resting === time && !video.seeking) drawFrameAt(time);
+  else jumpTo(time);
+  if (scroll) stage.scrollIntoView({ behavior: scrolling(), block: "start" });
 }
 
 // Tutup garis bantu dan gambar ulang kerangka seperti biasa.
@@ -1269,8 +1321,8 @@ function clearGuide() {
   if (!activeGuide) return;
   activeGuide = null;
   updateGuideUi();
-  zoomTo(WHOLE); // kembali ke gambar utuh
-  if (video.paused) drawFrameAt(video.currentTime);
+  zoomTo(restView());
+  if (video.paused) drawFrameAt(shownTime);
 }
 
 // Video diganti atau penilaian dibuat ulang: daftar garis bantu yang lama dibuang, dan kalau
@@ -1280,19 +1332,27 @@ function forgetGuides() {
   guideList = [];
   activeGuide = null;
   updateGuideUi();
-  zoomTo(WHOLE);
-  if (wasShowing && video.paused) drawFrameAt(video.currentTime);
+  zoomTo(restView());
+  if (wasShowing && video.paused) drawFrameAt(shownTime);
+}
+
+// Bagian gambar yang tampil selama tidak ada garis bantu: diperbesar ke pemain kalau salah satu
+// dari 8 posisi sedang dibuka, selain itu gambar utuh.
+function restView() {
+  if (!activeVideo || !strip.marked()) return WHOLE;
+  return swingWindow(activeVideo.poses, activeVideo.phases, activeVideo.aspect);
 }
 
 // ---------- MEMPERBESAR KE PEMAIN ----------
-// Selama garis bantu tampil, gambarnya diperbesar ke pemain (jendelanya dihitung guideWindow
-// di guide-view.js). Yang diperbesar hanya VIDEONYA, lewat CSS. Kerangka dan garis bantu
-// tetap digambar di kanvas seukuran layar, di posisi yang sudah disesuaikan dengan jendela
-// itu. Dengan begitu garis dan hurufnya tetap tajam dan tidak ikut menebal.
+// Selama garis bantu tampil atau salah satu posisi swing dibuka, gambarnya diperbesar ke pemain
+// (jendelanya dihitung di guide-view.js). Yang diperbesar hanya VIDEONYA, lewat CSS. Kerangka
+// dan garis bantu tetap digambar di kanvas seukuran layar, di posisi yang sudah disesuaikan
+// dengan jendela itu. Dengan begitu garis dan hurufnya tetap tajam dan tidak ikut menebal.
 let view = WHOLE;      // bagian gambar yang sedang ditampilkan
 let zoomFrame = null;  // nomor permintaan animasi yang sedang berjalan (null = tidak ada)
 let shownTime = 0;     // waktu video dari frame yang terakhir digambari kerangkanya
 const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const scrolling = () => (calmMotion.matches ? "auto" : "smooth"); // cara menggulir halaman
 
 function applyView() {
   // translate(...) memakai persen dari ukuran video itu sendiri, jadi tetap benar walaupun
@@ -1333,12 +1393,11 @@ function zoomTo(target, { instant = false } = {}) {
   zoomFrame = requestAnimationFrame(step);
 }
 
-// Di bawah video hanya ada SATU dari dua hal ini: tombol "Lihat garis bantu", atau
-// keterangan garis yang sedang tampil.
+// Yang tampil hanya SATU dari dua hal ini: tombol "Lihat garis bantu", atau keterangan garis
+// yang sedang digambar.
 function updateGuideUi() {
   guideOpen.hidden = Boolean(activeGuide) || !guideList.length || scoreEl.hidden;
   guideNote.hidden = !activeGuide;
-  stage.classList.toggle("guided", Boolean(activeGuide)); // video sedikit mengecil (style.css)
   guideCount.textContent = `${guideList.length} penilaian`;
 }
 
@@ -1500,7 +1559,7 @@ for (const button of handedButtons) {
 // Tampilkan tombol-tombol, lalu putar video dari awal.
 function startPlayback() {
   controls.hidden = false;
-  phasesEl.hidden = !activeVideo.phases;
+  if (activeVideo.positions) strip.show(activeVideo.positions, activeVideo.pictures);
   setSlow(false);
   video.currentTime = 0;
   video.play().catch(() => updatePlayButton());
@@ -1571,7 +1630,10 @@ async function seekReliably(time, stillCurrent) {
     // Percobaan ulang digeser 1 milidetik, supaya browser benar-benar melompat lagi.
     const ready = await seekTo(time + tries * 0.001);
     if (!stillCurrent()) return false;
-    if (ready) return true;
+    if (ready) {
+      await newPicture();
+      return stillCurrent();
+    }
     if (document.hidden) {
       progressTitle.textContent = "Dijeda. Buka lagi halaman ini untuk melanjutkan.";
       await untilVisible();
@@ -1581,6 +1643,24 @@ async function seekReliably(time, stillCurrent) {
     }
   }
   throw new Error(`Video macet di detik ${time.toFixed(2)}: browser tidak bisa menampilkan frame itu.`);
+}
+
+// Tunggu sampai gambarnya benar-benar berganti. Di Safari kabar "seeked" sering datang sekejap
+// (±10 milidetik) SEBELUM gambar barunya siap, dan AI membaca gambar yang sebelumnya: kira-kira
+// dua kali dalam satu analisis. Karena itu dulu skor video yang sama bisa berbeda-beda.
+// Caranya: bandingkan dengan gambar terakhir, sampai berbeda. (Kalau sampai batas waktunya tetap
+// sama, gambarnya memang sama, misalnya di video yang hanya punya 24 gambar per detik.)
+let lastPicture = null; // gambar kecil dari frame yang terakhir dibaca
+
+async function newPicture() {
+  const before = lastPicture;
+  const start = performance.now();
+  while (true) {
+    lastPicture = tinyThumbnail();
+    if (!before || thumbnailDifference(before, lastPicture) > 0) return;
+    if (performance.now() - start > PICTURE_WAIT_MS) return;
+    await wait(4);
+  }
 }
 
 // Menunggu sampai halaman terlihat lagi di layar.
@@ -1764,11 +1844,22 @@ function poseAt(poses, time) {
   return blendPose(a, b, Math.min(1, position - i));
 }
 
-// 9. Tombol Putar/Jeda, gerak lambat, dan tombol fase.
+// 9. Tombol Putar/Jeda, gerak lambat, dan 8 posisi swing.
 playButton.addEventListener("click", () => {
+  if (!video.paused) {
+    pauseHere();
+    return;
+  }
+  // Sudah di ujung video (misalnya posisi Finish sedang dibuka): putar lagi dari awal. Semuanya
+  // dikembalikan ke awal dulu, supaya tetap cocok kalau browser menolak memutarnya.
+  if (video.duration - video.currentTime < 0.1) {
+    jumpTo(0);
+    strip.start(0);
+    clearGuide();
+    zoomTo(WHOLE);
+  }
   // play() bisa ditolak browser (misalnya videonya belum siap); itu bukan masalah besar.
-  if (video.paused) video.play().catch(() => updatePlayButton());
-  else video.pause();
+  video.play().catch(() => updatePlayButton());
 });
 
 slowButton.addEventListener("click", () => setSlow(video.playbackRate !== 0.25));
@@ -1782,39 +1873,54 @@ function updatePlayButton() {
   playButton.textContent = video.paused ? "Putar" : "Jeda";
 }
 video.addEventListener("play", () => {
+  if (video.paused) return; // sudah dijeda lagi sebelum kabar ini sampai
   updatePlayButton();
-  markActivePhase(null); // video berjalan lagi, jadi tidak sedang di satu fase
-  clearGuide();          // garis bantu hanya berlaku untuk satu momen yang diam
+  // Garis bantu dan posisi swing hanya berlaku untuk satu momen yang diam. Video berjalan lagi:
+  // keduanya ditutup, dan gambarnya kembali utuh.
+  resting = null;
+  strip.start(frameAt(video.currentTime));
+  clearGuide();
+  zoomTo(WHOLE);
 });
 video.addEventListener("pause", updatePlayButton);
-video.addEventListener("ended", updatePlayButton);
+video.addEventListener("ended", () => {
+  updatePlayButton();
+  if (!strip.marked()) strip.mark(null); // habis diputar: tidak ada lagi yang ditandai
+});
 
-// Tombol fase: jeda video, lalu lompat ke frame fase itu.
+// Buka satu momen swing: jeda video, lompat ke frame itu, dan perbesar ke pemainnya. Dipakai
+// deretan 8 gambar, dan tombol "Lihat saat ..." untuk penilaian yang tidak punya garis bantu.
 // sampleTime() mengubah nomor frame menjadi waktu video dalam detik.
-for (const button of phaseButtons) {
-  button.addEventListener("click", () => {
-    jumpToPhase(button.dataset.phase);
-  });
-}
-
-function jumpToPhase(name) {
-  const phases = activeVideo && activeVideo.phases;
-  if (!phases) return;
+function showMoment(frame) {
+  if (!activeVideo || !activeVideo.phases) return;
   clearGuide();
-  video.pause();
-  video.currentTime = sampleTime(phases[name]);
-  markActivePhase(name);
-  stage.scrollIntoView({ behavior: "smooth", block: "start" });
+  jumpTo(sampleTime(frame));
+  strip.mark(frame);
+  zoomTo(restView());
+  // Videonya ditaruh di atas layar, supaya deretan gambar dan keterangannya ikut terlihat.
+  stage.scrollIntoView({ behavior: scrolling(), block: "start" });
 }
 
-function markActivePhase(name) {
-  for (const button of phaseButtons) markActive(button, button.dataset.phase === name);
+// Jeda videonya, lalu lompat ke sebuah momen. Selama diam di situ, kerangkanya digambar persis
+// untuk momen itu.
+let resting = null; // waktu momen itu; null = videonya berjalan
+
+function jumpTo(time) {
+  video.pause();
+  resting = time;
+  video.currentTime = time;
+}
+
+// Berhenti tepat di gambar yang terakhir digambari kerangkanya. Kalau hanya dijeda, videonya
+// kadang masih maju satu gambar lagi, dan kerangkanya tertinggal.
+function pauseHere() {
+  if (!video.paused) jumpTo(resting ?? shownTime);
 }
 
 // 10. Menggambar kerangka yang tersimpan untuk frame yang sedang tampil di layar.
 //     Kerangka hanya digambar ulang kalau gambarnya memang BERUBAH:
 //       - saat video diputar: sekali untuk setiap frame baru (putaran di bawah);
-//       - saat video dijeda : sekali saja setiap kali pindah ke frame lain (peristiwa "seeked").
+//       - saat video dijeda : sekali saja setiap kali pindah ke frame lain.
 //     Dulu kerangka digambar ulang 60 kali per detik walaupun video diam, yang memboroskan
 //     baterai tanpa mengubah apa pun di layar.
 function drawFrameAt(time) {
@@ -1828,8 +1934,9 @@ function drawFrameAt(time) {
   const guide = activeGuide && activeGuide.metric.guide;
   const onMoment = guide && Math.abs(time - sampleTime(guide.at)) < 1.5 / SAMPLES_PER_SECOND;
   shownTime = time;
+  // Garis bantu dihitung dari kerangka yang dihaluskan, jadi di sana kerangkanya juga yang itu.
+  let pose = poseAt(guide ? activeVideo.poses : activeVideo.drawn, time);
   // Kalau gambarnya sedang diperbesar, kerangka dan garisnya digambar lewat jendela yang sama.
-  let pose = poseAt(activeVideo.poses, time);
   if (pose && view.zoom !== 1) {
     pose = pose.map((p) => {
       const [x, y] = throughWindow(view, p.x, p.y);
@@ -1840,15 +1947,21 @@ function drawFrameAt(time) {
   if (onMoment) drawGuide(ctx, zoomGuide(guide, view), canvas.width, canvas.height, activeGuide.verdict);
 }
 
-// Putaran saat video diputar. Safari & Chrome bisa memberi tahu waktu persis frame yang
-// tampil (requestVideoFrameCallback → mediaTime); browser lain memakai requestAnimationFrame.
+// Putaran saat video diputar. Browser memberi kabar setiap kali sebuah gambar benar-benar tampil,
+// lengkap dengan waktu gambar itu (requestVideoFrameCallback → mediaTime). Jam videonya sendiri
+// (currentTime) hanya dipakai kalau kabar itu tidak ada: di Safari jam itu bisa sampai 5 frame
+// lebih maju daripada gambarnya, dan kerangkanya jadi tidak di badan pemain.
 const hasFrameCallback = "requestVideoFrameCallback" in video;
 let pendingFrame = null; // nomor permintaan frame berikutnya (supaya putaran tidak dobel)
 
 function renderLoop(now, frameInfo) {
   pendingFrame = null;
-  drawFrameAt(frameInfo ? frameInfo.mediaTime : video.currentTime);
-  if (!video.paused && !video.ended) scheduleNextFrame(); // berhenti sendiri saat dijeda
+  // Gambar yang mulai tampil di mediaTime dibaca AI sepertiga frame kemudian (lihat sampleTime).
+  const time = resting ?? (frameInfo ? sampleTime(frameInfo.mediaTime * SAMPLES_PER_SECOND) : video.currentTime);
+  drawFrameAt(time);
+  if (video.paused || video.ended) return; // berhenti sendiri saat dijeda
+  strip.follow(frameAt(time)); // tandai posisi yang baru dilewati
+  scheduleNextFrame();
 }
 
 function scheduleNextFrame() {
@@ -1861,9 +1974,9 @@ function scheduleNextFrame() {
     : requestAnimationFrame(() => renderLoop());
 }
 video.addEventListener("play", scheduleNextFrame);
-// Dijeda, pindah frame (tombol fase), atau video selesai: gambar sekali untuk frame itu.
-for (const event of ["seeked", "pause", "ended"]) {
-  video.addEventListener(event, () => drawFrameAt(video.currentTime));
+// Pindah frame, atau video selesai: gambar sekali untuk frame itu.
+for (const event of ["seeked", "ended"]) {
+  video.addEventListener(event, () => drawFrameAt(resting ?? video.currentTime));
 }
 
 // 11. Gambar kerangka. Setiap titik punya x dan y dari 0 sampai 1 (bagian dari lebar

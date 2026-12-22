@@ -4,7 +4,7 @@
 // Setiap baris hijau = lulus, merah = gagal. Jalankan lagi setiap kali phases.js diubah,
 // supaya ketahuan kalau perubahan itu merusak sesuatu yang tadinya sudah benar.
 //
-// Ada lima kelompok tes:
+// Ada enam kelompok tes:
 //   1. Swing BUATAN: gerakan tangan yang kita karang sendiri, jadi jawabannya pasti.
 //   2. Video ASLI: angka posisi tubuh dari tiga video sungguhan (folder data/). Yang disimpan
 //      hanya ANGKA posisi 6 titik tubuh per frame, bukan videonya. Hasilnya dibandingkan
@@ -14,6 +14,8 @@
 //   4. DUA TAHAP: aplikasi membaca video secara kasar dulu (1 dari setiap 3 frame), lalu
 //      rapat hanya di sekitar swing. Hasilnya harus sama dengan membaca semua frame.
 //   5. FRAME KOSONG: AI kadang sekejap tidak melihat pemainnya. Hasilnya harus tetap sama.
+//   6. GAMBAR LEBIH SEDIKIT: banyak kamera merekam 24 atau 25 gambar per detik, bukan 30.
+//      Momennya harus tetap ketemu di tempat yang benar.
 
 // `h` = alat bantu dari helper.js. `fresh` = tambahan "?t=..." supaya browser selalu
 // mengambil phases.js yang terbaru, bukan salinan lama.
@@ -90,6 +92,20 @@ export default async function run(h, fresh) {
       found.push(tempo.toFixed(1));
     }
     return `tempo ${found.join(", ")} (harapan 2,0 lalu 3,7 lalu 5,3)`;
+  });
+
+  test("Buatan: tangan yang tidak pernah berhenti sesudah Finish", () => {
+    // Follow-through-nya sampai di atas, lalu tangannya langsung turun lagi pelan-pelan. Finish =
+    // titik terjauhnya, dan baru dianggap terekam kalau videonya masih berjalan setengah detik.
+    const path = swingPath().slice(0, 72); // sampai Impact
+    const steady = (t) => t;
+    for (const [after, recorded] of [[8, false], [12, false], [18, true], [30, true]]) {
+      const down = h.move(h.FINISH, { x: 0.45, y: 0.95 }, 30, steady).slice(0, after);
+      const got = findSwingPhases(toPoses([...path, ...h.move(h.ADDRESS, h.FINISH, 10, steady), ...down]));
+      if (!got) throw new Error("swing tidak terdeteksi");
+      expectNear(`Finish (${after} frame lagi)`, got.finish, 81, 1);
+      expectEqual(`terekam (${after} frame lagi)`, got.finished, recorded);
+    }
   });
 
   test("Buatan: tangan diam terus → tidak ada swing", () => {
@@ -353,6 +369,7 @@ export default async function run(h, fresh) {
         const got = findSwingPhases(data.poses, [], data.aspek);
         const after = (got.finish - got.impact) / data.sampelPerDetik;
         if (!(after >= 0.2 && after <= 0.8)) throw new Error(`Finish ${round(after)} detik setelah Impact`);
+        expectEqual("tangannya sudah berhenti di sana", got.finished, true);
         return `Finish ${round(after)} detik setelah Impact`;
       });
 
@@ -365,6 +382,25 @@ export default async function run(h, fresh) {
         checkOneMissing(data.poses, data.aspek));
       test(`${label}, data "${variant}": tangan yang macet satu frame tidak menghasilkan downswing yang mustahil`, () =>
         checkStuckHands(data.poses, data.aspek));
+
+      // ---------- 6. GAMBAR LEBIH SEDIKIT ----------
+      test(`${label}, data "${variant}": tetap tepat di video 24 dan 25 gambar per detik`, () => {
+        const full = findSwingPhases(data.poses, [], data.aspek);
+        let late = 0;
+        for (const fps of [24, 25]) {
+          for (let shift = 0; shift < 1; shift += 1 / 16) {
+            const got = findSwingPhases(h.fewerPictures(data.poses, fps, shift), [], data.aspek);
+            if (!sameSwing(got, data, truth)) throw new Error(`${fps} gambar per detik: memilih momen yang salah`);
+            // Gambar yang tampil rata-rata sudah berumur 0,02 detik, jadi Impact juga terlihat
+            // sedikit lebih lambat.
+            expectNear("Impact", data.seconds(got.timing.impact), truth.impact + 0.02, 0.04);
+            // Finish pernah baru ketemu dua detik kemudian, karena gerakannya tampak tersendat.
+            expectNear("Finish", got.finish, full.finish, 4);
+            late = Math.max(late, Math.abs(got.finish - full.finish));
+          }
+        }
+        return `Finish paling jauh bergeser ${late} frame`;
+      });
     }
   }
 }

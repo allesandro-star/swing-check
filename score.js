@@ -49,7 +49,7 @@ import {
   SAMPLES_PER_SECOND, median, moveShapes,
   NOSE, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST,
   L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=29";
+} from "./util.js?v=32";
 
 // Nomor cara menilai. Naikkan kalau cara menghitung skor berubah sehingga skor lama tidak
 // sebanding lagi dengan skor baru. Riwayat (history.js) hanya membandingkan sesi yang
@@ -80,6 +80,7 @@ const CAMERA_WARN = 0.3;
 
 // poses   = kerangka per frame
 // phases  = { address, top, impact, finish } (nomor frame), plus `timing` (waktu lebih teliti)
+//           dan `finished` (false = videonya habis sebelum ayunannya selesai)
 // angle   = hasil detectCameraAngle (kita pakai angle.angle: "samping", "depan", ...)
 // aspect  = lebar ÷ tinggi video
 // options = { fps, handed, camera }
@@ -365,6 +366,7 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
       ideal: "di atas 145° (180° = lurus)",
       score: rangeScore(armAfter, 145, 180, 100, 180),
       phase: "impact",
+      when: "sesudah Impact", // garisnya beberapa frame sesudah Impact, bukan tepat di Impact
       drill: "chicken-wing",
       tip: "Siku depan menekuk dan 'keluar' setelah Impact (chicken wing). Biasanya karena badan berhenti berputar. Teruskan putaran badan ke arah target dan biarkan kedua lengan memanjang setelah bola.",
       // Slice melengkung ke kanan untuk pegolf kanan, dan ke kiri untuk pegolf kidal.
@@ -602,6 +604,7 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
         experimental: true,
         tag: "Eksperimental",
         phase: "top",
+        when: "saat downswing", // garisnya di tengah downswing, bukan di Top
         drill: "over-the-top",
         tip: "Tangan turun lebih ke luar (ke arah bola) daripada saat naik: over the top. Ini penyebab utama slice dan pull. Mulai downswing dengan pinggul, biarkan tangan 'jatuh' dulu ke bawah sebelum berputar.",
         explain: "Ayunan yang turun dari dalam membuat stik datang ke bola dengan jalur yang benar.",
@@ -1045,39 +1048,42 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
       },
     });
 
-    const leadAnkle =
-      (finish[L_ANKLE].x - finish[R_ANKLE].x) * toTarget > 0 ? finish[L_ANKLE] : finish[R_ANKLE];
-    const hipF = mid(finish[L_HIP], finish[R_HIP]);
-    const overLead = Math.abs(hipF.x - leadAnkle.x) / shoulderWidth;
-    metrics.push({
-      name: "Berat badan di kaki depan saat Finish",
-      short: "Finish di kaki belakang",
-      value: `pinggul ${percent(overLead)} lebar bahu dari kaki depan`,
-      ideal: "di bawah 30%",
-      score: rangeScore(overLead, 0, 0.3, 0, 1),
-      phase: "finish",
-      drill: "finish-depan",
-      tip: "Saat Finish, badan belum berada di atas kaki depan. Selesaikan ayunan dengan badan menghadap target, berdiri di kaki depan.",
-      explain: "Finish yang seimbang di kaki depan menandakan berat badan berpindah dengan benar.",
-      guide: {
-        at: phases.finish,
-        legend: [
-          ["ref", "garis tegak di atas kaki depan"],
-          ["now", "pinggulmu saat Finish"],
-          ["ideal", "pinggul sebaiknya di sini"],
-        ],
-        shapes: [
-          band(
-            P({ x: leadAnkle.x - shoulderWidth * 0.3, y: hipF.y - shoulderWidth * 0.4 }),
-            P({ x: leadAnkle.x + shoulderWidth * 0.3, y: hipF.y + shoulderWidth * 0.4 })
-          ),
-          upright(leadAnkle.x, leadAnkle.y, leadAnkle.y - hipF.y + shoulderWidth * 0.4, 0, "ref"),
-          line(P({ x: leadAnkle.x, y: hipF.y }), P(hipF), "now"),
-          dot(P(hipF), "now"),
-          label(P({ x: leadAnkle.x, y: hipF.y - shoulderWidth * 0.4 }), `jarak ${percent(overLead)}`, [0, -1]),
-        ],
-      },
-    });
+    // Videonya habis selagi tangannya masih berayun: Finish-nya tidak terekam, jadi tidak dinilai.
+    if (phases.finished !== false) {
+      const leadAnkle =
+        (finish[L_ANKLE].x - finish[R_ANKLE].x) * toTarget > 0 ? finish[L_ANKLE] : finish[R_ANKLE];
+      const hipF = mid(finish[L_HIP], finish[R_HIP]);
+      const overLead = Math.abs(hipF.x - leadAnkle.x) / shoulderWidth;
+      metrics.push({
+        name: "Berat badan di kaki depan saat Finish",
+        short: "Finish di kaki belakang",
+        value: `pinggul ${percent(overLead)} lebar bahu dari kaki depan`,
+        ideal: "di bawah 30%",
+        score: rangeScore(overLead, 0, 0.3, 0, 1),
+        phase: "finish",
+        drill: "finish-depan",
+        tip: "Saat Finish, badan belum berada di atas kaki depan. Selesaikan ayunan dengan badan menghadap target, berdiri di kaki depan.",
+        explain: "Finish yang seimbang di kaki depan menandakan berat badan berpindah dengan benar.",
+        guide: {
+          at: phases.finish,
+          legend: [
+            ["ref", "garis tegak di atas kaki depan"],
+            ["now", "pinggulmu saat Finish"],
+            ["ideal", "pinggul sebaiknya di sini"],
+          ],
+          shapes: [
+            band(
+              P({ x: leadAnkle.x - shoulderWidth * 0.3, y: hipF.y - shoulderWidth * 0.4 }),
+              P({ x: leadAnkle.x + shoulderWidth * 0.3, y: hipF.y + shoulderWidth * 0.4 })
+            ),
+            upright(leadAnkle.x, leadAnkle.y, leadAnkle.y - hipF.y + shoulderWidth * 0.4, 0, "ref"),
+            line(P({ x: leadAnkle.x, y: hipF.y }), P(hipF), "now"),
+            dot(P(hipF), "now"),
+            label(P({ x: leadAnkle.x, y: hipF.y - shoulderWidth * 0.4 }), `jarak ${percent(overLead)}`, [0, -1]),
+          ],
+        },
+      });
+    }
   }
 
   for (const m of metrics) {
@@ -1185,8 +1191,8 @@ export function totalScore(metrics) {
 
 // SATUKAN UKURAN DARI BEBERAPA VIDEO. Ukuran yang sama di dua video dirata-rata menjadi satu,
 // supaya kesalahan yang sama tidak memotong skor dua kali. Yang eksperimental dibuang.
-// `list` = daftar hasil scoreSwing. Hasilnya daftar ukuran { name, short, phase, score, weight,
-// penalty }, masing-masing hanya sekali.
+// `list` = daftar hasil scoreSwing. Hasilnya daftar ukuran { name, short, phase, when, score,
+// weight, penalty }, masing-masing hanya sekali.
 export function mergeMetrics(list) {
   const groups = new Map(); // nama ukuran → ukuran itu dari setiap video
   for (const m of list.flatMap((s) => s.metrics)) {
@@ -1196,9 +1202,9 @@ export function mergeMetrics(list) {
   }
   return [...groups.values()].map((same) => {
     // Nama kesalahannya diambil dari video yang nilainya paling rendah.
-    const { name, short, phase, weight = 1 } = same.reduce((a, b) => (b.score < a.score ? b : a));
+    const { name, short, phase, when, weight = 1 } = same.reduce((a, b) => (b.score < a.score ? b : a));
     const score = Math.round(same.reduce((sum, m) => sum + m.score, 0) / same.length);
-    return { name, short, phase, score, weight, penalty: penaltyOf({ score, weight }) };
+    return { name, short, phase, when, score, weight, penalty: penaltyOf({ score, weight }) };
   });
 }
 

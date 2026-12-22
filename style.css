@@ -688,14 +688,20 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 /* Kotak tempat video dan kanvas.
    --ar adalah perbandingan lebar/tinggi video; app.js mengisinya setelah video dimuat.
    Kotaknya dibuat persis seukuran bentuk video, supaya kanvas menutupinya dengan pas.
-   Lebarnya selebar layar, tapi tidak pernah lebih tinggi dari 70% tinggi layar.
+   Lebarnya selebar layar, tapi tidak pernah lebih tinggi dari 60% tinggi layar, supaya
+   deretan 8 posisi di bawahnya terlihat bersama videonya. Di HP yang pendek (iPhone SE) masih
+   dikurangi lagi: svh = tinggi layar yang benar-benar terlihat saat bilah alamat Safari tampil,
+   dikurangi tempat untuk yang di atasnya (--above) dan di bawahnya (--below).
    scroll-margin-top: saat aplikasi menggulir ke video, sisakan ruang untuk bagian atas
    yang menempel, supaya videonya tidak tertutup. */
 .stage {
   --ar: 0.5625;
+  --above: calc(66px + env(safe-area-inset-top)); /* bagian atas yang menempel */
+  --below: 208px; /* deretan 8 posisi dan keterangannya */
+  --screen: 100vh; /* tinggi layar di Safari lama, yang belum mengenal svh */
   position: relative;
   align-self: center;
-  width: min(100%, calc(70vh * var(--ar)));
+  width: min(100%, calc(min(60vh, max(240px, var(--screen) - var(--above) - var(--below))) * var(--ar)));
   aspect-ratio: var(--ar);
   background: #111;
   border-radius: 20px;
@@ -704,13 +710,9 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
      melewati kotak ini tetap terpotong mengikuti sudut bulatnya, juga di Safari. */
   isolation: isolate;
   box-shadow: var(--lift);
-  scroll-margin-top: calc(66px + env(safe-area-inset-top));
+  scroll-margin-top: var(--above);
 }
-/* Selama garis bantu tampil (.guided, dipasang app.js), videonya dikecilkan sedikit supaya
-   keterangan di bawahnya ikut terlihat tanpa menggulir. Gerakan halusnya (transition) sengaja
-   hanya dipasang di sini, bukan di .stage: app.js mengukur lebar kotak ini begitu video
-   dimuat, dan ukuran itu harus langsung benar, bukan ukuran yang sedang berubah. */
-.stage.guided { width: min(100%, calc(60vh * var(--ar))); transition: width 0.3s var(--glide); }
+@supports (height: 100svh) { .stage { --screen: 100svh; } }
 
 /* Video dan kanvas sama-sama memenuhi kotak, bertumpuk */
 .stage video,
@@ -720,9 +722,10 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   width: 100%;
   height: 100%;
 }
-/* Saat garis bantu tampil, app.js memperbesar video ke pemain dengan transform. Titik
-   pangkalnya (transform-origin) sudut kiri-atas, supaya hitungannya sama dengan hitungan
-   di kanvas. Kanvasnya sendiri tidak diperbesar: garisnya digambar ulang di posisi baru. */
+/* Saat garis bantu atau salah satu posisi swing dibuka, app.js memperbesar video ke pemain
+   dengan transform. Titik pangkalnya (transform-origin) sudut kiri-atas, supaya hitungannya
+   sama dengan hitungan di kanvas. Kanvasnya sendiri tidak diperbesar: garisnya digambar
+   ulang di posisi baru. */
 .stage video { object-fit: fill; transform-origin: 0 0; }
 /* Kanvas ada di atas, tapi ketukan tetap tembus ke bawahnya */
 .stage canvas { pointer-events: none; }
@@ -761,8 +764,105 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 }
 @keyframes scan { from { transform: translateY(-100%); } to { transform: translateY(385%); } }
 
+/* ---------- 8 POSISI SWING ---------- */
+/* Deretan gambar di bawah video, satu untuk setiap momen swing (dibuat positions-view.js).
+   Di HP deretannya digeser ke samping. Lebar gambarnya dihitung supaya selalu terlihat 4,45
+   gambar: yang kelima terpotong, tanda bahwa masih ada lanjutannya. */
+.positions {
+  position: relative; /* letak setiap gambar dihitung dari sini saat deretannya digeser */
+  display: grid;
+  grid-auto-flow: column;
+  /* Paling sempit 4 kali ukuran huruf (rem = huruf halaman, em = huruf di sini), supaya namanya
+     tidak bertumpuk kalau pengguna memperbesar hurufnya */
+  grid-auto-columns: max(calc((100vw - 18px) / 4.45 - 8px), 4rem, 4em);
+  gap: 8px;
+  margin: 0 -18px; /* sampai ke tepi layar */
+  padding: 4px 18px;
+  overflow: auto hidden; /* geser ke samping boleh, ke atas-bawah tidak */
+  scrollbar-width: none;
+}
+.positions::-webkit-scrollbar { display: none; }
+.positions button {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  border-radius: 12px; /* bentuk garis fokus keyboard */
+  background: none;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  transition: transform 0.15s var(--bounce), color 0.2s;
+  animation: rise 0.5s var(--glide) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms); /* muncul bergiliran dari kiri */
+}
+.positions button:active { transform: scale(0.95); }
+.position-photo {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 4;
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--deep), var(--deep-2));
+  box-shadow: 0 0 0 0 var(--gold), var(--shadow);
+  overflow: hidden;
+  transition: box-shadow 0.2s;
+}
+.position-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Nomor urut di sudut gambar */
+.position-photo b {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  min-width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  background: rgba(16, 39, 31, 0.78);
+  color: var(--cream);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 19px;
+  transition: background 0.2s, color 0.2s;
+}
+/* "Tidak terekam": videonya berhenti sebelum posisi ini */
+.position-photo i { display: none; position: absolute; inset: auto 4px 10px; color: var(--mint); font-style: normal; font-weight: 500; }
+.positions button:disabled { cursor: default; }
+.positions button:disabled .position-photo { box-shadow: none; }
+.positions button:disabled .position-photo i { display: block; }
+/* Bingkai emas: posisi yang sedang dibuka, atau yang baru dilewati saat video diputar */
+.positions .active { color: var(--ink); }
+.positions .active .position-photo { box-shadow: 0 0 0 3px var(--gold), var(--shadow); }
+.positions .active b { background: var(--gold); color: var(--deep); }
+/* Keterangan posisi yang dibuka. Tingginya selalu cukup untuk dua baris, supaya yang ada di
+   bawahnya tidak naik-turun setiap kali kalimatnya berganti. */
+.position-note {
+  min-height: 2.8em;
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance; /* dua baris yang sama panjang, bukan satu kata sendirian */
+}
+.position-note b { color: var(--ink); font-weight: 600; }
+/* Di layar Hasil pada HP, di dalam browser, bagian atasnya (logo) ikut tergulir. Dengan begitu
+   video, deretan 8 posisi, dan keterangannya muat bersama di layar iPhone. Aplikasi yang dipasang
+   di layar utama punya tempat lebih, dan di sana bagian atas itu jadi alas untuk jam dan baterai. */
+@media (max-width: 559px) and (display-mode: browser) {
+  body[data-screen="result"] .topbar { position: static; }
+  .stage { --above: 10px; }
+}
+/* Cukup lebar untuk kedelapan gambar sekaligus. Kalau hurufnya diperbesar, gambarnya ikut melebar
+   dan deretannya bisa digeser lagi. */
+@media (min-width: 560px) {
+  .positions { grid-auto-flow: row; grid-template-columns: repeat(8, minmax(max(3.9rem, 3.9em), 1fr)); gap: 6px; padding: 4px 6px; }
+  .positions button { font-size: 0.7rem; }
+}
+
 /* ---------- GARIS BANTU ---------- */
-/* Tombol di bawah video untuk membuka garis bantu. Gambar kecil di kirinya (<i>) adalah
+/* Tombol untuk membuka garis bantu. Gambar kecil di kirinya (<i>) adalah
    contoh garisnya: satu garis putus-putus dan satu garis penuh. */
 .guide-open {
   display: flex;
@@ -874,7 +974,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .controls button:active { transform: scale(0.97); }
 .controls button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-/* Baris 4 tombol fase swing (Address, Top, Impact, Finish) */
+/* Baris 4 tombol fase swing di layar Bandingkan (Address, Top, Impact, Finish) */
 .phases {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -895,7 +995,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 
 /* ---------- PENILAIAN ---------- */
 .score { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
-.score-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.score-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 10px; }
 .score-total { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; white-space: nowrap; }
 
 /* Pilihan pegolf kanan / kidal */
@@ -1251,6 +1351,8 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 
 /* ---------- LAYAR SEMPIT (HP kecil) ---------- */
 @media (max-width: 350px) {
+  .position-note { min-height: 4.2em; } /* di sini keterangannya sampai tiga baris */
+  .stage { --below: 228px; }
   h1 { font-size: 1.1rem; }
   .ai-pill { padding: 5px 10px 5px 8px; font-size: 0.7rem; }
 }

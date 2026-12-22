@@ -12,7 +12,7 @@
 //   "ideal" : daerah yang ideal, hijau tembus pandang
 //   "up" dan "down" : jalur tangan saat naik dan saat turun
 
-import { moveShapes } from "./util.js?v=29";
+import { moveShapes } from "./util.js?v=32";
 
 // Warna dipilih yang terang supaya terbaca di atas rumput maupun langit. Setiap garis juga
 // diberi tepi gelap, sama seperti kerangka.
@@ -288,7 +288,8 @@ export const SHAPE_TYPES = Object.keys(DRAW);
 
 // ---------- MEMPERBESAR KE PEMAIN ----------
 // Kalau kameranya jauh, pemain hanya mengisi sebagian kecil gambar dan garis bantunya sulit
-// dibaca di layar HP. Jadi selama garis bantu tampil, gambarnya diperbesar ke pemain.
+// dibaca di layar HP. Jadi selama garis bantu tampil, atau salah satu dari 8 posisi swing
+// dibuka, gambarnya diperbesar ke pemain.
 //
 // "Jendela" = bagian gambar yang ditampilkan, ditulis { zoom, x, y }:
 //   zoom : berapa kali diperbesar (1 = seluruh gambar)
@@ -312,9 +313,6 @@ export function guideWindow(guide, pose, aspect) {
     x0 = Math.min(x0, x - r / aspect); x1 = Math.max(x1, x + r / aspect);
     y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r);
   };
-  // Titik tubuh yang hanya ditebak AI (tidak terlihat), atau yang jatuh di luar gambar, tidak
-  // dihitung: di sana tidak ada yang bisa dilihat, dan jendelanya jadi melebar percuma.
-  const seen = (p) => p && (p.visibility ?? 1) >= 0.5 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
   for (const p of pose) if (seen(p)) include(p.x, p.y);
   // Titik tubuh paling atas adalah mata, padahal di atasnya masih ada dahi, rambut, dan topi.
   // Jadi kepala dihitung sebagai lingkaran di sekeliling hidung (titik nomor 0).
@@ -334,6 +332,28 @@ export function guideWindow(guide, pose, aspect) {
     }
     moveShapes([shape], (point) => { include(point[0], point[1]); return point; });
   }
+  return windowAround(x0, x1, y0, y1, aspect);
+}
+
+// Jendela untuk melihat SELURUH swing: memuat badan pemain dari Address sampai Finish. Sengaja
+// sama untuk semua posisi, supaya saat berpindah dari satu posisi ke posisi lain yang terlihat
+// bergerak adalah pemainnya, bukan gambarnya.
+export function swingWindow(poses, { address, finish }, aspect) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of poses.slice(address, finish + 1).flatMap((pose) => pose || [])) {
+    if (!seen(p)) continue;
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  return windowAround(x0, x1, y0, y1, aspect);
+}
+
+// Titik tubuh yang hanya ditebak AI (tidak terlihat), atau yang jatuh di luar gambar, tidak
+// dihitung: di sana tidak ada yang bisa dilihat, dan jendelanya jadi melebar percuma.
+const seen = (p) => p && (p.visibility ?? 1) >= 0.5 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+
+// Jendela yang memuat kotak x0–x1, y0–y1, dengan sedikit ruang di sekelilingnya.
+function windowAround(x0, x1, y0, y1, aspect) {
   if (x0 > x1) return WHOLE; // tidak ada yang perlu dimuat
   // Garis yang memanjang sampai ke luar gambar dipotong di tepi gambar.
   x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(1, x1); y1 = Math.min(1, y1);

@@ -14,10 +14,10 @@
   <!-- Buka sambungan ke dua alamat itu lebih awal, supaya AI-nya lebih cepat siap. -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
-  <!-- "?v=29" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+  <!-- "?v=32" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
        memakai salinan lama yang tersimpan. Angka yang sama ada di file ini dan di baris
        "import" semua file .js. Halaman tes (tests/) memeriksa bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=32">
   <!-- Supaya bisa dipasang di layar utama HP seperti aplikasi: nama, warna, dan ikonnya.
        iPhone memakai "apple-touch-icon"; browser lain membaca ikon dari manifest. -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -179,12 +179,9 @@
         <canvas id="overlay"></canvas>
       </div>
 
-      <!-- GARIS BANTU. Di bawah video hanya tampil SATU dari dua hal ini (diatur app.js):
-           tombol untuk membukanya, atau keterangan garis yang sedang digambar di video. -->
-      <button id="guide-open" class="guide-open" type="button" hidden>
-        <i aria-hidden="true"></i> Lihat garis bantu <span id="guide-count"></span>
-      </button>
-      <!-- aria-live: pembaca layar membacakan keterangannya setiap kali isinya berganti. -->
+      <!-- GARIS BANTU: keterangan garis yang sedang digambar di video. (Tombol untuk membukanya
+           ada di bawah; app.js menampilkan hanya salah satunya.)
+           aria-live: pembaca layar membacakan keterangannya setiap kali isinya berganti. -->
       <div id="guide-note" class="guide-note" aria-live="polite" hidden>
         <!-- Baris atas: pindah ke penilaian lain (‹ ›) tanpa menggulir, dan tutup (✕). -->
         <div class="guide-nav">
@@ -205,18 +202,19 @@
         <p id="guide-extra" class="guide-extra" hidden></p>
       </div>
 
+      <!-- 8 POSISI SWING: satu gambar untuk setiap momen, dari Address sampai Finish. Ketuk
+           gambarnya untuk melihat momen itu di video. Isinya dibuat oleh positions-view.js. -->
+      <div id="positions" class="positions" role="group" aria-label="8 posisi swing" hidden></div>
+      <p id="position-note" class="position-note" aria-live="polite" hidden></p>
+
       <div id="controls" class="controls" hidden>
         <button id="play-button" type="button">Jeda</button>
         <button id="slow-button" type="button">Gerak lambat 0,25×</button>
       </div>
 
-      <!-- 4 tombol fase swing: ketuk untuk lompat ke momen itu -->
-      <div id="phases" class="phases" hidden>
-        <button type="button" data-phase="address">Address</button>
-        <button type="button" data-phase="top">Top</button>
-        <button type="button" data-phase="impact">Impact</button>
-        <button type="button" data-phase="finish">Finish</button>
-      </div>
+      <button id="guide-open" class="guide-open" type="button" hidden>
+        <i aria-hidden="true"></i> Lihat garis bantu <span id="guide-count"></span>
+      </button>
 
       <!-- Penilaian video yang sedang tampil. Diisi oleh app.js. -->
       <section id="score" class="score" hidden>
@@ -258,8 +256,8 @@
 
   <!-- hero.js (pegolf animasi) ditulis lebih dulu dan tidak bergantung pada app.js, supaya
        animasinya langsung jalan tanpa menunggu model AI. -->
-  <script type="module" src="hero.js?v=29"></script>
+  <script type="module" src="hero.js?v=32"></script>
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=29"></script>
+  <script type="module" src="app.js?v=32"></script>
 </body>
 </html>
