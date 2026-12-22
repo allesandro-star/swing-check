@@ -30,7 +30,7 @@
 <body>
   <h1>Tes Swing Check</h1>
   <p>Halaman ini memeriksa pencari fase swing (<code>phases.js</code>), penilaian
-     (<code>score.js</code>), riwayat (<code>history.js</code>), dan analisis dua tahap, dengan swing buatan dan data dari video
+     (<code>score.js</code>), garis bantu (<code>guide-view.js</code>), pengukur gerak kamera (<code>camera.js</code>), riwayat (<code>history.js</code>), dan analisis dua tahap, dengan swing buatan dan data dari video
      asli. Buka lagi setiap kali salah satu file aplikasi diubah.
      <a href="../">← Kembali ke aplikasi</a></p>
   <div id="summary">Menjalankan tes...</div>
@@ -40,7 +40,7 @@
     const fresh = "?t=" + Date.now();
     const helper = await import("./helper.js" + fresh);
     try {
-      for (const file of ["phases.test.js", "score.test.js", "history.test.js", "drills.test.js", "compare.test.js", "project.test.js"]) {
+      for (const file of ["phases.test.js", "score.test.js", "guide.test.js", "camera.test.js", "history.test.js", "drills.test.js", "compare.test.js", "project.test.js"]) {
         const tests = await import("./" + file + fresh);
         await tests.default(helper, fresh);
       }

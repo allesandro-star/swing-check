@@ -5,11 +5,11 @@
   <!-- Supaya halaman pas di layar HP, tidak terlihat mengecil -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
-  <!-- "?v=22" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+  <!-- "?v=28" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
        memakai salinan lama yang tersimpan. Angka yang sama ada di: file ini (3 tempat), dan
        di baris "import" app.js, hero.js, phases.js, angle.js, score.js, history.js, history-view.js, compare-view.js. Halaman tes (tests/) memeriksa
        bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=28">
   <!-- Supaya bisa dipasang di layar utama HP seperti aplikasi: nama, warna, dan ikonnya.
        iPhone memakai "apple-touch-icon"; browser lain membaca ikon dari manifest. -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -164,6 +164,32 @@
         <canvas id="overlay"></canvas>
       </div>
 
+      <!-- GARIS BANTU. Di bawah video hanya tampil SATU dari dua hal ini (diatur app.js):
+           tombol untuk membukanya, atau keterangan garis yang sedang digambar di video. -->
+      <button id="guide-open" class="guide-open" type="button" hidden>
+        <i aria-hidden="true"></i> Lihat garis bantu <span id="guide-count"></span>
+      </button>
+      <!-- aria-live: pembaca layar membacakan keterangannya setiap kali isinya berganti. -->
+      <div id="guide-note" class="guide-note" aria-live="polite" hidden>
+        <!-- Baris atas: pindah ke penilaian lain (‹ ›) tanpa menggulir, dan tutup (✕). -->
+        <div class="guide-nav">
+          <button id="guide-prev" type="button" aria-label="Penilaian sebelumnya">‹</button>
+          <span id="guide-place"></span>
+          <button id="guide-next" type="button" aria-label="Penilaian berikutnya">›</button>
+          <button id="guide-close" class="guide-close" type="button" aria-label="Tutup garis bantu">✕</button>
+        </div>
+        <div class="guide-head">
+          <div class="guide-name">
+            <strong id="guide-title"></strong>
+            <span id="guide-value"></span>
+          </div>
+          <b id="guide-score" class="guide-score"></b>
+        </div>
+        <!-- Arti setiap jenis garis: contoh garisnya, lalu penjelasannya. -->
+        <ul id="guide-legend" class="guide-legend"></ul>
+        <p id="guide-extra" class="guide-extra" hidden></p>
+      </div>
+
       <div id="controls" class="controls" hidden>
         <button id="play-button" type="button">Jeda</button>
         <button id="slow-button" type="button">Gerak lambat 0,25×</button>
@@ -217,8 +243,8 @@
 
   <!-- hero.js (pegolf animasi) ditulis lebih dulu dan tidak bergantung pada app.js, supaya
        animasinya langsung jalan tanpa menunggu model AI. -->
-  <script type="module" src="hero.js?v=22"></script>
+  <script type="module" src="hero.js?v=28"></script>
   <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=28"></script>
 </body>
 </html>

@@ -6,7 +6,10 @@ export default async function run(h, fresh) {
 
   // Nomor versi "?v=17" ditulis di beberapa file (lihat keterangan di index.html). Kalau ada
   // satu yang lupa dinaikkan, browser bisa mencampur file baru dengan salinan lama.
-  const files = ["index.html", "app.js", "hero.js", "phases.js", "angle.js", "score.js", "history.js", "history-view.js", "compare-view.js"];
+  const files = [
+    "index.html", "app.js", "hero.js", "phases.js", "angle.js", "score.js", "history.js", "history-view.js",
+    "compare-view.js", "guide-view.js",
+  ];
   let texts = null;
   try {
     texts = await Promise.all(files.map((file) => fetch(`../${file}${fresh}`).then((r) => r.text())));
@@ -25,8 +28,8 @@ export default async function run(h, fresh) {
       }
     });
     if (versions.size !== 1) throw new Error("nomor versi tidak sama: " + found.join(", "));
-    // index.html (keterangan, style.css, hero.js, app.js) + 9 import di app.js + 7 file lain.
-    if (found.length < 20) throw new Error(`hanya ketemu di ${found.length} tempat: ` + found.join(", "));
+    // index.html (keterangan, style.css, hero.js, app.js) + 11 import di app.js + 8 file lain.
+    if (found.length < 23) throw new Error(`hanya ketemu di ${found.length} tempat: ` + found.join(", "));
     return `v=${[...versions][0]} di ${found.length} tempat`;
   });
 

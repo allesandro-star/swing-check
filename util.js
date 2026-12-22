@@ -10,6 +10,7 @@ export const SAMPLES_PER_SECOND = 30;
 // Nomor titik tubuh dari MediaPipe (ada 33 titik; ini yang kita pakai).
 // L = kiri, R = kanan, dilihat dari sisi PEMAIN (bukan dari sisi penonton).
 export const NOSE = 0;
+export const L_EAR = 7, R_EAR = 8;
 export const L_SHOULDER = 11, R_SHOULDER = 12;
 export const L_ELBOW = 13, R_ELBOW = 14;
 export const L_WRIST = 15, R_WRIST = 16;
@@ -22,6 +23,24 @@ export const L_ANKLE = 27, R_ANKLE = 28;
 export function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)];
+}
+
+// Pindahkan semua titik dalam daftar bentuk garis bantu (lihat "GARIS BANTU" di score.js).
+// `move` = fungsi yang menerima satu titik [x, y] dan mengembalikan titik barunya.
+// `scale` = pengali untuk ukuran yang bukan titik (jari-jari lingkaran dan kipas).
+// Dipakai score.js (menggeser garis sejauh gerak kamera) dan guide-view.js (memperbesar
+// gambar ke pemain). Hasilnya daftar baru; `shapes` tidak diubah.
+export function moveShapes(shapes, move, scale = 1) {
+  return shapes.map((shape) => {
+    const moved = { ...shape };
+    for (const key of ["a", "b", "c", "toward"]) if (shape[key]) moved[key] = move(shape[key]);
+    // `side` berisi TITIK hanya pada kipas. Pada tulisan isinya ARAH, jadi tidak dipindah.
+    if (shape.type === "wedge") moved.side = move(shape.side);
+    if (shape.points) moved.points = shape.points.map(move);
+    if (shape.r !== undefined) moved.r = shape.r * scale;
+    if (shape.spare) moved.spare = { ...shape.spare, c: move(shape.spare.c) };
+    return moved;
+  });
 }
 
 // Kerangka "di antara" dua kerangka: t = 0 → persis `a`, t = 1 → persis `b`, 0,5 → di tengah.

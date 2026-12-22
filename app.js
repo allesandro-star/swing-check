@@ -18,20 +18,24 @@ import {
   PoseLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
 // Cara menemukan fase swing dan menebak sudut kamera ada di file kita sendiri.
-import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=22";
-import { detectCameraAngle } from "./angle.js?v=22";
-import { scoreSwing, combineScores } from "./score.js?v=22";
+import { findSwingPhases, fillGaps, denseWindow, insideWindow } from "./phases.js?v=28";
+import { detectCameraAngle } from "./angle.js?v=28";
+// Pengukur gerak kamera (untuk video yang direkam dengan kamera dipegang tangan).
+import { viewSize, grayView, bodyShape, trackCamera } from "./camera.js?v=28";
+import { scoreSwing, combineScores, mainIssue, worstFirst, GOOD_SCORE } from "./score.js?v=28";
 // Riwayat latihan: penyimpanan (history.js) dan tampilannya (history-view.js).
-import { makeSession, recordSession } from "./history.js?v=22";
-import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=22";
+import { makeSession, recordSession, sameScoring } from "./history.js?v=28";
+import { fillHistoryCard, comparisonBox, showHistory } from "./history-view.js?v=28";
 // Latihan untuk setiap kekurangan, dan layar untuk membandingkan dua swing.
-import { getDrill } from "./drills.js?v=22";
-import { comparable, showCompare } from "./compare-view.js?v=22";
+import { getDrill } from "./drills.js?v=28";
+import { comparable, showCompare } from "./compare-view.js?v=28";
+// Garis bantu: gambar di atas video yang menunjukkan apa yang diukur sebuah penilaian.
+import { drawGuide, guideColor, guideWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=28";
 // SAMPLES_PER_SECOND = berapa frame yang dianalisis per detik video (30). Angka ini ada di
 // util.js dan BUKAN pengaturan bebas: file lain disetel untuk angka itu (lihat util.js).
-import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=22";
+import { SAMPLES_PER_SECOND, blendPose } from "./util.js?v=28";
 // Efek tampilan (angka skor yang naik, kertas warna-warni, kalimat saat menunggu).
-import { countUp, confetti, rotateTips } from "./fx.js?v=22";
+import { countUp, confetti, rotateTips } from "./fx.js?v=28";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Tingkat model: "lite" (ringan), "full" (menengah), atau "heavy" (paling akurat, paling lambat).
@@ -64,10 +68,31 @@ const TWO_PASS_MIN_SAMPLES = 150;
 // lebih besar (di video uji: paling besar 19,5). Di atas angka ini, "mungkin ada pergantian
 // adegan": frame di antaranya dibaca juga supaya letak pergantiannya pasti.
 const COARSE_CUT_THRESHOLD = 20;
+
+// GERAK KAMERA (camera.js) diukur mulai sedikit sebelum Address sampai beberapa detik setelah
+// Finish (bagian akhir itu untuk penilaian "Finish ditahan"). Dalam frame analisis: 30 = 1 detik.
+const CAMERA_BEFORE = 15;
+const CAMERA_AFTER = 240;
+// Bagian yang dibaca rapat biasanya pendek (hanya di sekitar swing). Kalau panjangnya lebih
+// dari ini, gambar kecil untuk mengukur gerak kamera cukup disimpan untuk 1 dari 3 frame,
+// supaya memori HP tidak penuh.
+const CAMERA_EVERY_FRAME_MAX = 300;
+// Satu gambar kecil itu memakan ±40 KB memori. Di tahap kasar kita belum tahu swing-nya di
+// mana, jadi gambarnya disimpan untuk seluruh video, tetapi hanya kalau jumlahnya paling
+// banyak sekian (video sampai ±2 menit, ±45 MB). Untuk video yang lebih panjang, gambarnya
+// dibaca belakangan, sesudah swing-nya ketemu (lihat readMissingViews).
+const CAMERA_VIEW_LIMIT = 1200;
+// Gerak kamera hanya dipakai kalau paling sedikit sekian bagian frame di antara Address dan
+// Finish berhasil diukur.
+const CAMERA_MIN_MEASURED = 0.7;
 // ----------------------------------------
 
-// Lebar kanvas kerangka paling kecil (piksel), supaya garisnya tidak pernah terlihat kasar.
+// Lebar kanvas kerangka paling kecil (piksel), supaya garisnya tidak pernah terlihat kasar,
+// dan paling besar, supaya tidak memboroskan memori di layar yang sangat tajam.
 const MIN_CANVAS_WIDTH = 360;
+const MAX_CANVAS_WIDTH = 1200;
+// Lama gerakan memperbesar ke pemain (dan kembali) saat garis bantu dibuka, dalam milidetik.
+const ZOOM_MS = 380;
 
 // Berapa lama menunggu sebuah video terbuka, dan menunggu satu lompatan frame, sebelum
 // dianggap gagal (dalam milidetik; 1000 = 1 detik).
@@ -136,6 +161,15 @@ const historyEl = document.getElementById("history");
 const compareButton = document.getElementById("compare-button");
 const compareBack = document.getElementById("compare-back");
 const compareEl = document.getElementById("compare");
+const guideOpen = document.getElementById("guide-open");
+const guideCount = document.getElementById("guide-count");
+const guideNote = document.getElementById("guide-note");
+const guideTitle = document.getElementById("guide-title");
+const guideValue = document.getElementById("guide-value");
+const guideScore = document.getElementById("guide-score");
+const guideLegend = document.getElementById("guide-legend");
+const guideExtra = document.getElementById("guide-extra");
+const guidePlace = document.getElementById("guide-place");
 
 let poseLandmarker = null; // model AI, setelah selesai dimuat
 let chosenFiles = [];      // file yang dipilih di layar Unggah (null = kotak belum diisi)
@@ -153,6 +187,8 @@ let failMessage = "";      // pesan untuk video terakhir yang gagal (ditampilkan
 let modelNeedsReload = false; // model AI sempat error: muat ulang saat "Mulai lagi"
 let modelFailed = false;   // model AI gagal dimuat (biasanya karena tidak ada internet)
 let revealed = false;      // skor analisis ini sudah pernah tampil? (perayaannya cukup sekali)
+let guideList = [];        // penilaian video yang tampil, urut seperti di daftar (untuk garis bantu)
+let activeGuide = null;    // garis bantu yang sedang tampil: { metric, verdict }, atau null
 
 // KABAR UNTUK PENGGUNA ada di tiga tempat:
 //   - pil kecil di kanan atas : model AI sedang dimuat, siap, atau gagal   → setPill()
@@ -230,6 +266,7 @@ function scoreEntry(entry) {
   return scoreSwing(entry.poses, entry.phases, entry.detected, entry.aspect, {
     fps: SAMPLES_PER_SECOND,
     handed: handedChoice === "auto" ? null : handedChoice,
+    camera: entry.camera, // gerak kamera per frame; null kalau tidak bisa diukur
   });
 }
 
@@ -492,6 +529,7 @@ function clearResults() {
   scoreEl.hidden = true;
   summaryEl.hidden = true;
   compareButton.hidden = true;
+  forgetGuides();
   clearCanvas();
 }
 
@@ -609,6 +647,8 @@ function loadIntoPlayer(entry) {
   controls.hidden = true;
   phasesEl.hidden = true;
   scoreEl.hidden = true;
+  forgetGuides();
+  zoomTo(WHOLE, { instant: true }); // video baru selalu mulai dari gambar utuh
   markActivePhase(null);
   clearCanvas();
   stage.hidden = false;
@@ -662,6 +702,9 @@ async function analyzeVideo(entry) {
   // Hasil per sampel. Kotak yang masih kosong = sampel itu belum dibaca.
   const raw = new Array(total);    // kerangka (null = sudah dibaca, tapi tidak ada orang)
   const thumbs = new Array(total); // gambar kecil, untuk mencari pergantian adegan
+  const views = new Array(total);  // gambar abu-abu kecil, untuk mengukur gerak kamera
+  const size = viewSize(video.videoWidth, video.videoHeight); // ukuran gambar abu-abu itu
+  const keepAllViews = total / COARSE_STEP <= CAMERA_VIEW_LIMIT; // lihat CAMERA_VIEW_LIMIT
   const startClock = performance.now();
   let done = 0;         // berapa sampel yang sudah dibaca
   let planned = total;  // berapa sampel yang akan dibaca seluruhnya (untuk persen kemajuan)
@@ -672,18 +715,42 @@ async function analyzeVideo(entry) {
   // Baca sampel nomor `from` sampai `to` (melompat `step` setiap kali): lompat ke frame itu,
   // cari posisi tubuh, simpan. Hasilnya false kalau pengguna menekan "Mulai lagi".
   const read = async (from, to, step = 1) => {
+    // Gambar kecil untuk gerak kamera: di bagian pendek yang dibaca rapat, setiap frame.
+    // Selain itu 1 dari 3 frame, dan hanya kalau videonya tidak terlalu panjang.
+    const everyView = step === 1 && to - from < CAMERA_EVERY_FRAME_MAX;
     for (let i = from; i <= to; i += step) {
       const time = sampleTime(i);
       if (!(await seekReliably(time, stillCurrent))) return false;
       const result = poseLandmarker.detectForVideo(video, mediaPipeTime(time));
       raw[i] = result.landmarks[0] || null;
       thumbs[i] = tinyThumbnail();
+      if (everyView || (keepAllViews && i % COARSE_STEP === 0)) views[i] = cameraView(size);
 
       drawSkeleton(raw[i]); // tampilkan sambil jalan, supaya terlihat prosesnya
       done++;
       entry.progress = Math.min(99, Math.round((done / planned) * 100));
       showProgress(title(task), overallProgress());
       updateVideoTabs();
+    }
+    return true;
+  };
+  // Sesudah swing-nya ketemu: pastikan gambar kecil yang diperlukan untuk mengukur gerak kamera
+  // ada, yaitu di keempat momen swing dan di 1 dari 3 frame, dari sedikit sebelum Address sampai
+  // beberapa detik sesudah Finish. Biasanya semuanya sudah ada. Yang belum (video panjang, atau
+  // bagian rapat yang panjang) dibaca di sini, tanpa mencari posisi tubuh lagi.
+  // Hasilnya false kalau pengguna menekan "Mulai lagi".
+  const readMissingViews = async (phases) => {
+    const wanted = new Set([phases.address, phases.top, phases.impact, phases.finish]);
+    const last = Math.min(total - 1, phases.finish + CAMERA_AFTER);
+    for (let i = Math.max(0, phases.address - CAMERA_BEFORE); i <= last; i++) {
+      if (i % COARSE_STEP === 0) wanted.add(i);
+    }
+    const missing = [...wanted].filter((i) => !views[i]).sort((a, b) => a - b);
+    for (const [k, i] of missing.entries()) {
+      if (!(await seekReliably(sampleTime(i), stillCurrent))) return false;
+      views[i] = cameraView(size);
+      entry.progress = Math.min(99, Math.round(((done + k + 1) / (done + missing.length)) * 100));
+      showProgress(title("Mengukur gerak kamera di"), overallProgress());
     }
     return true;
   };
@@ -730,11 +797,14 @@ async function analyzeVideo(entry) {
     dense = { from: 0, to: total - 1 };
   }
 
+  if (found.phases && !(await readMissingViews(found.phases))) return;
+
   const cuts = found.cuts;
   entry.poses = found.poses;
   entry.aspect = aspect;
   entry.phases = found.phases;
   entry.detected = detectCameraAngle(entry.poses, entry.aspect, entry.phases);
+  entry.camera = found.phases ? cameraPath(views, size, found) : null;
   entry.score = scoreEntry(entry);
   entry.samplesRead = done; // untuk pengecekan: berapa sampel yang dibaca (dari `total`)
   entry.dense = dense;
@@ -746,7 +816,11 @@ async function analyzeVideo(entry) {
   console.log(
     `[${entry.label}] video ${entry.duration.toFixed(1)} dtk, dianalisis ${entry.seconds.toFixed(1)} dtk ` +
     `(${entry.samplesRead} dari ${total} sampel dibaca, rapat di ${dense.from}–${dense.to}) ` +
-    JSON.stringify({ sudut: entry.detected, phases: entry.phases, cuts, skor: entry.score })
+    // Data garis bantu (`guide`) tidak ikut ditulis: isinya ratusan titik, bukan untuk dibaca.
+    JSON.stringify(
+      { sudut: entry.detected, phases: entry.phases, cuts, skor: entry.score },
+      (key, value) => (key === "guide" ? undefined : value)
+    )
   );
 }
 
@@ -792,11 +866,11 @@ function showSummary() {
       <div>
         ${saved.best ? `<div class="summary-badge">★ Skor terbaikmu sejauh ini</div>` : ""}
         <div class="summary-grade">${combined.grade}</div>
-        <div class="summary-text">Skor gabungan dari ${combined.count} ukuran di ${scored} video</div>
+        <div class="summary-text">${scored > 1 ? `Rata-rata ${scored} video, ${combined.count} ukuran.` : `${combined.count} ukuran dinilai.`} Mulai dari 100, setiap kekurangan memotong skor.</div>
       </div>
     </div>
     <div class="focus"></div>`;
-  fillFocus(summaryEl.querySelector(".focus"), combined.focus);
+  fillFocus(summaryEl.querySelector(".focus"), combined.focus, combined.main);
   summaryEl.append(saved.box);
   summaryEl.hidden = false;
 
@@ -822,7 +896,8 @@ function saveToHistory(total) {
   try {
     const result = recordSession(localStorage, makeSession(videos, total));
     box.append(comparisonBox(result));
-    const others = result.sessions.filter((s) => s.id !== result.session.id);
+    // Hanya sesi yang dinilai dengan cara yang sama: skor cara lama tidak sebanding.
+    const others = result.sessions.filter((s) => s.id !== result.session.id && sameScoring(s, result.session));
     best = others.length > 0 && others.every((s) => s.total < result.session.total);
   } catch (err) {
     console.warn("Riwayat tidak tersimpan.", err);
@@ -839,19 +914,39 @@ function saveToHistory(total) {
   return { box, best };
 }
 
-// Kotak "Fokus latihan": daftar kesalahan terpenting, atau pesan hijau kalau tidak ada.
-function fillFocus(box, focus) {
+// Kotak "Masalah utama" dan "Fokus latihan", atau pesan hijau kalau tidak ada kesalahan besar.
+//   focus = nama kesalahan yang perlu dilatih, yang paling banyak memotong skor dulu
+//   main  = ukuran yang paling banyak memotong skor (mainIssue di score.js); namanya sama
+//           dengan focus[0], karena keduanya diurutkan dengan cara yang sama
+function fillFocus(box, focus, main) {
   box.hidden = false;
   box.classList.toggle("clean", !focus.length);
-  box.innerHTML = focus.length
-    ? `<div class="focus-title">Fokus latihan</div><div class="focus-tags"></div>`
-    : `<div class="focus-title">Tidak ada kesalahan besar yang terdeteksi 👍</div>`;
-  const tags = box.querySelector(".focus-tags");
-  for (const name of focus) {
+  if (!focus.length || !main) {
+    box.innerHTML = `<div class="focus-title">Tidak ada kesalahan besar yang terdeteksi 👍</div>`;
+    return;
+  }
+  box.innerHTML = `
+    <div class="main-issue">
+      <div class="focus-title">Masalah utama</div>
+      <b></b>
+      <span></span>
+    </div>`;
+  box.querySelector(".main-issue b").textContent = main.short;
+  box.querySelector(".main-issue span").textContent =
+    `Saat ${PHASE_NAMES[main.phase] || main.phase} · memotong skor ${main.penalty} poin. Latih ini dulu.`;
+  const rest = focus.filter((name) => name !== main.short);
+  if (!rest.length) return;
+  const title = document.createElement("div");
+  title.className = "focus-title";
+  title.textContent = "Sesudah itu";
+  const tags = document.createElement("div");
+  tags.className = "focus-tags";
+  for (const name of rest) {
     const tag = document.createElement("span");
     tag.textContent = name;
     tags.appendChild(tag);
   }
+  box.append(title, tags);
 }
 
 // Daftar penilaian untuk video yang sedang tampil.
@@ -859,6 +954,8 @@ function showScore(entry) {
   scoreList.innerHTML = "";
   scoreFocus.hidden = true;
   scoreNotes.hidden = true;
+  // Penilaiannya dibuat ulang, jadi garis bantu yang lama tidak berlaku lagi.
+  forgetGuides();
   showHanded(entry);
   if (!entry.phases) {
     scoreEl.hidden = true;
@@ -889,9 +986,10 @@ function showScore(entry) {
   // bagus tidak memenuhi layar.
   const groups = METRIC_GROUPS.map((group) => ({
     ...group,
-    // Di dalam satu kelompok: nilai paling rendah di atas.
-    metrics: entry.score.metrics.filter(group.test).sort((a, b) => a.score - b.score),
+    // Di dalam satu kelompok: yang paling banyak memotong skor di atas, lalu nilai terendah.
+    metrics: worstFirst(entry.score.metrics.filter(group.test)),
   }));
+  const main = mainIssue(entry.score.metrics);
 
   // Tiga angka ringkasan di atas daftar.
   scoreFocus.className = "overview";
@@ -907,11 +1005,16 @@ function showScore(entry) {
     title.innerHTML = `${group.title} <small>${group.hint}</small>`;
     scoreList.appendChild(title);
     for (const metric of group.metrics) {
-      scoreList.appendChild(group.compact ? compactRow(metric) : fullCard(metric, groupColor(group), entry.score.lead));
+      scoreList.appendChild(group.compact
+        ? compactRow(metric)
+        : fullCard(metric, groupColor(group), entry.score.lead, metric === main));
     }
   }
   // Nomor urut tiap baris (--i). style.css memakainya supaya kartu muncul bergiliran dari atas.
   [...scoreList.children].forEach((item, n) => item.style.setProperty("--i", n));
+  // Garis bantu dibuka dengan urutan yang sama seperti daftarnya: yang perlu dilatih dulu.
+  guideList = groups.flatMap((group) => group.metrics).filter((metric) => metric.guide);
+  updateGuideUi();
 }
 
 // Kelompok penilaian. "test" menentukan ukuran mana yang masuk kelompok itu.
@@ -919,9 +1022,9 @@ const METRIC_GROUPS = [
   { title: "Perlu dilatih", hint: "Mulai dari sini.", color: "bad",
     test: (m) => !m.experimental && m.score < 70 },
   { title: "Hampir", hint: "Tinggal sedikit lagi.", color: "ok",
-    test: (m) => !m.experimental && m.score >= 70 && m.score < 85 },
+    test: (m) => !m.experimental && m.score >= 70 && m.score < GOOD_SCORE },
   { title: "Sudah bagus", hint: "Pertahankan. Ketuk untuk detail.", color: "good", compact: true,
-    test: (m) => !m.experimental && m.score >= 85 },
+    test: (m) => !m.experimental && m.score >= GOOD_SCORE },
   { title: "Eksperimental", hint: "Belum cukup teliti, tidak masuk skor.", color: "",
     test: (m) => m.experimental },
 ];
@@ -935,18 +1038,169 @@ function groupColor(group) {
 
 const PHASE_NAMES = { address: "Address", top: "Top", impact: "Impact", finish: "Finish" };
 
-// Tombol kecil "Lihat saat Top": lompat ke momen itu dan gulir ke videonya.
+// Tombol kecil "Lihat garisnya saat Top": lompat ke momen itu, gambar garis bantunya di atas
+// video, dan gulir ke videonya.
 function seeButton(metric) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "see-button";
-  button.textContent = `▶ Lihat saat ${PHASE_NAMES[metric.phase] || metric.phase}`;
-  button.addEventListener("click", () => {
-    jumpToPhase(metric.phase);
-    stage.scrollIntoView({ behavior: "smooth", block: "center" });
-  });
+  button.textContent = `▶ Lihat ${metric.guide ? "garisnya " : ""}saat ${PHASE_NAMES[metric.phase] || metric.phase}`;
+  button.addEventListener("click", () => showGuide(metric));
   return button;
 }
+
+// ---------- GARIS BANTU ----------
+// Garis, lingkaran, dan daerah hijau di atas video yang memperlihatkan APA yang diukur sebuah
+// penilaian. Bentuknya dihitung score.js (metric.guide) dan digambar guide-view.js; bagian
+// ini mengatur kapan garis itu tampil dan keterangan di bawah videonya.
+
+// Warna sebuah nilai, sama dengan warna kartunya di daftar: hijau kalau sudah bagus (85 ke
+// atas), merah kalau di bawah 50, selain itu kuning. Ukuran eksperimental memakai scoreClass.
+function verdictOf(metric) {
+  if (metric.experimental) return scoreClass(metric.score);
+  return metric.score >= GOOD_SCORE ? "good" : metric.score >= 50 ? "ok" : "bad";
+}
+
+// Tampilkan garis bantu sebuah penilaian: jeda video, lompat ke momennya, isi keterangannya.
+// `scroll: false` dipakai tombol ‹ › (videonya sudah terlihat, jadi tidak perlu digulir lagi).
+function showGuide(metric, { scroll = true } = {}) {
+  const phases = activeVideo && activeVideo.phases;
+  if (!phases) return;
+  if (!metric.guide) {
+    jumpToPhase(metric.phase);
+    return;
+  }
+  activeGuide = { metric, verdict: verdictOf(metric) };
+  fillGuideNote();
+  updateGuideUi();
+  video.pause();
+  // Perbesar ke pemain (kalau pemainnya kecil di gambar), supaya garisnya terbaca.
+  const moment = poseAt(activeVideo.poses, sampleTime(metric.guide.at));
+  zoomTo(guideWindow(metric.guide, moment, activeVideo.aspect));
+  // Tombol fase hanya menyala kalau momennya memang tepat di fase itu.
+  markActivePhase(metric.guide.at === phases[metric.phase] ? metric.phase : null);
+  const time = sampleTime(metric.guide.at);
+  // Sudah di frame itu: tinggal digambar. Kalau belum, lompat dulu; kerangka dan garisnya
+  // digambar begitu frame itu siap (peristiwa "seeked").
+  if (Math.abs(video.currentTime - time) < 0.001 && !video.seeking) drawFrameAt(time);
+  else video.currentTime = time;
+  if (scroll) stage.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// Tutup garis bantu dan gambar ulang kerangka seperti biasa.
+function clearGuide() {
+  if (!activeGuide) return;
+  activeGuide = null;
+  updateGuideUi();
+  zoomTo(WHOLE); // kembali ke gambar utuh
+  if (video.paused) drawFrameAt(video.currentTime);
+}
+
+// Video diganti atau penilaian dibuat ulang: daftar garis bantu yang lama dibuang, dan kalau
+// ada garis yang sedang tampil, kerangkanya digambar ulang tanpa garis itu.
+function forgetGuides() {
+  const wasShowing = Boolean(activeGuide);
+  guideList = [];
+  activeGuide = null;
+  updateGuideUi();
+  zoomTo(WHOLE);
+  if (wasShowing && video.paused) drawFrameAt(video.currentTime);
+}
+
+// ---------- MEMPERBESAR KE PEMAIN ----------
+// Selama garis bantu tampil, gambarnya diperbesar ke pemain (jendelanya dihitung guideWindow
+// di guide-view.js). Yang diperbesar hanya VIDEONYA, lewat CSS. Kerangka dan garis bantu
+// tetap digambar di kanvas seukuran layar, di posisi yang sudah disesuaikan dengan jendela
+// itu. Dengan begitu garis dan hurufnya tetap tajam dan tidak ikut menebal.
+let view = WHOLE;      // bagian gambar yang sedang ditampilkan
+let zoomFrame = null;  // nomor permintaan animasi yang sedang berjalan (null = tidak ada)
+let shownTime = 0;     // waktu video dari frame yang terakhir digambari kerangkanya
+const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+function applyView() {
+  // translate(...) memakai persen dari ukuran video itu sendiri, jadi tetap benar walaupun
+  // kotak videonya berubah ukuran. Urutannya: diperbesar dulu, baru digeser.
+  video.style.transform = view.zoom === 1
+    ? ""
+    : `translate(${-view.x * view.zoom * 100}%, ${-view.y * view.zoom * 100}%) scale(${view.zoom})`;
+}
+
+// Pindah ke jendela `target` dengan gerakan halus. `instant` = langsung, tanpa gerakan.
+function zoomTo(target, { instant = false } = {}) {
+  if (zoomFrame !== null) cancelAnimationFrame(zoomFrame);
+  zoomFrame = null;
+  const from = view;
+  if (from.zoom === target.zoom && from.x === target.x && from.y === target.y) return;
+  if (instant || calmMotion.matches) {
+    view = target;
+    applyView();
+    drawFrameAt(shownTime);
+    return;
+  }
+  const started = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, Math.max(0, (now - started) / ZOOM_MS));
+    const k = 1 - (1 - t) ** 3; // cepat di awal, melambat di akhir
+    // Yang diubah sedikit demi sedikit adalah UKURAN jendela (1 ÷ zoom) dan sudutnya. Dengan
+    // begitu jendelanya tidak pernah keluar dari gambar di tengah gerakan.
+    const size = 1 / from.zoom + (1 / target.zoom - 1 / from.zoom) * k;
+    view = t === 1 ? target : {
+      zoom: 1 / size,
+      x: from.x + (target.x - from.x) * k,
+      y: from.y + (target.y - from.y) * k,
+    };
+    applyView();
+    drawFrameAt(shownTime);
+    zoomFrame = t < 1 ? requestAnimationFrame(step) : null;
+  };
+  zoomFrame = requestAnimationFrame(step);
+}
+
+// Di bawah video hanya ada SATU dari dua hal ini: tombol "Lihat garis bantu", atau
+// keterangan garis yang sedang tampil.
+function updateGuideUi() {
+  guideOpen.hidden = Boolean(activeGuide) || !guideList.length || scoreEl.hidden;
+  guideNote.hidden = !activeGuide;
+  stage.classList.toggle("guided", Boolean(activeGuide)); // video sedikit mengecil (style.css)
+  guideCount.textContent = `${guideList.length} penilaian`;
+}
+
+// Isi keterangan di bawah video: nama penilaian, angkanya, dan arti setiap jenis garis.
+function fillGuideNote() {
+  const { metric, verdict } = activeGuide;
+  guideTitle.textContent = metric.name;
+  guideValue.textContent = `${metric.value} · ideal ${metric.ideal}`;
+  guideScore.textContent = metric.score;
+  guideScore.style.background = guideColor("now", verdict);
+  guideLegend.innerHTML = "";
+  for (const [role, meaning] of metric.guide.legend) {
+    const row = document.createElement("li");
+    // Contoh garisnya, dengan warna yang sama persis seperti di video.
+    const sample = document.createElement("i");
+    sample.className = `swatch ${role}`;
+    sample.style.color = guideColor(role, verdict);
+    const words = document.createElement("span");
+    words.textContent = meaning;
+    row.append(sample, words);
+    guideLegend.appendChild(row);
+  }
+  guideExtra.textContent = metric.guide.note || "";
+  guideExtra.hidden = !metric.guide.note;
+  guidePlace.textContent = `${guideList.indexOf(metric) + 1} dari ${guideList.length}`;
+}
+
+// Tombol ‹ dan ›: pindah ke penilaian sebelum atau sesudahnya (berputar di ujung daftar).
+function stepGuide(step) {
+  if (!activeGuide || !guideList.length) return;
+  const index = guideList.indexOf(activeGuide.metric);
+  showGuide(guideList[(index + step + guideList.length) % guideList.length], { scroll: false });
+}
+guideOpen.addEventListener("click", () => {
+  if (guideList.length) showGuide(guideList[0]);
+});
+document.getElementById("guide-close").addEventListener("click", clearGuide);
+document.getElementById("guide-prev").addEventListener("click", () => stepGuide(-1));
+document.getElementById("guide-next").addEventListener("click", () => stepGuide(1));
 
 // "Latihan": langkah-langkah yang bisa dicoba, tersembunyi sampai diketuk.
 // `lead` = sisi depan pemain, supaya kata kiri/kanan di latihannya benar.
@@ -973,19 +1227,22 @@ function drillBox(drill) {
 }
 
 // KARTU LENGKAP: nama, nilai, garis nilai, saran, latihan, dan "Kenapa penting?" yang bisa dibuka.
-function fullCard(metric, groupColor, lead) {
+// `main` = true untuk masalah utama (kartu pertama di "Perlu dilatih").
+function fullCard(metric, groupColor, lead, main = false) {
   // Warna mengikuti kelompoknya; di "Perlu dilatih", nilai di bawah 50 tetap merah.
   const color = metric.score < 70 || !groupColor ? scoreClass(metric.score) : groupColor;
   const item = document.createElement("li");
-  item.className = metric.experimental ? "metric experimental" : "metric";
+  item.className = metric.experimental ? "metric experimental" : main ? "metric main" : "metric";
   // Label "Eksperimental" tidak perlu diulang: judul kelompoknya sudah mengatakan itu.
   const tag = metric.tag === "Eksperimental" ? "" : metric.tag;
   item.innerHTML = `
+    ${main ? `<div class="main-badge">Masalah utama</div>` : ""}
     <div class="metric-top"><span class="metric-name"></span><span class="metric-score ${color}">${metric.score}</span></div>
     <div class="metric-value"><b></b><span></span></div>
+    ${metric.penalty ? `<span class="metric-cut ${color}">Memotong skor ${metric.penalty} poin</span>` : ""}
     ${tag ? `<span class="metric-tag"></span>` : ""}
     <div class="metric-bar ${color}"><span style="width:${metric.score}%"></span></div>
-    ${metric.score < 85 ? `<p class="metric-tip ${color}"><span></span></p>` : ""}
+    ${metric.score < GOOD_SCORE ? `<p class="metric-tip ${color}"><span></span></p>` : ""}
     <div class="metric-foot">
       <details class="why"><summary>Kenapa penting?</summary><p></p></details>
     </div>`;
@@ -994,11 +1251,11 @@ function fullCard(metric, groupColor, lead) {
   item.querySelector(".metric-value b").textContent = metric.value;
   item.querySelector(".metric-value span").textContent = ` · ideal ${metric.ideal}`;
   if (tag) item.querySelector(".metric-tag").textContent = tag;
-  if (metric.score < 85) item.querySelector(".metric-tip span").textContent = metric.tip;
+  if (metric.score < GOOD_SCORE) item.querySelector(".metric-tip span").textContent = metric.tip;
   item.querySelector(".why p").textContent = metric.explain;
   const foot = item.querySelector(".metric-foot");
   foot.prepend(seeButton(metric));
-  const drill = metric.score < 85 && getDrill(metric.drill, lead);
+  const drill = metric.score < GOOD_SCORE && getDrill(metric.drill, lead);
   if (drill) foot.before(drillBox(drill));
   return item;
 }
@@ -1078,8 +1335,10 @@ video.addEventListener("loadedmetadata", () => {
   // kanvas sebesar itu memboroskan memori dan baterai setiap kali kerangka digambar.
   // (devicePixelRatio = berapa piksel layar untuk satu "piksel" halaman; di HP biasanya 2–3.)
   // Posisi titik tetap tepat, karena x dan y disimpan sebagai bagian dari lebar dan tinggi.
+  // Ukurannya TIDAK dibatasi resolusi video: garis dan huruf digambar kita sendiri, jadi
+  // bisa tetap tajam walaupun videonya beresolusi rendah atau sedang diperbesar.
   const shown = Math.round(stage.clientWidth * (window.devicePixelRatio || 1));
-  canvas.width = Math.min(video.videoWidth, Math.max(MIN_CANVAS_WIDTH, shown));
+  canvas.width = Math.min(MAX_CANVAS_WIDTH, Math.max(MIN_CANVAS_WIDTH, shown));
   canvas.height = Math.round(canvas.width / aspect);
 });
 
@@ -1159,6 +1418,52 @@ function findCuts(thumbs) {
     }
   }
   return cuts;
+}
+
+// GERAK KAMERA per frame, dalam satuan yang sama dengan titik tubuh (bagian dari lebar dan
+// tinggi video), dihitung terhadap frame Address. Hasilnya daftar { x, y }, dengan null di
+// frame yang gerak kameranya tidak diketahui; atau null kalau tidak bisa diukur dengan yakin
+// (latar terlalu polos, atau terlalu banyak yang bergerak di latar).
+//   views = gambar abu-abu kecil per frame; found = { poses, phases, cuts } hasil analisis.
+function cameraPath(views, size, { poses, phases, cuts }) {
+  // Hanya di adegan tempat swing-nya berada (di antara dua pergantian adegan).
+  const sceneStart = Math.max(0, ...cuts.filter((cut) => cut <= phases.address));
+  const sceneEnd = Math.min(poses.length, ...cuts.filter((cut) => cut > phases.address)) - 1;
+  const from = Math.max(sceneStart, phases.address - CAMERA_BEFORE);
+  const to = Math.min(sceneEnd, phases.finish + CAMERA_AFTER);
+  const shapeAt = (i) => bodyShape(poses[i], size.w, size.h);
+  const track = trackCamera(views, size.w, size.h, shapeAt, from, to, phases.address);
+  if (track.to < phases.finish) return null; // tidak terukur sampai Finish
+
+  // Di antara Address dan Finish, sebagian besar frame harus benar-benar terukur.
+  let withView = 0, measured = 0;
+  for (let i = phases.address; i <= phases.finish; i++) {
+    if (views[i]) withView++;
+    if (track.shifts[i]) measured++;
+  }
+  if (measured < withView * CAMERA_MIN_MEASURED) return null;
+
+  // Kerangka sudah diisi (frame yang tidak dibaca) dan dihaluskan. Gerak kamera harus
+  // diperlakukan PERSIS sama, supaya keduanya tetap cocok saat dikurangkan. Jadi geserannya
+  // kita bungkus seperti "kerangka dengan satu titik" dan lewatkan ke fungsi yang sama.
+  const spots = track.shifts.map((shift) => [{ x: shift[0] / size.w, y: shift[1] / size.h }]);
+  const smooth = smoothPoses(fillGaps(spots), cuts);
+  return smooth.map((spot, i) => (spot && i >= track.from && i <= track.to ? { x: spot[0].x, y: spot[0].y } : null));
+}
+
+// Gambar abu-abu kecil dari frame yang sedang tampil, untuk mengukur gerak kamera. Videonya
+// digambar dulu dua kali lebih besar dari hasilnya, lalu grayView (camera.js) merata-ratakan
+// setiap 2×2 piksel. Dengan begitu hasilnya halus, apa pun cara browser mengecilkan gambar.
+const viewCanvas = document.createElement("canvas");
+const viewCtx = viewCanvas.getContext("2d", { willReadFrequently: true });
+
+function cameraView(size) {
+  if (viewCanvas.width !== size.w * 2 || viewCanvas.height !== size.h * 2) {
+    viewCanvas.width = size.w * 2;
+    viewCanvas.height = size.h * 2;
+  }
+  viewCtx.drawImage(video, 0, 0, viewCanvas.width, viewCanvas.height);
+  return grayView(viewCtx.getImageData(0, 0, viewCanvas.width, viewCanvas.height).data, size.w, size.h);
 }
 
 // Gambar frame yang sedang tampil sebagai gambar abu-abu kecil 16×16 piksel.
@@ -1252,6 +1557,7 @@ function updatePlayButton() {
 video.addEventListener("play", () => {
   updatePlayButton();
   markActivePhase(null); // video berjalan lagi, jadi tidak sedang di satu fase
+  clearGuide();          // garis bantu hanya berlaku untuk satu momen yang diam
 });
 video.addEventListener("pause", updatePlayButton);
 video.addEventListener("ended", updatePlayButton);
@@ -1267,6 +1573,7 @@ for (const button of phaseButtons) {
 function jumpToPhase(name) {
   const phases = activeVideo && activeVideo.phases;
   if (!phases) return;
+  clearGuide();
   video.pause();
   video.currentTime = sampleTime(phases[name]);
   markActivePhase(name);
@@ -1286,9 +1593,26 @@ function markActivePhase(name) {
 //     Dulu kerangka digambar ulang 60 kali per detik walaupun video diam, yang memboroskan
 //     baterai tanpa mengubah apa pun di layar.
 function drawFrameAt(time) {
-  if (activeVideo && activeVideo.state === "selesai") {
-    drawSkeleton(poseAt(activeVideo.poses, time));
+  if (!activeVideo || activeVideo.state !== "selesai") return;
+  // Garis bantu hanya digambar di momennya. Waktunya boleh meleset sampai satu setengah frame
+  // analisis: setelah melompat, browser melaporkan waktu frame video yang benar-benar tampil,
+  // dan itu bisa sedikit berbeda dari waktu yang diminta. (Saat video diputar tidak ada garis
+  // bantu sama sekali: memutar video menutupnya.) Selama ada garis bantu yang dibuka,
+  // kerangkanya diredupkan supaya garisnya yang menonjol. Itu berlaku juga pada sekejap
+  // saat video masih melompat ke momennya, supaya kerangkanya tidak berkedip terang.
+  const guide = activeGuide && activeGuide.metric.guide;
+  const onMoment = guide && Math.abs(time - sampleTime(guide.at)) < 1.5 / SAMPLES_PER_SECOND;
+  shownTime = time;
+  // Kalau gambarnya sedang diperbesar, kerangka dan garisnya digambar lewat jendela yang sama.
+  let pose = poseAt(activeVideo.poses, time);
+  if (pose && view.zoom !== 1) {
+    pose = pose.map((p) => {
+      const [x, y] = throughWindow(view, p.x, p.y);
+      return { ...p, x, y };
+    });
   }
+  drawSkeleton(pose, canvas, undefined, guide ? 0.4 : 1);
+  if (onMoment) drawGuide(ctx, zoomGuide(guide, view), canvas.width, canvas.height, activeGuide.verdict);
 }
 
 // Putaran saat video diputar. Safari & Chrome bisa memberi tahu waktu persis frame yang
@@ -1328,10 +1652,12 @@ const SKELETON = { bone: "#d6f7e6", joint: "#f5c970", edge: "rgba(9, 26, 20, 0.7
 
 // `target` = kanvas yang digambar; layar Bandingkan memakai kanvasnya sendiri.
 // `size` = ukuran yang menentukan tebal garis (di sana gambarnya diperbesar, garisnya tidak).
-function drawSkeleton(landmarks, target = canvas, size = Math.min(target.width, target.height)) {
+// `alpha` = seberapa jelas kerangkanya (1 = penuh; lebih kecil = redup, saat garis bantu tampil).
+function drawSkeleton(landmarks, target = canvas, size = Math.min(target.width, target.height), alpha = 1) {
   const pen = target.getContext("2d");
   pen.clearRect(0, 0, target.width, target.height);
   if (!landmarks) return;
+  pen.globalAlpha = alpha;
 
   const visible = (p) => p && (p.visibility ?? 1) >= MIN_VISIBILITY;
 
@@ -1372,4 +1698,5 @@ function drawSkeleton(landmarks, target = canvas, size = Math.min(target.width, 
     });
     pen.fill();
   }
+  pen.globalAlpha = 1;
 }

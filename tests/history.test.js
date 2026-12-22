@@ -59,9 +59,31 @@ export default async function run(h, fresh) {
     const now = session(2, { A: 60, B: 70, C: 80, BARU: 0 }); // B dan C: berubah kecil saja
     const c = H.compareWithPrevious([old, now], now);
     expectEqual("ukuran yang sama", c.shared, 3);
-    expectEqual("rata-rata dulu", c.before, 60);
-    expectEqual("rata-rata sekarang", c.after, 70);
+    // Skor dari ketiga ukuran itu saja: 100 dikurangi potongan (seperlima jarak ke 85).
+    expectEqual("skor dulu", c.before, 84);    // A 30 → 11, B 60 → 5, C 90 → 0
+    expectEqual("skor sekarang", c.after, 91); // A 60 → 5, B 70 → 3, C 80 → 1
     expectEqual("perubahan besar", c.changes.map((x) => x.name).join(), "A");
+  });
+
+  test("Riwayat: sesi yang dinilai dengan cara lama tidak dibandingkan dengan cara baru", () => {
+    const store = fakeStorage();
+    // Sesi dari sebelum ada nomor cara menilai (seperti riwayat yang sudah ada di HP).
+    const old = session(1, { A: 90, B: 90, C: 90 }, 88);
+    delete old.scoring;
+    store.setItem(KEY, H.toText([old]));
+    const [loaded] = H.loadHistory(store);
+    expectEqual("sesi lama dianggap cara 1", loaded.scoring, 1);
+    expectEqual("sesi lama bukan cara sekarang", H.isCurrentScoring(loaded), false);
+    const now = session(2, { A: 40, B: 50, C: 60 }, 45);
+    expectEqual("sesi baru memakai cara sekarang", H.isCurrentScoring(now), true);
+    expectEqual("tidak dibandingkan", H.compareWithPrevious([loaded, now], now), null);
+    // Video yang sama dianalisis lagi: catatan lamanya diganti, dan yang lama dikembalikan
+    // supaya layar bisa menjelaskan kenapa skornya berubah.
+    const again = { ...session(1, { A: 40 }, 45), date: day(9).toISOString() };
+    const result = H.recordSession(store, again);
+    expectEqual("catatan lama", result.replaced.total, 88);
+    expectEqual("cara menilai catatan lama", result.replaced.scoring, 1);
+    expectEqual("cara menilai sekarang", H.loadHistory(store)[0].scoring, again.scoring);
   });
 
   test("Riwayat: sesi dengan sudut berbeda dilewati, dan sesi pertama tidak dibandingkan", () => {

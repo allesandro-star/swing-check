@@ -254,6 +254,50 @@ const DRILLS = {
     reps: "10 tanpa bola, lalu 10 bola pelan",
     sign: "Kamu bisa berdiri di kaki {depan} saja dengan perut menghadap target.",
   },
+  "badan-berdiri": {
+    title: "Kepala setinggi selotip",
+    need: "Cermin dan selotip, tanpa stik",
+    steps: [
+      "Berdiri menghadap cermin dengan posisi Address. Tempelkan selotip mendatar di cermin, setinggi puncak kepalamu.",
+      "Silangkan tangan di dada, lalu putar badan pelan-pelan sampai posisi Top.",
+      "Selama berputar, lutut tetap ditekuk dan dada tetap condong ke depan, sehingga kepala tidak naik melewati selotip.",
+    ],
+    reps: "10 putaran pelan, 2 kali, lalu 10 ayunan dengan stik",
+    sign: "Di posisi Top, puncak kepala masih setinggi selotip atau sedikit di bawahnya.",
+  },
+  "kepala-naik": {
+    title: "Tetap melihat tempat bola",
+    need: "Bola dan koin",
+    steps: [
+      "Taruh koin di tanah tepat di bawah bola (atau di bawah tee).",
+      "Pukul dengan setengah ayunan. Pertahankan tekukan lutut dan dada yang condong ke bola sampai bola sudah pergi.",
+      "Setelah bola pergi, tetap lihat koinnya sambil menghitung \"satu\". Baru setelah itu angkat kepala.",
+    ],
+    reps: "10 setengah ayunan, lalu 10 ayunan penuh",
+    sign: "Kamu masih melihat koinnya sesaat setelah bola terpukul.",
+  },
+  "condong-target": {
+    title: "Dada di atas paha {belakang}",
+    need: "Cermin, tanpa stik",
+    steps: [
+      "Berdiri menghadap cermin dengan posisi Address: bahu {belakang} sedikit lebih rendah, kepala sedikit di belakang bola.",
+      "Silangkan tangan di dada, lalu putar badan ke posisi Top. Biarkan bahu {depan} turun ke arah bola.",
+      "Di Top, lihat cermin: garis dari pusar ke dagu tegak atau condong sedikit menjauhi target, dan dada ada di atas paha {belakang}.",
+    ],
+    reps: "10 putaran pelan, lalu 10 ayunan dengan stik",
+    sign: "Di Top, kepala tidak condong ke arah target.",
+  },
+  "bahu-miring": {
+    title: "Stik di dada: ujung {belakang} turun",
+    need: "Stik, tanpa bola",
+    steps: [
+      "Silangkan stik di dada dan tahan dengan kedua tangan. Ujungnya menunjuk ke kiri dan ke kanan.",
+      "Ambil posisi Address, lalu putar badan ke posisi Top: ujung stik di sisi {depan} sekarang lebih rendah.",
+      "Putar badan ke posisi Impact sambil menurunkan bahu {belakang}, sehingga ujung stik di sisi {belakang} yang lebih rendah. Tahan dua detik.",
+    ],
+    reps: "10 putaran pelan, lalu 10 ayunan dengan stik",
+    sign: "Di posisi Impact, ujung stik {belakang} jelas lebih rendah, dan kepala masih di belakang bola.",
+  },
 };
 
 export const DRILL_NAMES = Object.keys(DRILLS);

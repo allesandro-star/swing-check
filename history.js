@@ -8,18 +8,27 @@
 // Nanti kalau ada akun dan login, hanya loadHistory() dan saveHistory() yang perlu diganti
 // supaya membaca dari server. Bentuk datanya sudah siap: setiap sesi punya id unik.
 
-import { averageScore, gradeText, focusList } from "./score.js?v=22";
+import { totalScore, gradeText, focusList, SCORING_VERSION } from "./score.js?v=28";
 
 const HISTORY_KEY = "swing-check-riwayat";
 const FORMAT = 1; // nomor bentuk data; naikkan kalau susunannya berubah
 
 // Perubahan di bawah angka ini dianggap "tetap", karena analisis video yang SAMA pun hasilnya
 // sedikit berbeda setiap kali. Di video uji, satu ukuran pernah berbeda 10 angka (tekukan
-// lutut: 65 lalu 75), sedangkan rata-rata semua ukuran hanya berbeda 1.
-export const SMALL_CHANGE = 5;         // untuk rata-rata
+// lutut: 65 lalu 75), sedangkan skor totalnya hanya berbeda 1 sampai 2.
+export const SMALL_CHANGE = 5;         // untuk skor
 export const SMALL_METRIC_CHANGE = 15; // untuk satu ukuran
 // Dua sesi baru dibandingkan kalau punya paling sedikit sekian ukuran yang sama.
 const MIN_SHARED = 3;
+
+// CARA MENILAI. Setiap sesi mencatat nomor cara menilai yang dipakai (SCORING_VERSION di
+// score.js). Sesi yang lebih tua dari nomor itu tidak punya catatannya, jadi dianggap 1.
+// Skor dari cara menilai yang berbeda tidak sebanding: cara 2 jauh lebih ketat daripada
+// cara 1, jadi swing yang sama mendapat skor yang jauh lebih rendah. Karena itu sesi hanya
+// dibandingkan dengan sesi yang dinilai dengan cara yang sama.
+export const scoringOf = (session) => session.scoring ?? 1;
+export const sameScoring = (a, b) => scoringOf(a) === scoringOf(b);
+export const isCurrentScoring = (session) => scoringOf(session) === SCORING_VERSION;
 
 // ---------- Membaca dan menulis ----------
 // `storage` biasanya localStorage; tes memakai tiruannya.
@@ -73,6 +82,7 @@ function cleanSession(s) {
     id: s.id,
     date: new Date(time).toISOString(),
     key: typeof s.key === "string" ? s.key : "",
+    scoring: Number.isInteger(s.scoring) && s.scoring > 0 ? s.scoring : 1,
     total: s.total,
     angles: Array.isArray(s.angles) ? s.angles.filter((a) => typeof a === "string") : [],
     metrics,
@@ -106,6 +116,7 @@ export function makeSession(videos, total, now = new Date()) {
     // "Sidik jari" video: ukuran file dan panjangnya. Dipakai untuk mengenali video yang
     // sama, tanpa menyimpan nama filenya.
     key: scored.map((v) => `${v.size}-${Math.round(v.duration * 100)}`).sort().join("+"),
+    scoring: SCORING_VERSION,
     total,
     angles: scored.map((v) => v.detected.label),
     metrics,
@@ -115,16 +126,18 @@ export function makeSession(videos, total, now = new Date()) {
 // Simpan sebuah sesi. Video yang sama dianalisis lagi (atau pilihan kanan/kidal diganti)?
 // Catatan lamanya diperbarui dan tanggalnya tetap, supaya satu latihan tidak tercatat dua
 // kali dan kemajuannya tidak palsu.
-// Hasilnya { session, repeated, sessions }.
+// Hasilnya { session, repeated, replaced, sessions }. `replaced` = catatan lama yang diganti
+// (null kalau video ini baru).
 export function recordSession(storage, session) {
   const sessions = loadHistory(storage);
   const i = sessions.findIndex((s) => s.key && s.key === session.key);
-  const saved = i >= 0 ? { ...session, id: sessions[i].id, date: sessions[i].date } : session;
-  if (i >= 0) sessions[i] = saved;
+  const replaced = i >= 0 ? sessions[i] : null;
+  const saved = replaced ? { ...session, id: replaced.id, date: replaced.date } : session;
+  if (replaced) sessions[i] = saved;
   else sessions.push(saved);
   byDate(sessions);
   saveHistory(storage, sessions);
-  return { session: saved, repeated: i >= 0, sessions };
+  return { session: saved, repeated: Boolean(replaced), replaced, sessions };
 }
 
 export function deleteSession(storage, id) {
@@ -163,22 +176,25 @@ export function sharedMetrics(before, after) {
   return shared;
 }
 
-// Bandingkan sebuah sesi dengan sesi terdekat SEBELUMNYA. Hanya ukuran yang ada di kedua
-// sesi yang dihitung: video samping dan depan mengukur hal yang berbeda, jadi skor
-// totalnya tidak adil kalau langsung dibandingkan.
+// Bandingkan sebuah sesi dengan sesi terdekat SEBELUMNYA yang dinilai dengan cara yang sama.
+// Hanya ukuran yang ada di kedua sesi yang dihitung: video samping dan depan mengukur hal yang
+// berbeda, jadi skor totalnya tidak adil kalau langsung dibandingkan. Skor kedua sesi
+// dihitung ulang dari ukuran-ukuran yang sama itu saja (100 dikurangi potongannya).
 // Hasilnya null kalau belum ada sesi yang bisa dibandingkan.
 export function compareWithPrevious(sessions, session) {
-  const earlier = sessions.filter((s) => s.id !== session.id && s.date < session.date).reverse();
+  const earlier = sessions
+    .filter((s) => s.id !== session.id && s.date < session.date && sameScoring(s, session))
+    .reverse();
   for (const previous of earlier) {
     const changes = sharedMetrics(previous.metrics, session.metrics);
     if (changes.length < MIN_SHARED) continue;
-    const average = (side) =>
-      averageScore(changes.map((c) => ({ score: c[side], weight: c.weight })));
+    const scoreOf = (side) =>
+      totalScore(changes.map((c) => ({ score: c[side], weight: c.weight })));
     return {
       previous,
       shared: changes.length,
-      before: average("before"),
-      after: average("after"),
+      before: scoreOf("before"),
+      after: scoreOf("after"),
       // Hanya perubahan yang cukup besar, yang paling besar dulu.
       changes: changes
         .filter((c) => Math.abs(c.delta) >= SMALL_METRIC_CHANGE)

@@ -61,6 +61,116 @@ export const expected = (slow = 1, start = 0) => ({
   finish: start + 82 * slow,
 });
 
+// ---------- Orang-orangan buatan ----------
+// Kerangka sederhana yang kita karang sendiri, jadi kita tahu persis jawaban yang benar.
+// Nomor titik tubuh di MediaPipe:
+const NOSE = 0, L_SHOULDER = 11, R_SHOULDER = 12, L_ELBOW = 13, R_ELBOW = 14;
+const L_WRIST = 15, R_WRIST = 16, L_HIP = 23, R_HIP = 24;
+const L_KNEE = 25, R_KNEE = 26, L_ANKLE = 27, R_ANKLE = 28;
+const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const landmark = (p) => ({ x: p.x, y: p.y, z: 0, visibility: 1 });
+
+// Dilihat dari SAMPING: pemain menghadap ke kiri gambar (bola di kiri). Tangan mengikuti `path`.
+//   handed  : "kanan" atau "kidal". Saat Top, tangan berada di dekat bahu BELAKANG
+//             (bahu kanan untuk pegolf kanan, bahu kiri untuk pegolf kidal).
+//   kneeTop : tekukan lutut belakang saat Top, dalam derajat (0 = lurus terkunci).
+export function sideFigure(path, { handed = "kanan", kneeTop = 20 } = {}) {
+  const trail = handed === "kidal" ? "L" : "R";
+  // Lutut yang ditekuk `flex` derajat, di antara pinggul dan pergelangan kaki.
+  const hip = { x: 0.57, y: 0.64 }, ankle = { x: 0.58, y: 0.95 };
+  const knee = (flex) => ({ x: 0.575 - 0.155 * Math.tan((flex / 2) * (Math.PI / 180)), y: 0.795 });
+
+  return path.map((hands) => {
+    // turn: 0 saat Address, 1 saat tangan setinggi Top (bahu sudah berputar penuh).
+    const turn = Math.max(0, Math.min(1, (ADDRESS.y - hands.y) / (ADDRESS.y - TOP.y)));
+    const trailShoulder = { x: 0.5 + 0.05 * turn, y: 0.45 - 0.01 * turn };
+    const leadShoulder = { x: 0.5 - 0.05 * turn, y: 0.45 + 0.02 * turn };
+    const pose = [];
+    const set = (id, p) => { pose[id] = landmark(p); };
+
+    set(NOSE, { x: 0.46, y: 0.37 });
+    set(L_SHOULDER, trail === "L" ? trailShoulder : leadShoulder);
+    set(R_SHOULDER, trail === "R" ? trailShoulder : leadShoulder);
+    set(L_WRIST, { x: hands.x - 0.005, y: hands.y });
+    set(R_WRIST, { x: hands.x + 0.005, y: hands.y });
+    // Siku di tengah-tengah bahu dan pergelangan = lengan lurus.
+    set(L_ELBOW, middle(pose[L_SHOULDER], pose[L_WRIST]));
+    set(R_ELBOW, middle(pose[R_SHOULDER], pose[R_WRIST]));
+    set(L_HIP, hip);
+    set(R_HIP, hip);
+    set(L_ANKLE, ankle);
+    set(R_ANKLE, ankle);
+    // Kedua lutut ditekuk 25° saat Address. Lutut belakang berubah menuju `kneeTop` saat Top.
+    const trailFlex = 25 + (kneeTop - 25) * turn;
+    set(L_KNEE, knee(trail === "L" ? trailFlex : 25));
+    set(R_KNEE, knee(trail === "R" ? trailFlex : 25));
+    return pose;
+  });
+}
+
+// Dilihat dari DEPAN: pemain menghadap kamera. Tangan mengikuti swingPath() (kecepatan
+// normal): saat Top tangan ada di KANAN gambar, jadi target ada di KIRI gambar.
+// Semua pergeseran ditulis dalam kelipatan lebar bahu (0,12 dari lebar gambar):
+//   stance : lebar kaki
+//   sway   : pinggul bergeser menjauhi target saat Top (lalu kembali saat Impact)
+//   shift  : pinggul bergeser ke arah target saat Impact (dan tetap di sana)
+//   finish : tambahan geser pinggul ke arah target sesudah Impact, sampai Finish
+//   head   : kepala bergeser ke arah target saat Top (negatif = menjauhi target)
+// Ukuran lain (dalam derajat, atau dalam kelipatan panjang badan = bahu ke pinggul, 0,19):
+//   tilt   : kemiringan garis bahu saat Impact, dalam derajat (+ = bahu belakang lebih rendah).
+//            Saat Address selalu 8° dan saat Top -25° (bahu depan yang lebih rendah), seperti
+//            pemain yang baik. Pemain tur: ±39° saat Impact (data GOLFTEC).
+//   stand  : kepala naik saat Top (badan berdiri), dalam kelipatan panjang badan
+//   lift   : kepala naik saat Impact, dalam kelipatan panjang badan
+//   lean   : badan atas condong ke arah target saat Top, dalam derajat (reverse spine)
+// Derajat di sini dihitung dengan x dan y yang sama besar, jadi tepat untuk video persegi
+// (aspect 1, seperti di tes).
+// Pergeserannya berubah pelan-pelan mengikuti nomor frame di swingPath(): 30 frame diam,
+// 30 frame backswing (frame 30–59), 3 frame Top (60–62), 9 frame downswing (63–71, tangan
+// sampai di bola pada frame 71), 10 frame follow-through.
+export const FRONT_SHOULDER_WIDTH = 0.12;
+export const FRONT_TORSO = 0.19; // bahu (y 0,45) ke pinggul (y 0,64)
+export function frontFigure(path, {
+  stance = 1.2, sway = 0, shift = 0.2, finish = 0.3, head = 0, tilt = 35, stand = 0, lift = 0, lean = 0,
+} = {}) {
+  const width = FRONT_SHOULDER_WIDTH;
+  const target = -1; // target di kiri gambar
+  const ramp = (i, from, to) => Math.max(0, Math.min(1, (i - from) / (to - from)));
+  const rad = (deg) => (deg * Math.PI) / 180;
+  return path.map((hands, i) => {
+    const back = ramp(i, 30, 60) - ramp(i, 63, 71); // 0 → 1 saat Top → 0 lagi saat Impact
+    const down = ramp(i, 63, 71);                   // 0 sampai Top → 1 saat Impact (frame 71)
+    const through = ramp(i, 72, 82);                // 0 sampai Impact → 1 saat Finish
+    const hipX = 0.5 + (-target * sway * back + target * (shift * down + finish * through)) * width;
+    const pose = [];
+    const set = (id, p) => { pose[id] = landmark(p); };
+
+    set(NOSE, {
+      x: 0.5 + target * head * back * width,
+      y: 0.37 - FRONT_TORSO * (stand * back + lift * down),
+    });
+    // Menghadap kamera: sisi KIRI pemain ada di KANAN gambar, jadi bahu kiri = bahu belakang.
+    // Garis bahu berputar di titik tengahnya (lebarnya mendatar tetap 0,12), dan bisa
+    // bergeser ke arah target saat Top (badan condong ke target).
+    const shoulderTilt = 8 + (-25 - 8) * back + (tilt - 8) * down;
+    const drop = (width / 2) * Math.tan(rad(shoulderTilt)); // + = bahu belakang turun
+    const leanX = target * Math.tan(rad(lean)) * FRONT_TORSO * back;
+    set(L_SHOULDER, { x: 0.5 + width / 2 + leanX, y: 0.45 + drop });
+    set(R_SHOULDER, { x: 0.5 - width / 2 + leanX, y: 0.45 - drop });
+    set(L_WRIST, { x: hands.x + 0.005, y: hands.y });
+    set(R_WRIST, { x: hands.x - 0.005, y: hands.y });
+    set(L_ELBOW, middle(pose[L_SHOULDER], pose[L_WRIST]));
+    set(R_ELBOW, middle(pose[R_SHOULDER], pose[R_WRIST]));
+    set(L_HIP, { x: hipX + 0.04, y: 0.64 });
+    set(R_HIP, { x: hipX - 0.04, y: 0.64 });
+    set(L_ANKLE, { x: 0.5 + (stance * width) / 2, y: 0.95 });
+    set(R_ANKLE, { x: 0.5 - (stance * width) / 2, y: 0.95 });
+    set(L_KNEE, middle(pose[L_HIP], pose[L_ANKLE]));
+    set(R_KNEE, middle(pose[R_HIP], pose[R_ANKLE]));
+    return pose;
+  });
+}
+
 // ---------- Data dari video asli ----------
 export async function loadData(name) {
   const data = await fetch(`data/${name}.json?t=${Date.now()}`).then((r) => r.json());

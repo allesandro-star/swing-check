@@ -3,8 +3,8 @@
 
 import {
   loadHistory, deleteSession, importHistory, toText, compareWithPrevious,
-  sessionGrade, sessionFocus, SMALL_CHANGE,
-} from "./history.js?v=22";
+  sessionGrade, sessionFocus, SMALL_CHANGE, sameScoring, isCurrentScoring,
+} from "./history.js?v=28";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
 
@@ -49,10 +49,21 @@ export function fillHistoryCard(button) {
 export function comparisonBox(result) {
   const box = make("div", "compare");
   const compared = compareWithPrevious(result.sessions, result.session);
+  // Video yang dulu dinilai dengan cara lama: jelaskan kenapa skornya sekarang berbeda.
+  const rescored = result.replaced && !sameScoring(result.replaced, result.session);
+  if (rescored) {
+    box.append(make("p", "compare-note",
+      `Video ini dulu tercatat dengan skor ${result.replaced.total}. Cara menilai sekarang lebih ketat ` +
+      "dan memeriksa lebih banyak hal, jadi catatannya diganti dengan skor baru ini."));
+    if (!compared) return box;
+  }
   if (!compared) {
+    const older = result.sessions.some((s) => s.id !== result.session.id && !sameScoring(s, result.session));
     box.append(make("p", "compare-note", result.repeated
       ? "Video ini sudah pernah dicatat. Catatannya diperbarui."
-      : "Tersimpan di Riwayat. Sesi berikutnya akan dibandingkan dengan yang ini."));
+      : older
+        ? "Cara menilai sudah diperbarui dan sekarang lebih ketat, jadi skor ini tidak dibandingkan dengan sesi lama. Sesi berikutnya akan dibandingkan dengan yang ini."
+        : "Tersimpan di Riwayat. Sesi berikutnya akan dibandingkan dengan yang ini."));
     return box;
   }
   box.append(make("div", "focus-title", `Dibanding ${dateFor(compared.previous.date, result.session.date)}`));
@@ -71,7 +82,7 @@ export function comparisonBox(result) {
     list.append(item);
   }
   if (compared.changes.length) box.append(list);
-  if (result.repeated) box.append(make("p", "compare-note", "Video ini sudah pernah dicatat. Catatannya diperbarui."));
+  if (result.repeated && !rescored) box.append(make("p", "compare-note", "Video ini sudah pernah dicatat. Catatannya diperbarui."));
   return box;
 }
 
@@ -96,8 +107,21 @@ export function showHistory(root) {
     root.append(note);
     message = "";
   }
-  if (sessions.length >= 2) root.append(chart(sessions.slice(-CHART_SESSIONS)));
-  if (sessions.length === 1) root.append(make("p", "hint", "Grafik muncul setelah ada dua sesi."));
+  // Grafik hanya memuat sesi yang dinilai dengan cara menilai yang sekarang: skor cara lama
+  // jauh lebih tinggi untuk swing yang sama, jadi garisnya akan tampak "turun" padahal tidak.
+  const current = sessions.filter(isCurrentScoring);
+  const old = sessions.length - current.length;
+  if (current.length >= 2) root.append(chart(current.slice(-CHART_SESSIONS)));
+  else if (sessions.length) {
+    root.append(make("p", "hint", old
+      ? "Grafik muncul setelah ada dua sesi yang dinilai dengan cara baru."
+      : "Grafik muncul setelah ada dua sesi."));
+  }
+  if (old) {
+    root.append(make("p", "hint",
+      `${old} sesi bertanda "cara lama" dinilai sebelum cara menilai diperbarui. Cara baru lebih ketat, ` +
+      "jadi skornya tidak sebanding dan tidak ikut di grafik."));
+  }
   if (!sessions.length) {
     root.append(make("p", "history-empty", "Belum ada sesi. Analisis satu video swing, lalu hasilnya tercatat di sini secara otomatis."));
   }
@@ -115,7 +139,8 @@ function sessionRow(session, sessions, root) {
   summary.append(make("span", "session-score", session.total));
   const text = make("span", "session-text");
   text.append(make("b", "", dateText(session.date)));
-  text.append(make("small", "", [timeText(session.date), ...session.angles].join(" · ")));
+  const marks = isCurrentScoring(session) ? [] : ["cara lama"];
+  text.append(make("small", "", [timeText(session.date), ...session.angles, ...marks].join(" · ")));
   summary.append(text, make("span", "compact-value", sessionGrade(session)));
 
   const body = make("div", "session-body");
