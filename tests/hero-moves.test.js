@@ -1,0 +1,92 @@
+// Tes untuk gerakan pegolf di halaman depan (hero-moves.js): sampai mana ayunannya, dan tidak pernah meloncat.
+
+export default async function run(h, fresh) {
+  const { test, expectEqual } = h;
+  const { golferMoves } = await import("../hero-moves.js" + fresh);
+  const { SWING } = await import("../hero-data.js" + fresh);
+
+  const PH = SWING.phases, moves = golferMoves(SWING, { toTop: 0.8, toBall: 0.267 });
+  const { frames } = moves.data, at = (name) => SWING.points.indexOf(name) * 2;
+  // Letak semua titik pada satu baris (boleh pecahan). Badannya setinggi kira-kira 900 satuan.
+  function pose(row) {
+    const a = frames[Math.floor(row)], b = frames[Math.min(frames.length - 1, Math.floor(row) + 1)];
+    return a.map((value, n) => value + (b[n] - value) * (row % 1));
+  }
+  const height = (row) => pose(row)[at("grip") + 1]; // letak tangannya: makin kecil, makin tinggi
+  const between = (p, a, b) => Math.hypot(p[at(a)] - p[at(b)], p[at(a) + 1] - p[at(b) + 1]);
+  // Titik badan yang paling jauh berpindah di antara dua pose. Kepala stiknya tidak dihitung.
+  const jump = (a, b) => Math.max(...a.map((_, n) => (n % 2 || n === at("head") ? 0 : Math.hypot(a[n] - b[n], a[n + 1] - b[n + 1]))));
+  const HOLDS = Array.from({ length: 106 }, (_, n) => 0.15 + n / 100); // detik: dari ketukan sampai jauh kelewatan
+  const LATER = 9; // detik sesudah memukul: pasti sudah berhenti
+
+  test("Pegolf: sesudah memukul tangannya hanya naik kira-kira setinggi backswing-nya", () => {
+    let last = 0;
+    for (const hold of HOLDS) {
+      moves.letGo(hold);
+      const end = moves.hit(LATER), more = height(moves.back(hold)) - height(end);
+      if (end < last) throw new Error(`${hold.toFixed(2)} detik berakhir lebih rendah daripada ayunan yang lebih pendek`);
+      if (Math.abs(more) > 150) throw new Error(`${hold.toFixed(2)} detik: tangannya berakhir ${more.toFixed(0)} satuan lebih tinggi`);
+      last = end;
+    }
+    moves.letGo(0.2);
+    if (moves.hit(LATER) > PH.impact + 3) throw new Error(`chip berakhir di baris ${moves.hit(LATER)}`);
+    moves.letGo(0.8);
+    expectEqual("ayunan penuh", moves.hit(LATER), PH.finish + 8);
+  });
+
+  test("Pegolf: tidak pernah berhenti saat stiknya hampir tidak terlihat", () => {
+    const full = between(pose(PH.address), "grip", "head");
+    for (const hold of HOLDS) {
+      moves.letGo(hold);
+      const seen = between(pose(moves.hit(LATER)), "grip", "head") / full;
+      if (seen < 0.33) throw new Error(`${hold.toFixed(2)} detik: stiknya tampil ${Math.round(seen * 100)}% dari panjangnya`);
+    }
+  });
+
+  test("Pegolf: berhentinya pelan, dan jejak stiknya ikut hilang", () => {
+    for (const hold of HOLDS) {
+      const long = moves.letGo(hold);
+      for (let since = 0, speed = 9; since < 0.9; since += 1 / 60) {
+        const step = moves.hit(since + 1 / 60) - moves.hit(since);
+        if (step < 0 || step > speed + 0.001) throw new Error(`${hold.toFixed(2)} detik: tersentak ${since.toFixed(2)} detik sesudah memukul`);
+        speed = Math.max(step, 0.02);
+      }
+      if (moves.tail(-long) !== 0 || moves.tail(LATER) !== 0) throw new Error("ada jejak padahal stiknya diam");
+      if (!(moves.tail(0) > 0)) throw new Error("tanpa jejak saat memukul");
+    }
+  });
+
+  // Tulang yang lebih pendek atau lebih panjang daripada di seluruh rekamannya: badannya bengkok atau melar.
+  const BONES = ["shL elL", "elL wrL", "shR elR", "elR wrR", "hipL knL", "knL anL", "hipR knR", "knR anR", "shL hipL", "shR hipR"]
+    .map((names) => names.split(" "));
+  const real = BONES.map(([a, b]) => {
+    const long = SWING.frames.slice(PH.address, PH.finish + 9).map((p) => between(p, a, b));
+    return [Math.min(...long), Math.max(...long)];
+  });
+  function whole(p, when) {
+    BONES.forEach(([a, b], n) => {
+      const long = between(p, a, b);
+      if (long < real[n][0] - 12 || long > real[n][1] + 12) throw new Error(`${when}: ${a}-${b} ${long.toFixed(0)} satuan, aslinya ${real[n].map(Math.round).join("-")}`);
+    });
+  }
+
+  test("Pegolf: ayunan yang disela di tengah jalan tidak meloncat, dan badannya tetap utuh", () => {
+    let most = 0;
+    for (const hold of [0.55, 0.65, 0.75, 0.85, 1.05]) {
+      const long = moves.letGo(hold);
+      for (let since = -long; since < 0.7; since += 1 / 60) {
+        const shown = pose(moves.hit(since)), row = moves.stopped(since), when = `${hold} detik, disela ${since.toFixed(2)} detik sesudah memukul`;
+        whole(shown, when);
+        const first = jump(shown, pose(moves.swap(row, moves.back(0), 0)));
+        // Sesaat sesudah jarinya lepas posenya campuran, jadi tidak ada di rekamannya: di sana boleh beda sedikit.
+        if (first > (since + long < 0.09 ? 55 : 0.001)) throw new Error(`${when}: meloncat ${first.toFixed(0)} satuan`);
+        for (let k = 0; k <= 1; k += 1 / 15) {
+          whole(pose(moves.swap(row, moves.back(k / 4), k)), `${when}, ${k.toFixed(2)} jalan`);
+        }
+        if (jump(pose(moves.swap(row, moves.back(0.25), 1)), pose(moves.back(0.25))) > 0.001) throw new Error(`${when}: tidak sampai`);
+        most = Math.max(most, first);
+      }
+    }
+    return `paling jauh ${most.toFixed(0)} satuan`;
+  });
+}

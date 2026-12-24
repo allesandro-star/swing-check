@@ -1,666 +1,642 @@
-// PEGOLF ANIMASI DI HALAMAN DEPAN
+// HALAMAN DEPAN YANG BISA DIMAINKAN: "Lubang hari ini"
 //
-// Yang bergerak di sini adalah swing ASLI: posisi sendinya dibaca dari sebuah video, lalu
-// disimpan sebagai angka di hero-data.js. File ini menggambar ulang angka-angka itu
-// 60 kali per detik di sebuah <canvas> (kanvas = papan gambar milik browser).
+// Tahan jari di gambar: pegolfnya mengangkat stik, secepat aslinya. Lepas: ia memukul, dan kameranya
+// terbang menyusul bolanya sampai ke bendera. Yang menentukan jauhnya hanya satu hal: berapa lama ditahan.
 //
-// File ini sengaja berdiri sendiri dan tidak menunggu model AI: begitu halaman dibuka,
-// pegolfnya langsung bergerak walaupun model masih dimuat.
-//
-// Yang bisa dilakukan pengunjung:
-//   - geser ke kiri/kanan di gambar  → memutar swing maju-mundur dengan jari
-//   - ketuk Address / Top / Impact / Finish → lompat ke momen itu
-import { SWING } from "./hero-data.js?v=34";
+// Gerakan pegolfnya swing ASLI: posisi sendinya dibaca dari sebuah video lalu disimpan sebagai angka di
+// hero-data.js. Yang lain dibagi begini:
+//   hero-moves.js   pose pegolfnya pada setiap saat
+//   golfer.js       menggambar pegolfnya
+//   ball-flight.js  menghitung terbangnya bola
+//   hole-view.js    menggambar lapangannya
+//   shot-view.js    menggambar garis bidik, jejak emas, dan percikan
+//   drone.js        sudut pandang kameranya
+//   play.js         lubang hari ini, aturan, dan kalimatnya
+//   play-view.js    tulisan dan tombol di sekitar gambarnya
+//   play-input.js   jari, mouse, keyboard, dan pembaca layar
+// File ini mengatur jalannya: sedang apa, dan kapan berganti. Tidak menunggu model AI.
+import { SWING } from "./hero-data.js?v=36";
+import { golferPainter } from "./golfer.js?v=36";
+import { golferMoves } from "./hero-moves.js?v=36";
+import { TEE, SHORTEST, PATH_FPS, fly, newFlight } from "./ball-flight.js?v=36";
+import { holeView, paintTrees, BEHIND, EYE } from "./hole-view.js?v=36";
+import { shotView } from "./shot-view.js?v=36";
+import { blend, droneViews, followBall } from "./drone.js?v=36";
+import { playView } from "./play-view.js?v=36";
+import { playInput } from "./play-input.js?v=36";
+import {
+  BALLS, bestOf, bestText, dayKey, distanceText, greetingFor, holeFor, loadPlay, savePlay, shareText, verdictFor, windText,
+} from "./play.js?v=36";
+import { confetti } from "./fx.js?v=36";
+import { fetchFiles } from "./offline.js?v=36";
+import { calmMotion, clamp, mix, ease } from "./util.js?v=36";
 
-// ---- Pengaturan yang bisa kamu ubah ----
-const SPEED = 0.7;            // kecepatan dibanding swing asli (1 = sama cepat)
-const IMPACT_SLOWDOWN = 0.72; // seberapa banyak melambat tepat saat bola dipukul (0 sampai 0,9)
-const HOLD_ADDRESS = 1.25;    // detik diam di address sebelum mulai mengayun
-const HOLD_FINISH = 2.1;      // detik diam di finish
-const REWIND = 0.8;           // detik untuk memutar balik ke address
-const HOLD_PHASE = 2.6;       // detik diam setelah sebuah tombol fase diketuk
-// Warna, diambil dari ikon aplikasi.
-const COLOR = {
-  bodyTop: "#4a9d7a",
-  bodyBottom: "#23573f",
-  rim: "rgba(196, 240, 217, 0.5)",
-  shoe: "#f3eee1",
-  bone: "#c9f0db",
-  joint: "#f5c970",
-  jointRing: "#0e271e",
-  gold: "#f0c264",
-  goldDeep: "#c08a30",
-  ball: "#fffdf8",
-};
-// ----------------------------------------
+// ---- Pengaturan yang bisa kamu ubah (detik) ----
+const TO_TOP = 0.8;        // dari Address sampai Top
+const TO_BALL = 0.267;     // dari Top sampai bola: 0,8 banding 0,267 = irama 3 : 1
+const FREEZE = 0.04;       // berhenti sekejap saat stik mengenai bola, supaya pukulannya terasa
+const TAKE_OFF = 0.42;     // kamera mulai menyusul sekian detik sesudah bola dipukul
+const IN_THE_AIR = 2.15;   // lama bola terbang di layar (aslinya 3 sampai 5 detik)
+const ROLL_SPEED = 1.8;    // kecepatan pantulan dan gelindingannya dibanding aslinya...
+const TENSE_SPEED = 1.25;  // ...tapi kalau bolanya hampir masuk, dibiarkan pelan: di situ tegangnya
+const KICK = 0.09;         // kameranya tersentak maju sekian meter saat bola dipukul
+const LOOK = 1.9;          // melihat hasilnya sebelum kamera pulang
+const ENJOY = 3.4;         // bolanya masuk: lebih lama, ini jarang terjadi
+const GO_HOME = 0.75;      // perjalanan pulang
+const HURRY = 0.3;         // perjalanan pulang kalau pemainnya sudah menahan lagi
+const VANISH = 0.3;        // jejak pukulan yang lewat memudar selama sekian
+const UNDO = 0.25;         // dari ayunan yang dibatalkan ke gerakan berikutnya
+const LAG = 0.022;         // gambar di layar selalu terlambat sedikit dari jari; garis bidik didahulukan sekian
+const INTRO = 1.6;         // pembukaan: kerangkanya muncul titik demi titik
+const GREET = 2.8;         // yang pernah main: sekian detik sesudah dibuka, judulnya berganti menjadi lubangnya
+const FORGET = 3;          // sesudah satu ketukan, sekian detik menunggu ketukan kedua...
+const TIRED = 1.8;         // ...tapi kalau yang mengetuk jari, pegolfnya memukul sendiri sesudah sekian
+const IMPATIENT = 0.35;    // ketukan kedua yang lebih cepat dari ini hanya jari yang tidak sabar, bukan pukulan
+// Sebelum disentuh, pegolfnya memberi contoh. Lepasnya sengaja meleset sekian detik, jadi selalu ada yang
+// bisa dikalahkan: kira-kira 6 meter kurang, 7 meter lewat, lalu 3 meter kurang.
+const EXAMPLES = [-0.085, 0.095, -0.04];
+const READ_TITLE = 1;      // contoh pertama menunggu sekian detik: judulnya bilang aplikasi ini untuk apa
+const BETWEEN_EXAMPLES = 6;
+// Dua pukulan yang tidak dihitung: contoh itu, dan pukulan sendiri sesudah satu ketukan (lihat TIRED).
+// Tulisan contohnya sudah tampil sejak ia mulai mengayun, di tempat judul tadi: yang baru pertama kali melihat
+// tahu bahwa ini bukan sekadar permainan golf.
+const EXAMPLE = { label: "Swing asli, dibaca AI", note: "Bisa lebih dekat? Giliranmu." };
+const TAPPED = { label: "Cuma diketuk", note: "Tahan bolanya, lalu lepas." };
+// ------------------------------------------------
 
 const stage = document.getElementById("hero-stage");
 const canvas = document.getElementById("hero-canvas");
-if (stage && canvas) start();
+// Menghentikan semuanya: gambarnya, sentuhannya, dan suaranya. Halaman tes membukanya berkali-kali.
+export const stop = stage && canvas ? start() : () => {};
 
 function start() {
-  const pen = canvas.getContext("2d");
-  const TAU = Math.PI * 2;
-  const frames = SWING.frames;
-  const LAST = frames.length - 1;
-  const PH = SWING.phases;
-  // Putaran berhenti sedikit setelah Finish, saat badan sudah benar-benar tenang.
-  const END = Math.min(LAST, PH.finish + 10);
-  // Nomor urut setiap titik: I.shL = 3, I.head = 20, dan seterusnya.
-  const I = {};
-  SWING.points.forEach((name, i) => { I[name] = i; });
+  const PH = SWING.phases, GRIP_X = SWING.points.indexOf("grip") * 2;
+  const calm = calmMotion.matches;
+  const smooth = (k) => { const v = clamp(k, 0, 1); return v * v * v * (v * (v * 6 - 15) + 10); };
 
-  const chips = [...document.querySelectorAll("[data-hero-phase]")];
-  const track = document.getElementById("hero-track");
-  const hint = document.getElementById("hero-hint");
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const hero = stage.closest(".hero") || stage;
+  const scene = document.getElementById("hero-scene") || document.createElement("canvas");
+  const pen = scene.getContext("2d");
+  const moves = golferMoves(SWING, { toTop: TO_TOP, toBall: TO_BALL });
+  const painter = golferPainter(canvas.getContext("2d"), moves.data);
+  const view = holeView(pen);
+  const shots = shotView(pen, view);
+  const panel = playView(hero);
 
   // ---------- Ukuran ----------
-  let width = 0, height = 0;         // ukuran kanvas di layar
-  let ratio = 1;                     // piksel layar untuk satu "piksel" halaman (di HP: 2 atau 3)
-  let scale = 1, left = 0, top = 0;  // cara mengubah angka di data menjadi piksel layar
-  let unit = 1;                      // panjang badan dalam piksel layar
-  const now = new Float32Array(frames[0].length);  // posisi semua titik saat ini (piksel)
-  const spare = new Float32Array(frames[0].length);
+  let width = 0, height = 0;      // ukuran seluruh bagian gelap
+  let meter = 100;                // satu meter di tempat pegolf berdiri, dalam piksel
+  let scale = 1, ballSize = 4;
+  let lens = null, tee = null;    // lensa kamera, dan sudut pandang dari belakang pegolf
+  const above = { x: 0, y: 0 };   // sedikit di atas tangannya saat Top: di sana kata "Top" berakhir
+  // Lapangan dilihat dari tee tidak pernah berubah, jadi cukup digambar SEKALI ke kanvas cadangan ini.
+  // Setiap gambar, kanvas cadangannya tinggal ditempel.
+  const land = document.createElement("canvas");
+  let landReady = false;
 
   function resize() {
-    const box = stage.getBoundingClientRect();
+    const box = stage.getBoundingClientRect(), all = hero.getBoundingClientRect();
     if (!box.width || !box.height) return false;
-    ratio = Math.min(window.devicePixelRatio || 1, 3);
-    width = box.width;
-    height = box.height;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-    pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+    paintTrees(); // gambarnya bisa hilang (lihat redrawPictures di app.js), jadi dibuat lagi di sini
+    const ratio = window.devicePixelRatio || 1, fine = Math.min(ratio, 3), light = Math.min(ratio, 2);
+    canvas.width = Math.round(box.width * fine);
+    canvas.height = Math.round(box.height * fine);
     // Angka-angka ini ditulis di style.css (--hero-...), supaya tata letak cukup diatur di sana.
     const css = getComputedStyle(stage);
     const read = (name, fallback) => {
       const value = parseFloat(css.getPropertyValue(name));
       return Number.isFinite(value) ? value : fallback;
     };
-    const padTop = read("--hero-top", 8);
-    const padBottom = read("--hero-bottom", 12);
-    const share = read("--hero-share", 1);   // bagian lebar yang boleh dipakai pegolf
-    const align = read("--hero-align", 0.5); // 0 = rapat kiri, 1 = rapat kanan
-    scale = Math.min((height - padTop - padBottom) / SWING.height, (width * share) / SWING.width);
-    left = (width - SWING.width * scale) * align;
-    top = height - padBottom - SWING.height * scale; // kaki selalu menempel di bawah
-    unit = SWING.unit * scale;
-    measureFloor();
-    drawn = NaN; // kanvasnya baru saja dikosongkan: gambar berikutnya wajib dibuat
+    const padTop = read("--hero-top", 8), padBottom = read("--hero-bottom", 12);
+    const share = read("--hero-share", 1), align = read("--hero-align", 0.5);
+    scale = Math.min((box.height - padTop - padBottom) / SWING.height, (box.width * share) / SWING.width);
+    const left = (box.width - SWING.width * scale) * align, top = box.height - padBottom - SWING.height * scale;
+    painter.fit({ width: box.width, height: box.height, ratio: fine, scale, left, top, bare: true });
+
+    width = all.width;
+    height = all.height;
+    scene.width = land.width = Math.round(width * light);
+    scene.height = land.height = Math.round(height * light);
+    landReady = false;
+    // Kameranya disetel supaya lapangan dan pegolfnya satu dunia: bolanya tepat di depan kepala stik.
+    meter = scale * 423;
+    ballSize = Math.max(2.4, SWING.unit * scale * 0.05); // sama dengan bola di gambar pegolf
+    const offsetX = box.left - all.left, offsetY = box.top - all.top;
+    const ballX = offsetX + left + SWING.ball[0] * scale, ballY = offsetY + top + SWING.ball[1] * scale;
+    const hands = SWING.frames[PH.top];
+    above.x = offsetX + left + (hands[GRIP_X] + SWING.unit * 0.1) * scale;
+    above.y = offsetY + top + (hands[GRIP_X + 1] - SWING.unit * 0.28) * scale;
+    const center = ballX - scale * 68; // benderanya sedikit di kiri bola, supaya terbangnya melengkung
+    lens = {
+      focal: meter * BEHIND, sky: ballY - EYE * meter,
+      middle: offsetX + box.width * read("--hero-middle", 0.5), top: read("--hero-words", 130), bottom: height - read("--hero-foot", 110),
+    };
+    tee = { x: (center - ballX) / meter, y: TEE + EYE, z: -BEHIND, pan: 0, tilt: 0, middle: center };
+    view.fit({ width, height, ratio: light, focal: lens.focal, py: lens.sky });
+    const feet = SWING.frames[PH.address], feetX = offsetX + left + ((feet[26] + feet[28]) / 2) * scale;
+    view.shade.x = tee.x + (feetX - center) / meter;
+    view.shade.z = -0.18;
+    planCamera();
     return true;
   }
 
-  // Isi `out` dengan posisi semua titik pada waktu `time` (nomor baris, boleh pecahan).
-  // Di antara dua baris, posisinya dicampur supaya gerakannya mulus.
-  function poseAt(time, out) {
-    const t = Math.max(0, Math.min(LAST, time));
-    const i = Math.floor(t);
-    const a = frames[i];
-    const b = frames[Math.min(LAST, i + 1)];
-    const k = t - i;
-    for (let n = 0; n < a.length; n += 2) {
-      out[n] = left + (a[n] + (b[n] - a[n]) * k) * scale;
-      out[n + 1] = top + (a[n + 1] + (b[n + 1] - a[n + 1]) * k) * scale;
-    }
-    return out;
-  }
-  const X = (name) => now[I[name] * 2];
-  const Y = (name) => now[I[name] * 2 + 1];
-  const midX = (a, b) => (X(a) + X(b)) / 2;
-  const midY = (a, b) => (Y(a) + Y(b)) / 2;
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const ease = (k) => { const v = clamp(k, 0, 1); return v * v * (3 - 2 * v); }; // pelan-cepat-pelan
+  // ---------- Keadaan ----------
+  // `mode` = sedang apa:
+  //   "intro" pembukaan → "rest" berdiri di Address → "back" jari menahan, stik naik → "down" jari lepas,
+  //   stik turun → "fly" bola terbang dan menggelinding → "look" melihat hasilnya → "rest" lagi.
+  //   Sesudah bola terakhir: "over", semua bolanya terlihat dan boleh lanjut ke lubang lain.
+  const store = (() => { try { return localStorage; } catch (err) { return null; } })();
+  let saved = null;              // catatan di HP: lihat loadPlay
+  let extra = 0, hole = null;    // 0 = lubang hari ini, 1, 2, ... = lubang bebas
+  let balls = [];                // jarak tiap bola yang sudah dipukul di lubang ini
+  let lying = [];                // letak bola-bola itu di lapangan: { x, z, left }
+  let views = null, over = null, close = null; // sudut pandang kamera untuk pukulan ini
 
-  // ---------- Jalannya animasi ----------
-  // `t` = posisi sekarang di data. `mode` = sedang apa:
-  //   "address" diam sebelum mengayun → "swing" mengayun → "finish" diam di akhir →
-  //   "rewind" memutar balik → "address" lagi.
-  //   "goto" + "pin" = lompat ke sebuah fase lalu diam; "drag" = diputar dengan jari.
-  let t = calm ? PH.finish : PH.address;
-  let mode = calm ? "still" : "address";
-  let clock = 0;            // detik sejak mode ini mulai
-  let from = t, to = t;     // untuk "rewind" dan "goto"
-  let loops = 0;            // sudah berapa putaran (putaran pertama punya pembukaan)
-  let running = false;
-  let lastTime = 0;
-  let drawn = NaN;          // nilai `t` saat terakhir digambar (NaN = belum pernah)
+  function openDay() {
+    saved = loadPlay(store, dayKey());
+    openHole(saved.balls.length >= BALLS ? 1 : 0); // ketiga bolanya sudah habis: langsung ke lubang bebas
+  }
+  function openHole(number) {
+    extra = number;
+    hole = holeFor(saved.day, extra);
+    balls = extra ? [] : [...saved.balls];
+    lying = [];
+    view.set(hole);
+    landReady = false;
+    planCamera();
+  }
+
+  let mode = calm ? "rest" : "intro";
+  let clock = 0;                 // detik sejak mode ini mulai
+  let time = 0;                  // detik sejak halaman dibuka, untuk bendera
+  let hold = 0;                  // sudah berapa lama jari menahan
+  let touched = false;           // sudah pernah dimainkan sejak halaman dibuka?
+  let greeted = false;           // sudah disambut? (hanya untuk yang pernah main)
+  let latched = false;           // ayunannya dimulai dengan ketukan, bukan ditahan
+  let example = 0, examples = 0; // lama tahan contoh yang sedang berjalan (0 = bukan contoh), dan sudah berapa
+  let lesson = EXAMPLE;          // tulisan untuk pukulan yang tidak dihitung itu
+  let fast = 1;                  // diketuk selama bolanya terbang: dipercepat
+  let undo = null;               // ayunan yang dibatalkan, atau diganti ayunan baru: { row (posenya tadi), since }
+  let downTime = 0;              // lamanya stiknya turun di pukulan ini
+  let trip = null;               // kamera sedang pulang ke tee: { from, since, long, rise }
+  let past = null;               // pukulan yang lewat, sedang memudar: { at (titik terakhirnya), since, ball }
+  let atFlag = true, tag = 1;    // jaraknya ditulis di benderanya? (`tag` = seberapa terang, 0 sampai 1)
+  let curtain = 0, swap = null;  // tirai gelap saat berganti lubang
+  let ring = 0;                  // isi cincin di tombolnya
+  const shot = newFlight(), guess = newFlight();
+  openDay();
 
   function setMode(next) {
     mode = next;
     clock = 0;
-    if (next === "address") loops++;
+  }
+  function planCamera() {
+    if (!lens) return;
+    views = droneViews(lens, hole, hole.curve > 0 ? 1 : -1, shot.count ? shot.z : hole.distance);
+    const at = shot.landed * 3;
+    over = views.landing(shot.path[at], shot.count ? shot.path[at + 2] : hole.distance);
+    close = views.resting(shot.x, shot.count ? shot.z : hole.distance);
   }
 
+  // ---------- Memukul ----------
+  // Selama hasil bola terakhir masih tampil, `mode`-nya juga "look": tanpa `balls` ada bola keempat, kelima, ...
+  const mayPlay = () => mode === "intro" || mode === "rest" || (mode === "look" && balls.length < BALLS) || Boolean(example);
+
+  let sound = null; // lihat play-sound.js; null = mati, atau belum diunduh
+  async function useSound(on) {
+    saved.sound = on;
+    savePlay(store, { ...saved, balls: extra ? saved.balls : balls });
+    panel.soundOn(on);
+    if (!on) { sound?.sleep(); sound = null; return; }
+    const { playSound } = await fetchFiles(["play-sound"]).then(() => import("./play-sound.js?v=36")).catch(() => ({}));
+    if (!playSound) return useSound(false); // internetnya putus: tombolnya jangan menyala tanpa suara
+    if (saved.sound && !sound) sound = playSound();
+    sound?.wake();
+  }
+
+  function beginSwing() {
+    // Dari melihat hasil langsung ke pukulan berikutnya: kameranya pulang sambil stiknya sudah naik.
+    if (mode === "fly" || mode === "look") { fadeShot(); goHome(HURRY); }
+    if (example && lying.at(-1)?.example) lying.pop();
+    leavePose();
+    example = 0;
+    latched = false;
+    fast = 1;
+    hold = 0;
+    setMode("back");
+    panel.held(true);
+    refresh();
+  }
+  function letGo(held) {
+    hold = held;
+    latched = false;
+    fast = 1;
+    past = null; // `shot` dipakai ulang
+    fly(hole, held, shot);
+    planCamera();
+    undo = null;
+    downTime = moves.letGo(held);
+    setMode("down");
+    panel.held(false);
+    if (example) return;
+    touched = true;
+    // Dicatat sekarang juga, bukan sesudah bolanya berhenti: memuat ulang halaman bukan kesempatan kedua.
+    balls.push(shot.ground === "water" ? null : shot.left);
+    if (!extra) { saved.balls = balls; savePlay(store, saved); }
+    sound?.wake();
+    sound?.down(downTime);
+    refresh();
+  }
+  // Jarinya hanya mengetuk, lalu tidak ada apa-apa lagi. Bolanya tetap terbang, tanpa dihitung, dan tulisannya
+  // bilang bahwa bolanya harus ditahan. Dulu stiknya turun lagi begitu saja: pemain baru mengira ini rusak.
+  function hitAlone() {
+    example = clock;
+    examples ||= 1; // sesudah ini gilirannya: contoh berikutnya jangan langsung muncul
+    lesson = TAPPED;
+    letGo(example);
+  }
+  // Batal tanpa memukul: jarinya ternyata menggulir, ada jari kedua, atau halamannya ditinggalkan.
+  function cancelSwing() {
+    if (mode !== "back" || example) return;
+    leavePose();
+    latched = false;
+    setMode("rest");
+    panel.held(false);
+    refresh();
+  }
+  // Pegolfnya tidak meloncat ke gerakan berikutnya: posenya yang sekarang diingat dulu (lihat drawGolfer).
+  function leavePose() {
+    if (undo) return; // masih di tengah peralihan yang lain: itu diteruskan
+    if (mode === "back") undo = { row: moves.back(hold, time), since: 0 };
+    else if (mode === "down" || mode === "fly") undo = { row: moves.stopped(sinceHit()), since: 0 };
+  }
+  // Detik sejak bolanya dipukul: negatif selama stiknya masih turun.
+  const sinceHit = () => (mode === "down" ? Math.min(0, clock - downTime) : clock);
+  // Kameranya pulang ke belakang pegolf. Makin jauh, makin tinggi ia melambung di tengah jalan; belum sempat
+  // berangkat (contohnya disela tepat sesudah memukul)? Maka ia diam saja.
+  function goHome(long) {
+    if (!calm) trip = { from: { ...now }, since: 0, long, rise: Math.min(4, (now.z - tee.z) * 0.2) };
+  }
+  // Jejaknya tidak hilang mendadak. Bola contoh ikut memudar; bola pemainnya tetap di lapangan.
+  function fadeShot() {
+    if (!calm) past = { at: ballAt(mode === "look" ? flightTime() : clock), since: 0, ball: Boolean(example) };
+  }
+  // Ganti lubang di balik tirai gelap. `open` = yang membuka lubang berikutnya.
+  function changeHole(open) {
+    if (swap) return;
+    swap = () => {
+      open();
+      trip = past = null;
+      setMode("rest");
+      refresh();
+    };
+    wake();
+  }
+  const nextHole = () => changeHole(() => openHole(extra + 1));
+
+  // ---------- Bola di udara ----------
+  // Detik di layar → titik di jalur bola. Mulainya secepat aslinya, tengahnya dipercepat, lalu melambat
+  // menjelang mendarat.
+  function ballAt(since) {
+    if (since >= IN_THE_AIR) return Math.min(shot.count - 1, shot.landed + (since - IN_THE_AIR) * rollSpeed() * PATH_FPS);
+    const real = shot.landed / PATH_FPS, k = since / IN_THE_AIR;
+    const first = (1.1 * IN_THE_AIR) / real, last = (1.25 * IN_THE_AIR) / real;
+    return k * (first + k * (3 - 2 * first - last + k * (first + last - 2))) * shot.landed;
+  }
+  const rollSpeed = () => (shot.left < 1 ? TENSE_SPEED : ROLL_SPEED);
+  const flightTime = () => IN_THE_AIR + (shot.count - 1 - shot.landed) / PATH_FPS / rollSpeed();
+
+  // ---------- Jalannya ----------
   function advance(dt) {
-    clock += dt;
-    if (mode === "address") {
-      t = PH.address;
-      if (clock >= HOLD_ADDRESS + (loops === 0 ? 0.9 : 0)) setMode("swing");
-    } else if (mode === "swing") {
-      // Melambat sebentar tepat di impact, supaya pukulannya sempat terlihat.
-      const nearImpact = Math.exp(-(((t - PH.impact) / 2.6) ** 2));
-      const settle = clamp((END - t) / 7, 0.22, 1); // melambat halus menjelang berhenti
-      t += dt * SWING.fps * SPEED * (1 - IMPACT_SLOWDOWN * nearImpact) * settle;
-      if (t >= END - 0.02) { t = END; setMode("finish"); }
-    } else if (mode === "finish") {
-      if (clock >= HOLD_FINISH) { from = t; to = PH.address; setMode("rewind"); }
-    } else if (mode === "rewind") {
-      t = from + (to - from) * ease(clock / REWIND);
-      if (clock >= REWIND) setMode("address");
-    } else if (mode === "goto") {
-      t = from + (to - from) * ease(clock / 0.4);
-      if (clock >= 0.4) setMode(calm ? "still" : "pin");
-    } else if (mode === "pin") {
-      if (clock >= HOLD_PHASE) {
-        if (t >= END - 1) { from = t; to = PH.address; setMode("rewind"); }
-        else setMode("swing");
+    time += dt;
+    const before = clock;
+    clock += dt * (mode === "fly" ? fast : 1);
+    if (mode === "fly" && !example && before < IN_THE_AIR && clock >= IN_THE_AIR) sound?.land(shot.hops.length > 1 ? "green" : shot.ground);
+    if (mode !== "back" && mode !== "down" && ring > 0) { ring = Math.max(0, ring - dt * 3); panel.press(ring, 0); }
+    if (undo && (undo.since += dt) > UNDO) undo = null;
+    if (trip && (trip.since += dt) >= trip.long) trip = null;
+    if (past && (past.since += dt) >= VANISH) past = null;
+    tag = clamp(tag + (atFlag && !trip && (mode === "intro" || mode === "rest") ? dt : -dt) / 0.2, 0, 1);
+    // Tirai: menutup, ganti lubangnya, membuka lagi.
+    if (swap) { curtain += dt / 0.2; if (curtain >= 1) { swap(); swap = null; curtain = 1; } }
+    else if (curtain > 0) curtain = Math.max(0, curtain - dt / 0.35);
+
+    if (saved.played && !touched && !greeted && time > (calm ? 0 : GREET)) { greeted = true; refresh(); }
+
+    if (mode === "intro" && clock >= INTRO) setMode("rest");
+    else if (mode === "rest") {
+      const wait = examples ? BETWEEN_EXAMPLES : READ_TITLE;
+      if (!touched && !calm && !saved.played && examples < EXAMPLES.length && clock > wait) {
+        example = hole.hold + EXAMPLES[examples++];
+        lesson = EXAMPLE;
+        setMode("back");
+        panel.held(true, "Lepas", true);
+        refresh();
       }
+    } else if (mode === "back") {
+      hold = clock + LAG;
+      if (example && clock >= example) letGo(example);
+      else if (latched && input.byFinger && clock > TIRED) hitAlone();
+      else if (latched && clock > FORGET) cancelSwing();
+    } else if (mode === "down" && clock >= downTime + FREEZE) {
+      setMode("fly");
+      if (!example) { sound?.hit(); navigator.vibrate?.(14); }
+    } else if (mode === "fly" && clock >= (calm ? 0.35 : flightTime())) {
+      clock = 0;
+      landed();
+    } else if (mode === "look" && clock >= (shot.holed ? ENJOY : LOOK)) {
+      fadeShot();
+      if (example) { lying.pop(); example = 0; }
+      if (balls.length >= BALLS) {
+        setMode("over");
+        panel.say(`Tiga bola selesai. Yang terdekat: ${bestText(balls)}`);
+      } else { goHome(GO_HOME); setMode("rest"); }
+      refresh();
     }
+  }
+  // Bolanya sudah berhenti.
+  function landed() {
+    if (shot.ground !== "water") lying.push({ x: shot.x, z: shot.z, left: shot.left, example: Boolean(example) });
+    setMode("look");
+    refresh();
+    if (example) return;
+    const { big, note } = verdictFor(shot, hole, hold);
+    panel.say(`${big} ${shot.holed || shot.ground === "water" ? "" : "dari lubang. "}${note}`);
+    if (shot.holed) { sound?.cup(); confetti(); }
+  }
+
+  // ---------- Tulisan ----------
+  // Dipanggil setiap kali keadaannya berganti. Angka yang berjalan selama bolanya menggelinding: `count`.
+  function refresh() {
+    panel.showBalls(BALLS - balls.length, BALLS);
+    panel.roundOver(mode === "over");
+    const number = Math.min(BALLS, balls.length + (mode === "back" || mode === "rest" ? 1 : 0));
+    if (mode === "back" || mode === "down") {
+      if (!example || lesson !== EXAMPLE) return panel.showWords("none");
+      panel.write({ label: lesson.label });
+      return panel.showWords("play");
+    }
+    if (mode === "look") {
+      const { big, note } = verdictFor(shot, hole, hold);
+      if (example) panel.write({ ...lesson, big });
+      else panel.write({ label: `Bola ${number} dari ${BALLS}`, big, note, gold: shot.holed });
+      return panel.showWords("play");
+    }
+    if (mode === "over") {
+      panel.write({
+        label: extra ? "Bola terdekat" : "Terdekat hari ini", big: bestText(balls), gold: bestOf(balls) === 0,
+        note: "Itu pakai jempol. Sekarang swing aslimu.",
+      });
+      return panel.showWords("play");
+    }
+    if (mode === "fly") return;
+    const far = `${hole.distance} m`, titled = !touched && !greeted;
+    const text = !touched ? greetingFor(saved, hole)
+      : { label: extra ? "Lubang bebas" : "Lubang hari ini", big: far, note: `Bola ${number} dari ${BALLS}. ${windText(hole.wind)}.` };
+    atFlag = titled || text.big !== far; // sudah tertulis besar? Maka tidak ditulis sekali lagi di benderanya
+    if (titled) return panel.showWords("brand");
+    panel.write(text);
+    panel.showWords("play");
+  }
+  // Jaraknya berubah terus sejak bolanya mendarat: di situ tegangnya.
+  function count(ball) {
+    const left = Math.hypot(ball.x, ball.z - hole.distance);
+    panel.write({ label: example ? lesson.label : `Bola ${balls.length} dari ${BALLS}`, big: distanceText(left) });
+    panel.showWords("play");
   }
 
   // ---------- Menggambar ----------
-  // Kapsul = dua lingkaran (jari-jari ra dan rb) yang disambung lurus. Lengan, kaki, dan
-  // badan semuanya dibuat dari kapsul. Karena warnanya sama, tumpukannya menyatu jadi satu
-  // bayangan badan.
-  function capsule(ax, ay, ra, bx, by, rb) {
-    const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy);
-    pen.beginPath();
-    if (d <= Math.abs(ra - rb) + 0.01) {
-      // Satu lingkaran menelan yang lain: cukup gambar yang besar.
-      if (ra >= rb) pen.arc(ax, ay, ra, 0, TAU);
-      else pen.arc(bx, by, rb, 0, TAU);
-    } else {
-      const dir = Math.atan2(dy, dx);
-      const open = Math.acos((ra - rb) / d);
-      pen.arc(ax, ay, ra, dir + open, dir - open + TAU);
-      pen.arc(bx, by, rb, dir - open, dir + open);
-      pen.closePath();
-    }
-    pen.fill();
-  }
-  const limb = (a, ra, b, rb) => capsule(X(a), Y(a), ra, X(b), Y(b), rb);
-
-  // Titik tengah kepala dan arah hadapnya (untuk pet topi).
-  function headShape() {
-    const cx = midX("earL", "earR"), cy = midY("earL", "earR");
-    const r = unit * 0.2;
-    const fx = X("nose") - cx, fy = Y("nose") - cy;
-    const far = Math.hypot(fx, fy);
-    // Kalau wajah menghadap kamera atau membelakanginya, hidung jatuh di tengah kepala:
-    // pet topinya memendek sampai hilang.
-    const seen = clamp((far / r - 0.25) / 0.45, 0, 1);
-    return { cx, cy, r, fx: far ? fx / far : 0, fy: far ? fy / far : 0, seen };
-  }
-
-  // Bayangan badan. `grow` = tambahan tebal (dipakai sekali untuk garis tepi yang terang).
-  function drawBody(grow) {
-    const r = (k) => k * unit + grow;
-    const sx = midX("shL", "shR"), sy = midY("shL", "shR");
-    const hx = midX("hipL", "hipR"), hy = midY("hipL", "hipR");
-
-    for (const side of ["R", "L"]) {
-      limb("hip" + side, r(0.168), "kn" + side, r(0.122));
-      limb("kn" + side, r(0.122), "an" + side, r(0.084));
-      limb("an" + side, r(0.084), "he" + side, r(0.07));
-    }
-    // Badan: garis bahu, garis pinggul, kedua sisi, lalu "tong" di tengah supaya badan
-    // tetap tebal saat dilihat dari samping.
-    limb("shL", r(0.135), "shR", r(0.135));
-    limb("hipL", r(0.175), "hipR", r(0.175));
-    limb("shL", r(0.135), "hipL", r(0.175));
-    limb("shR", r(0.135), "hipR", r(0.175));
-    limb("shL", r(0.135), "hipR", r(0.175));
-    limb("shR", r(0.135), "hipL", r(0.175));
-    capsule(sx + (hx - sx) * 0.16, sy + (hy - sy) * 0.16, r(0.262), sx + (hx - sx) * 0.9, sy + (hy - sy) * 0.9, r(0.232));
-
-    for (const side of ["R", "L"]) {
-      limb("sh" + side, r(0.122), "el" + side, r(0.094));
-      limb("el" + side, r(0.094), "wr" + side, r(0.072));
-    }
-    // Leher, kepala, dan pet topi.
-    const head = headShape();
-    capsule(sx, sy, r(0.1), head.cx, head.cy, r(0.085));
-    pen.beginPath();
-    pen.arc(head.cx, head.cy, head.r + grow, 0, TAU);
-    pen.fill();
-    if (head.seen > 0.02) {
-      // "Atas" kepala = menjauhi bahu. Pet menempel di dahi dan mengarah ke depan wajah.
-      const ux = head.cx - sx, uy = head.cy - sy, ul = Math.hypot(ux, uy) || 1;
-      const bx = head.fx + (ux / ul) * 0.55, by = head.fy + (uy / ul) * 0.55, bl = Math.hypot(bx, by) || 1;
-      const startX = head.cx + (bx / bl) * head.r * 0.86, startY = head.cy + (by / bl) * head.r * 0.86;
-      const reach = head.r * 0.95 * head.seen;
-      capsule(startX, startY, head.r * 0.2 + grow, startX + head.fx * reach, startY + head.fy * reach, head.r * 0.1 + grow);
-    }
-  }
-
-  // Sepatu: dari tumit ke ujung kaki, lebih tebal di tumit. Kedua ujungnya ditarik sedikit
-  // ke dalam, karena kapsul selalu lebih panjang (sebesar jari-jarinya) dari garisnya.
-  function drawShoes() {
-    pen.fillStyle = COLOR.shoe;
-    const heel = unit * 0.082, toe = unit * 0.06;
-    for (const side of ["R", "L"]) {
-      const ax = X("he" + side), ay = Y("he" + side);
-      const dx = X("to" + side) - ax, dy = Y("to" + side) - ay;
-      const length = Math.hypot(dx, dy) || 1;
-      const start = Math.min(heel * 0.6, length * 0.3) / length;
-      const end = 1 - Math.min(toe, length * 0.3) / length;
-      capsule(ax + dx * start, ay + dy * start - heel * 0.25, heel, ax + dx * end, ay + dy * end, toe);
-    }
-  }
-
-  // Garis "tulang" dan titik sendi: inilah yang sebenarnya dibaca oleh aplikasi.
-  const BONES = [
-    ["shL", "shR"], ["hipL", "hipR"], ["shL", "hipL"], ["shR", "hipR"],
-    ["shL", "elL"], ["elL", "wrL"], ["shR", "elR"], ["elR", "wrR"],
-    ["hipL", "knL"], ["knL", "anL"], ["hipR", "knR"], ["knR", "anR"],
-  ];
-  // Urutan munculnya titik di pembukaan: dari atas ke bawah.
-  const JOINTS = ["shL", "shR", "elL", "elR", "wrL", "wrR", "hipL", "hipR", "knL", "knR", "anL", "anR"];
-
-  function drawSkeleton(show) {
-    if (show <= 0) return;
-    pen.lineCap = "round";
-    pen.lineWidth = Math.max(1.4, unit * 0.022);
-    pen.strokeStyle = COLOR.bone;
-    pen.globalAlpha = 0.9 * clamp(show * 1.5 - 0.3, 0, 1);
-    pen.beginPath();
-    for (const [a, b] of BONES) {
-      pen.moveTo(X(a), Y(a));
-      pen.lineTo(X(b), Y(b));
-    }
-    pen.stroke();
-    pen.globalAlpha = 1;
-
-    const size = Math.max(2.6, unit * 0.043);
-    JOINTS.forEach((name, n) => {
-      // Tiap titik muncul bergiliran, sedikit membesar dulu lalu kembali (seperti "plop").
-      const k = clamp(show * 1.9 - (n / JOINTS.length) * 0.9, 0, 1);
-      if (k <= 0) return;
-      const pop = k < 1 ? 1 + Math.sin(k * Math.PI) * 0.7 : 1;
-      pen.beginPath();
-      pen.arc(X(name), Y(name), size * pop + 1.3, 0, TAU);
-      pen.fillStyle = COLOR.jointRing;
-      pen.fill();
-      pen.beginPath();
-      pen.arc(X(name), Y(name), size * pop, 0, TAU);
-      pen.fillStyle = COLOR.joint;
-      pen.fill();
-    });
-  }
-
-  // Lantai: bayangan di bawah kaki dan garis-garis halus yang menjauh ke arah target.
-  // Lantainya tidak pernah berubah, jadi cukup digambar SEKALI ke kanvas cadangan
-  // (floorLayer). Setiap frame, kanvas cadangan itu tinggal ditempel: jauh lebih ringan
-  // daripada menggambar ulang puluhan garisnya 60 kali per detik.
-  let floor = null;
-  const floorLayer = document.createElement("canvas");
-  function measureFloor() {
-    poseAt(PH.address, spare);
-    const fx = (spare[I.anL * 2] + spare[I.anR * 2]) / 2;
-    const fy = Math.max(spare[I.toL * 2 + 1], spare[I.heL * 2 + 1], spare[I.heR * 2 + 1]) + unit * 0.05;
-    floor = { x: fx, y: fy, horizon: top + SWING.height * scale * 0.4, ballX: left + SWING.ball[0] * scale, ballY: top + SWING.ball[1] * scale };
-    floorLayer.width = canvas.width;
-    floorLayer.height = canvas.height;
-    const layerPen = floorLayer.getContext("2d");
-    layerPen.setTransform(ratio, 0, 0, ratio, 0, 0);
-    drawFloor(layerPen);
-  }
-
-  // `pen` di sini adalah pena kanvas cadangan, bukan pena kanvas utama.
-  function drawFloor(pen) {
-    const { x, y, horizon, ballX, ballY } = floor;
-    // Titik hilang: tempat semua garis lantai bertemu di kejauhan (arah bola terbang).
-    const vx = ballX + unit * 0.8, vy = horizon;
-    pen.lineWidth = 1;
-    const reach = height - vy;
-    for (let n = -7; n <= 7; n++) {
-      const endX = vx + n * unit * 0.95 - unit * 1.2;
-      const line = pen.createLinearGradient(vx, vy, endX, height);
-      line.addColorStop(0, "rgba(201, 240, 219, 0)");
-      line.addColorStop(0.35, "rgba(201, 240, 219, 0.07)");
-      line.addColorStop(1, "rgba(201, 240, 219, 0.02)");
-      pen.strokeStyle = line;
-      pen.beginPath();
-      pen.moveTo(vx, vy);
-      pen.lineTo(endX, height);
-      pen.stroke();
-    }
-    for (let n = 1; n <= 6; n++) {
-      const ly = vy + reach * (n / 6) ** 2.1;
-      const line = pen.createLinearGradient(0, 0, width, 0);
-      const strong = 0.03 + 0.05 * (n / 6);
-      line.addColorStop(0, "rgba(201, 240, 219, 0)");
-      line.addColorStop(0.5, `rgba(201, 240, 219, ${strong})`);
-      line.addColorStop(1, "rgba(201, 240, 219, 0)");
-      pen.strokeStyle = line;
-      pen.beginPath();
-      pen.moveTo(0, ly);
-      pen.lineTo(width, ly);
-      pen.stroke();
-    }
-    // Garis target: dari bola lurus ke kejauhan.
-    const target = pen.createLinearGradient(ballX, ballY, vx, vy);
-    target.addColorStop(0, "rgba(240, 194, 100, 0.5)");
-    target.addColorStop(1, "rgba(240, 194, 100, 0)");
-    pen.strokeStyle = target;
-    pen.setLineDash([3, 6]);
-    pen.beginPath();
-    pen.moveTo(ballX, ballY);
-    pen.lineTo(vx, vy);
-    pen.stroke();
-    pen.setLineDash([]);
-    // Bayangan di bawah kaki.
-    const shade = pen.createRadialGradient(x, y, 0, x, y, unit * 1.15);
-    shade.addColorStop(0, "rgba(3, 14, 10, 0.5)");
-    shade.addColorStop(1, "rgba(3, 14, 10, 0)");
-    pen.save();
-    pen.translate(x, y);
-    pen.scale(1, 0.16);
-    pen.translate(-x, -y);
-    pen.fillStyle = shade;
-    pen.beginPath();
-    pen.arc(x, y, unit * 1.15, 0, TAU);
-    pen.fill();
-    pen.restore();
-  }
-
-  // Jejak kepala stik: garis tipis untuk seluruh ayunan sejauh ini, dan ekor terang untuk
-  // gerakan yang baru saja lewat (makin cepat stiknya, makin panjang ekornya).
-  function drawTrail() {
-    if (mode === "rewind") return;
-    const h = I.head * 2;
-    pen.lineCap = "round";
-    pen.lineJoin = "round";
-    if (t > PH.takeaway) {
-      pen.strokeStyle = "rgba(240, 194, 100, 0.3)";
-      pen.lineWidth = Math.max(1, unit * 0.012);
-      pen.beginPath();
-      for (let s = PH.takeaway; s <= t; s += 0.5) {
-        poseAt(s, spare);
-        if (s === PH.takeaway) pen.moveTo(spare[h], spare[h + 1]);
-        else pen.lineTo(spare[h], spare[h + 1]);
-      }
-      pen.lineTo(now[h], now[h + 1]);
-      pen.stroke();
-    }
-    // Ekor: banyak potongan pendek yang makin tebal dan makin terang ke arah kepala stik.
-    const TAIL = 7;   // panjang ekor, dalam baris data
-    const PIECES = 42;
-    pen.save();
-    pen.lineCap = "butt"; // ujung rata: potongan-potongannya menyambung tanpa bertumpuk
-    let px = 0, py = 0;
-    for (let n = 0; n <= PIECES; n++) {
-      const s = t - TAIL + (TAIL * n) / PIECES;
-      poseAt(s, spare);
-      if (n > 0 && s > PH.address) {
-        const k = n / PIECES; // 0 = ujung ekor, 1 = tepat di kepala stik
-        pen.strokeStyle = `rgba(245, 201, 112, ${0.62 * k * k})`;
-        pen.lineWidth = unit * (0.015 + 0.085 * k);
-        pen.beginPath();
-        pen.moveTo(px, py);
-        pen.lineTo(spare[h], spare[h + 1]);
-        pen.stroke();
-      }
-      px = spare[h];
-      py = spare[h + 1];
-    }
-    pen.restore();
-  }
-
-  function drawClub() {
-    const gx = X("grip"), gy = Y("grip"), hx = X("head"), hy = Y("head");
-    const dx = hx - gx, dy = hy - gy, len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len, uy = dy / len;
-    pen.lineCap = "round";
-    // Batang stik.
-    const shaft = pen.createLinearGradient(gx, gy, hx, hy);
-    shaft.addColorStop(0, COLOR.goldDeep);
-    shaft.addColorStop(1, COLOR.gold);
-    pen.strokeStyle = shaft;
-    pen.lineWidth = Math.max(1.8, unit * 0.03);
-    pen.beginPath();
-    pen.moveTo(gx - ux * unit * 0.1, gy - uy * unit * 0.1);
-    pen.lineTo(hx, hy);
-    pen.stroke();
-    // Kepala stik: lonjong, mengikuti arah batang.
-    pen.save();
-    pen.translate(hx, hy);
-    pen.rotate(Math.atan2(uy, ux));
-    pen.fillStyle = COLOR.gold;
-    pen.beginPath();
-    pen.ellipse(unit * 0.02, unit * 0.03, unit * 0.1, unit * 0.064, 0, 0, TAU);
-    pen.fill();
-    pen.restore();
-    // Kedua tangan menutupi pangkal stik.
-    pen.fillStyle = COLOR.shoe;
-    capsule(X("wrL"), Y("wrL"), unit * 0.07, gx + ux * unit * 0.1, gy + uy * unit * 0.1, unit * 0.078);
-  }
-
-  // Bola: diam sampai dipukul, lalu melesat menjauh dan mengecil.
-  function drawBall() {
-    const bx = left + SWING.ball[0] * scale, by = top + SWING.ball[1] * scale;
-    const size = Math.max(2.4, unit * 0.05);
-    const since = t - PH.impact; // berapa baris sejak impact (negatif = belum dipukul)
-    if (since < 0) {
-      pen.fillStyle = COLOR.ball;
-      pen.beginPath();
-      pen.arc(bx, by, size, 0, TAU);
-      pen.fill();
-      return;
-    }
-    // Terbang: cepat di awal lalu "melambat" karena makin jauh dari kamera.
-    const far = 1 - Math.exp(-since / 9.5);
-    const fx = bx + unit * 2.14 * far, fy = by - unit * 6.3 * far;
-    const fade = clamp(1 - (since - 9) / 12, 0, 1);
-    if (fade > 0) {
-      const tail = 1 - Math.exp(-Math.max(0, since - 1.5) / 9.5);
-      const streak = pen.createLinearGradient(bx + unit * 2.14 * tail, by - unit * 6.3 * tail, fx, fy);
-      streak.addColorStop(0, "rgba(255, 253, 248, 0)");
-      streak.addColorStop(1, `rgba(255, 253, 248, ${0.55 * fade})`);
-      pen.strokeStyle = streak;
-      pen.lineWidth = size * (0.4 + 0.5 * Math.exp(-since / 5));
-      pen.lineCap = "round";
-      pen.beginPath();
-      pen.moveTo(bx + unit * 2.14 * tail, by - unit * 6.3 * tail);
-      pen.lineTo(fx, fy);
-      pen.stroke();
-      pen.fillStyle = `rgba(255, 253, 248, ${fade})`;
-      pen.beginPath();
-      pen.arc(fx, fy, size * (0.35 + 0.65 * Math.exp(-since / 5)), 0, TAU);
-      pen.fill();
-    }
-    // Kilatan di tempat bola dipukul: cincin pipih yang melebar di tanah...
-    if (since < 14) {
-      const k = since / 14;
-      pen.strokeStyle = `rgba(245, 201, 112, ${0.8 * (1 - k)})`;
-      pen.lineWidth = Math.max(1, unit * 0.022 * (1 - k) + 0.6);
-      pen.beginPath();
-      pen.ellipse(bx, by, size + unit * 0.95 * ease(k), (size + unit * 0.95 * ease(k)) * 0.3, 0, 0, TAU);
-      pen.stroke();
-    }
-    // ...dan percikan pendek ke arah atas, yang cepat hilang.
-    if (since < 7) {
-      const k = since / 7;
-      pen.strokeStyle = `rgba(255, 236, 190, ${1 - k})`;
-      pen.lineWidth = Math.max(1, unit * 0.016);
-      pen.lineCap = "round";
-      pen.beginPath();
-      for (let n = 0; n < 7; n++) {
-        const angle = -2.75 + n * 0.4 + (n % 2) * 0.12;
-        const inner = size * 1.5 + unit * 0.42 * k, outer = inner + unit * (0.12 + (n % 3) * 0.06) * (1 - k * 0.6);
-        pen.moveTo(bx + Math.cos(angle) * inner, by + Math.sin(angle) * inner);
-        pen.lineTo(bx + Math.cos(angle) * outer, by + Math.sin(angle) * outer);
-      }
-      pen.stroke();
-    }
-  }
-
-  // Garis pindai di pembukaan: menyapu dari kepala ke kaki sambil titik-titik sendi muncul.
-  function drawScan(k) {
-    if (k <= 0 || k >= 1) return;
-    const head = headShape();
-    const y0 = head.cy - head.r * 1.6, y1 = floor.y;
-    const y = y0 + (y1 - y0) * ease(k);
-    const cx = midX("hipL", "hipR");
-    const half = unit * 1.5;
-    const glow = pen.createLinearGradient(cx - half, 0, cx + half, 0);
-    glow.addColorStop(0, "rgba(201, 240, 219, 0)");
-    glow.addColorStop(0.5, `rgba(201, 240, 219, ${0.9 * Math.sin(k * Math.PI)})`);
-    glow.addColorStop(1, "rgba(201, 240, 219, 0)");
-    pen.strokeStyle = glow;
-    pen.lineWidth = 1.5;
-    pen.beginPath();
-    pen.moveTo(cx - half, y);
-    pen.lineTo(cx + half, y);
-    pen.stroke();
+  const now = {}; // sudut pandang kamera saat ini
+  function moveCamera() {
+    if (trip) blend(trip.from, tee, smooth(trip.since / trip.long), trip.rise, now);
+    else if (mode === "over") blend(close, views.all(lying), calm ? 1 : smooth(clock / 1.1), 0, now);
+    else if (calm && (mode === "look" || (mode === "fly" && clock > 0.2))) blend(close, close, 0, 0, now);
+    else if (mode === "fly" || mode === "look") {
+      const since = mode === "look" ? flightTime() + clock : clock, near = since - IN_THE_AIR + 0.15;
+      // Bola yang langsung berhenti (pasir, air) tidak membuat kameranya meloncat: paling cepat 0,9 detik.
+      if (near > 0) blend(over, close, ease(near / Math.max(0.9, flightTime() - IN_THE_AIR + 0.15)), 0, now);
+      else blend(tee, over, smooth((since - TAKE_OFF) / (IN_THE_AIR - 0.15 - TAKE_OFF)), 3, now);
+      if (since < IN_THE_AIR) followBall(now, shots.where(shot, ballAt(since)), lens);
+      if (since < 0.2) now.z += KICK * (1 - since / 0.2) ** 3;
+    } else blend(tee, tee, 0, 0, now);
+    view.aim(now.x, now.y, now.z, now.pan, now.tilt, now.middle);
   }
 
   function draw() {
-    pen.clearRect(0, 0, width, height);
-    poseAt(t, now);
-    pen.drawImage(floorLayer, 0, 0, width, height);
-
-    // Pembukaan (putaran pertama saja): kerangka muncul titik demi titik.
-    const intro = loops === 0 && mode === "address" ? clamp((clock - 0.25) / 1.1, 0, 1) : 1;
-
-    // Garis tepi terang dulu (badan yang sedikit lebih tebal), lalu badannya di atasnya.
-    const head = headShape();
-    pen.fillStyle = COLOR.rim;
-    drawBody(Math.max(1, unit * 0.012));
-    const paint = pen.createLinearGradient(0, head.cy - head.r, 0, floor.y);
-    paint.addColorStop(0, COLOR.bodyTop);
-    paint.addColorStop(1, COLOR.bodyBottom);
-    pen.fillStyle = paint;
-    drawBody(0);
-    drawShoes();
-
-    drawTrail();
-    drawSkeleton(intro);
-    drawClub();
-    drawBall();
-    drawScan(intro);
-    updateChips();
-    drawn = t;
-  }
-
-  // ---------- Tombol fase di bawah gambar ----------
-  const STOPS = [PH.address, PH.top, PH.impact, PH.finish];
-  let shownStep = -2;
-  let shownFill = -1;
-  function updateChips() {
-    // Sudah sampai fase ke berapa? (−1 = belum mulai)
-    let step = -1;
-    STOPS.forEach((stop, n) => { if (t >= stop - 0.6) step = n; });
-    if (mode === "address" && loops === 0 && clock < 0.25) step = -1;
-    if (step !== shownStep) {
-      shownStep = step;
-      chips.forEach((chip, n) => {
-        chip.classList.toggle("done", n <= step);
-        chip.classList.toggle("now", n === step);
-      });
-    }
-    // Garis kemajuan: terisi rata di antara dua fase yang berurutan.
-    let fill = 0;
-    for (let n = 0; n < STOPS.length - 1; n++) {
-      fill += clamp((t - STOPS[n]) / (STOPS[n + 1] - STOPS[n]), 0, 1) / (STOPS.length - 1);
-    }
-    const rounded = Math.round(fill * 1000) / 1000;
-    if (track && rounded !== shownFill) {
-      shownFill = rounded;
-      track.style.setProperty("--fill", rounded);
+    moveCamera();
+    drawLand();
+    const strong = clamp(now.tilt / 0.45, 0, 1); // dari atas semuanya terang: gelapkan di belakang tulisannya...
+    if (strong) shots.drawShade(width, 0, height * 0.42, strong);
+    const flown = mode === "fly" || mode === "look";
+    for (const ball of lying) if (!(mode === "look" && ball === lying.at(-1))) shots.drawBall(ball.x, 0, ball.z, ballSize, 0.85);
+    view.drawFlag(calm ? 0 : time);
+    if (!calm) view.drawFireflies(time);
+    if (mode === "back") drawAim();
+    else if (mode === "down") shots.drawAim(guess, 1 - clock / 0.22, 0);
+    if (!flown && mode !== "over") shots.drawTeed(ballSize);
+    if (flown) drawShot();
+    else if (past) drawPast();
+    drawMoments();
+    if (strong) shots.drawShade(width, height, height - 172, strong); // ...dan di belakang tombolnya, juga jejak bolanya
+    if (mode === "over") shots.drawLabels(lying, clock, lens.bottom + 6);
+    else shots.drawDistance(hole, tag);
+    drawGolfer();
+    if (curtain > 0) {
+      pen.globalAlpha = ease(curtain);
+      pen.fillStyle = "#10271f";
+      pen.fillRect(0, 0, width, height);
+      pen.globalAlpha = 1;
     }
   }
 
-  chips.forEach((chip) => {
-    chip.addEventListener("click", () => {
-      from = t;
-      to = PH[chip.dataset.heroPhase];
-      setMode("goto");
-      hideHint();
-      wake();
-    });
-  });
-
-  // ---------- Memutar dengan jari ----------
-  let dragX = 0, dragT = 0, dragging = false;
-  stage.addEventListener("pointerdown", (event) => {
-    if (event.button) return; // hanya jari atau tombol kiri mouse
-    dragging = true;
-    dragX = event.clientX;
-    dragT = t;
-  });
-  stage.addEventListener("pointermove", (event) => {
-    if (!dragging) return;
-    const moved = event.clientX - dragX;
-    // Baru dianggap "memutar" setelah bergeser sedikit, supaya ketukan biasa tidak mengganggu.
-    if (mode !== "drag" && Math.abs(moved) < 6) return;
-    if (mode !== "drag") {
-      setMode("drag");
-      try { stage.setPointerCapture(event.pointerId); } catch (err) { /* tidak apa-apa */ }
-      stage.classList.add("dragging");
-      hideHint();
+  function drawLand() {
+    if (now.z !== tee.z || now.tilt) { view.drawLand(); return; }
+    if (!landReady) {
+      view.drawLand();
+      land.getContext("2d").drawImage(scene, 0, 0);
+      landReady = true;
+      return;
     }
-    // Menggeser selebar gambar = satu swing penuh.
-    t = clamp(dragT + (moved / (width * 0.85)) * END, 0, END);
+    pen.save();
+    pen.setTransform(1, 0, 0, 1, 0, 0);
+    pen.drawImage(land, 0, 0);
+    pen.restore();
+  }
+
+  function drawAim() {
+    fly(hole, hold, guess);
+    const off = hold - hole.hold;
+    shots.drawAim(guess, clamp((hold - 0.1) / 0.15, 0, 1), 1 - Math.min(1, Math.abs(off) / 0.05));
+    ring = clamp(hold / hole.hold, 0, 1);
+    const ready = clamp(off < 0 ? 1 + off / 0.35 : 1 - off / 0.15, 0, 1);
+    panel.press(ring, latched ? Math.max(0.7, ready) : ready, off > 0.05); // "Ketuk" harus terbaca sejak awal
+  }
+
+  // Dua kata golf yang dipelajari sambil bermain, tanpa membaca apa pun.
+  function drawMoments() {
+    const size = clamp(SWING.unit * scale * 0.25, 15, 26);
+    if (mode === "back" || mode === "down") {
+      // Saat tangannya berbalik: di akhir contohnya, atau kalau bolanya sudah waktunya dilepas. Di lubang yang
+      // jauh tangannya sudah di puncak sebelum itu.
+      const turn = Math.min(TO_TOP * 0.92, example || hole.hold), risen = clamp((hold - turn + 0.1) / 0.08, 0, 1);
+      shots.drawMoment("Top", above.x, above.y + 5 * (1 - risen), size, risen * (mode === "back" ? 1 : 1 - clock / 0.27));
+    } else if (mode === "fly" && clock < 0.6) {
+      const ball = view.put(0, TEE, 0);
+      if (ball) shots.drawMoment("Impact", ball.x - size, ball.y + size * 0.3, size, Math.min(1, (0.6 - clock) / 0.25), 1 + 0.3 * (1 - ease(clock / 0.12)));
+    }
+  }
+
+  const FADED = 0.4; // bolanya sudah berhenti: jejaknya meredup, supaya hasilnya yang dibaca
+  function drawShot() {
+    const since = mode === "look" || (calm && clock > 0.2) ? flightTime() : clock;
+    const at = ballAt(since);
+    pen.globalAlpha = mode === "look" ? mix(1, FADED, ease(clock / 0.6)) : 1;
+    shots.drawTracer(shot, at);
+    pen.globalAlpha = 1;
+    const ball = shots.where(shot, at);
+    shots.drawLanding(shot, mode !== "look" ? since - IN_THE_AIR : shot.ground === "water" ? clock : 9);
+    if (mode === "fly" && since > IN_THE_AIR && shot.ground !== "water") count(ball);
+    if (shot.ground === "water" && at >= shot.count - 1) return;
+    if (!(shot.holed && at >= shot.count - 1)) shots.drawBall(ball.x, ball.y, ball.z, ballSize);
+    if (mode === "fly") shots.drawHit(clock, SWING.unit * scale);
+    else if (shot.holed) shots.drawHoled(hole, calm ? 0.5 : clock);
+    else shots.drawMeasure(hole, shot.x, shot.z, ease(clock / 0.35));
+  }
+
+  function drawPast() {
+    const left = 1 - past.since / VANISH, stopped = past.at >= shot.count - 1;
+    pen.globalAlpha = left * (stopped ? FADED : 1);
+    shots.drawTracer(shot, past.at);
+    pen.globalAlpha = left;
+    if (stopped && !shot.holed && shot.ground !== "water") shots.drawMeasure(hole, shot.x, shot.z, 1);
+    pen.globalAlpha = 1;
+    const ball = shots.where(shot, past.at);
+    if (past.ball && !(stopped && shot.ground === "water")) shots.drawBall(ball.x, ball.y, ball.z, ballSize, left);
+  }
+
+  // Pose campuran tidak punya jejak: ia tidak ada di rekamannya.
+  const drawPose = (row, look) => painter.draw(row, row === moves.MIXED ? { ...look, trail: false } : look);
+  function drawGolfer() {
+    const far = -now.z; // sejauh apa pegolfnya dari kamera
+    const seen = clamp((far - 1.7) / 1.2, 0, 1);
+    canvas.style.opacity = seen;
+    if (!seen) return;
+    const intro = mode === "intro" ? clamp((clock - 0.25) / 1.1, 0, 1) : 1;
+    if (mode === "down" || mode === "fly") drawPose(moves.hit(sinceHit()), { joints: 1, trail: "tail", tail: moves.tail(sinceHit()) });
+    else {
+      const row = mode === "back" ? moves.back(hold, time) : PH.address;
+      drawPose(undo ? moves.swap(undo.row, row, undo.since / UNDO) : row, { joints: intro, scan: intro, trail: mode === "back" });
+    }
+    // Kameranya melewati pegolfnya: ia membesar, bergeser ke samping, lalu hilang.
+    if (far === BEHIND && !now.tilt) { canvas.style.transform = "none"; return; }
+    const grow = BEHIND / Math.max(0.4, far);
+    const right = now.middle - tee.middle + (tee.x - now.x) * meter * grow;
+    const down = (now.y - tee.y) * meter * grow - lens.focal * Math.tan(now.tilt); // naik, dan mendongak
+    canvas.style.transformOrigin = `${tee.middle}px ${lens.sky}px`;
+    canvas.style.transform = `translate(${right}px, ${down}px) scale(${grow})`;
+  }
+
+  // ---------- Menahan dan melepas ----------
+  let pressedAt = 0; // jamnya, dari browser: lebih tepat daripada menghitung gambar
+
+  // Mulai menekan pada jam `at`. Hasilnya true kalau tekanan ini memulai ayunan.
+  function press(at) {
+    if (swap || curtain > 0) return false;
     wake();
-  });
-  const release = () => {
-    if (!dragging) return;
-    dragging = false;
-    stage.classList.remove("dragging");
-    if (mode === "drag") setMode(calm ? "still" : "pin"); // diam sebentar, lalu jalan lagi sendiri
-  };
-  stage.addEventListener("pointerup", release);
-  stage.addEventListener("pointercancel", release);
-
-  function hideHint() {
-    if (hint) hint.classList.add("gone");
+    if (mode === "back" && latched) {
+      const held = (at - pressedAt) / 1000;
+      if (held > IMPATIENT) letGo(held);
+      return false;
+    }
+    // Jamnya mulai di sini, bukan di gambar terakhir: kalau tidak, garis bidiknya mendahului jarinya.
+    if (mayPlay()) { pressedAt = lastTime = at; beginSwing(); return true; }
+    if (mode === "fly") fast = 4;
+    return false;
   }
+  // Hanya diketuk: ayunannya jalan sendiri, dan ketukan kedua yang memukul.
+  function latch() {
+    latched = true;
+    panel.held(true, "Ketuk");
+  }
+  function release(at, touching = Infinity) {
+    // Sesudah bola terakhir, ketukan di mana saja membuka lubang lain. Jari yang menempel sejak sebelum itu tidak.
+    if (mode === "over" && clock - touching > 0.6) nextHole();
+    if (mode !== "back" || latched || example) return;
+    const held = (at - pressedAt) / 1000;
+    if (held >= SHORTEST) letGo(held);
+    else latch();
+  }
+  const quit = new AbortController(), { signal } = quit; // semua pendengarnya berhenti bersamaan
+  const input = playInput(hero, panel.button, { press, release, latch, cancel: cancelSwing }, signal);
+  panel.sound.addEventListener("click", () => useSound(!saved.sound), { signal });
+  panel.next.addEventListener("click", nextHole, { signal });
+  panel.share.addEventListener("click", () => panel.shareResult(shareText(balls, hole, extra)), { signal });
 
   // ---------- Hidup dan mati ----------
-  // Animasi hanya jalan kalau gambarnya terlihat. Di luar itu ia berhenti total, supaya
-  // tidak memakai baterai saat pengguna ada di layar lain atau halaman tidak dibuka.
-  let visible = false;
-  function tick(time) {
-    if (!running) return;
-    const dt = Math.min(0.05, (time - lastTime) / 1000);
-    lastTime = time;
+  // Hanya jalan kalau gambarnya terlihat. Di luar itu berhenti total, supaya tidak memakai baterai saat
+  // pengguna ada di layar lain atau halaman tidak dibuka.
+  let visible = false, request = 0, lastTime = 0;
+  const waiting = () => (mode === "rest" || (mode === "over" && clock > 2)) && !trip && !past && !undo && !swap && !curtain && !ring;
+  function tick(stamp) {
+    request = requestAnimationFrame(tick);
+    // Selama menunggu hanya bendera dan kunang-kunangnya yang bergerak: 30 gambar per detik cukup, hemat baterai.
+    if (waiting() && stamp - lastTime < 25) return;
+    // Gambar yang terlambat (HP-nya sibuk) jangan membuat pegolf atau bolanya meloncat. Kecuali selama pemainnya
+    // menahan: garis bidiknya harus menunjuk ke tempat bolanya nanti benar-benar jatuh.
+    const most = mode === "back" && !example ? Infinity : 0.05;
+    const dt = Math.min(most, Math.max(0, (stamp - lastTime) / 1000));
+    lastTime = stamp;
     advance(dt);
-    // Saat pegolfnya diam (di Address, di Finish, atau setelah tombol fase diketuk) gambarnya
-    // sama persis dengan frame sebelumnya, jadi tidak perlu digambar ulang. Pengecualian:
-    // pembukaan, saat titik-titik sendi muncul satu per satu.
-    const opening = loops === 0 && mode === "address" && clock < 1.6;
-    if (t !== drawn || opening) draw();
-    // Mode "still" (pengguna meminta sedikit gerakan) cukup digambar sekali.
-    if (mode === "still") running = false;
-    else requestAnimationFrame(tick);
+    draw();
+    // Dengan "kurangi gerakan" tidak ada yang bergerak sama sekali: berhenti menggambar.
+    if (calm && waiting() && clock > 2) { cancelAnimationFrame(request); request = 0; }
   }
   function wake() {
-    if (running || !visible || document.hidden) return;
+    if (request || !visible || document.hidden) return;
     if (!width && !resize()) return;
-    if (mode === "still") { draw(); return; }
-    running = true;
+    // Aplikasi yang terpasang bisa tetap terbuka berhari-hari. Hari sudah berganti? Lubangnya juga.
+    // (`return`: changeHole sudah memanggil wake() sekali lagi. Tanpa itu semuanya digambar dua kali.)
+    if (saved.day !== dayKey() && !swap) return changeHole(() => { openDay(); touched = greeted = false; });
     lastTime = performance.now();
-    requestAnimationFrame(tick);
+    request = requestAnimationFrame(tick);
   }
+  // Antreannya ikut dibatalkan: browser menyimpannya selama halaman tidak terlihat. Tanpa itu, setiap kali
+  // pindah aplikasi bertambah satu putaran yang berjalan bersamaan.
   function sleep() {
-    running = false;
+    cancelSwing();
+    input.finger = null;
+    sound?.sleep();
+    cancelAnimationFrame(request);
+    request = 0;
   }
-
-  new IntersectionObserver((entries) => {
+  const onScreen = new IntersectionObserver((entries) => {
     visible = entries[entries.length - 1].isIntersecting;
     if (visible) wake();
     else sleep();
-  }).observe(stage);
+  });
+  onScreen.observe(stage);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) sleep();
     else wake();
+  }, { signal });
+  const onSize = new ResizeObserver(() => {
+    const box = hero.getBoundingClientRect();
+    if (box.width === width && box.height === height) return; // baru dibuka: ukurannya masih sama
+    if (resize()) draw(); // sekarang juga: kanvas yang ukurannya berganti menjadi kosong
+    wake();
   });
-  new ResizeObserver(() => {
-    if (!resize() || running) return;
-    if (visible && !document.hidden) { draw(); wake(); }
-  }).observe(stage);
+  onSize.observe(hero);
 
+  panel.soundOn(saved.sound);
+  const later = saved.sound && setTimeout(() => useSound(true), 1500); // jangan mendahului yang dibutuhkan untuk gambar pertama
+  refresh();
   if (resize()) draw();
+
+  return () => {
+    quit.abort();
+    onScreen.disconnect();
+    onSize.disconnect();
+    clearTimeout(later);
+    sleep();
+  };
 }

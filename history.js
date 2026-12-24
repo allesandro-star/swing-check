@@ -1,58 +1,67 @@
 // RIWAYAT LATIHAN: menyimpan dan membandingkan hasil analisis. File ini tidak menggambar
 // apa pun di layar (itu tugas history-view.js).
 //
-// Yang disimpan hanya ANGKA: tanggal, skor, sudut kamera, dan nilai setiap ukuran.
-// Video dan nama filenya tidak pernah disimpan.
+// Yang disimpan: ANGKA (tanggal, skor, sudut kamera, dan nilai setiap ukuran), dan untuk sesi-sesi
+// terbaru satu FOTO KECIL dari kesalahan utamanya. Video dan nama filenya tidak pernah disimpan.
 // Tempatnya: localStorage, yaitu penyimpanan milik browser di HP ini saja.
 //
 // Nanti kalau ada akun dan login, hanya loadHistory() dan saveHistory() yang perlu diganti
 // supaya membaca dari server. Bentuk datanya sudah siap: setiap sesi punya id unik.
 
-import { mergeMetrics, totalScore, gradeText, focusList, GOOD_SCORE, SCORING_VERSION } from "./score.js?v=34";
+import {
+  mergeMetrics, penaltyOf, cutOf, scoreFromCut, gradeText, focusList, GOOD_SCORE, SCORING_VERSION,
+} from "./score.js?v=36";
+import { goalTitle } from "./names.js?v=36";
 
 const HISTORY_KEY = "swing-check-riwayat";
 const FORMAT = 1; // nomor bentuk data; naikkan kalau susunannya berubah
 
 // Perubahan di bawah angka ini dianggap "tetap". Video yang sama selalu mendapat angka yang
 // sama, tapi dua REKAMAN dari swing yang mirip tidak: letak kamera, cahaya, dan gambar yang
-// kabur menggeser hasilnya sedikit (satu ukuran bisa berbeda sampai 10 angka).
-export const SMALL_CHANGE = 5;         // untuk skor
-export const SMALL_METRIC_CHANGE = 15; // untuk satu ukuran
+// kabur menggeser hasilnya. Diuji dengan empat video asli yang gambarnya diubah sedikit (dipotong,
+// diperkecil, digelapkan): skornya bergeser sampai 8, dan satu ukuran biasanya sampai 16, pernah 33.
+export const SMALL_CHANGE = 9;         // untuk skor
+export const SMALL_METRIC_CHANGE = 25; // untuk satu ukuran
 // Dua sesi baru dibandingkan kalau punya paling sedikit sekian ukuran yang sama.
 const MIN_SHARED = 3;
 
+// FOTO KECIL (dibuat small-photo.js) disimpan sebagai tulisan "data:image/jpeg;base64,...". Browser
+// hanya memberi beberapa megabita untuk semua sesi, jadi besarnya dibatasi, dan hanya sesi-sesi
+// terbaru yang berfoto.
+export const PHOTO_LIMIT = 15000; // huruf
+const PHOTO_SESSIONS = 40;
+export const isSmallPhoto = (value) =>
+  typeof value === "string" && value.length <= PHOTO_LIMIT && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(value);
+
 // CARA MENILAI. Setiap sesi mencatat nomor cara menilai yang dipakai (SCORING_VERSION di
 // score.js). Sesi yang lebih tua dari nomor itu tidak punya catatannya, jadi dianggap 1.
-// Skor dari cara menilai yang berbeda tidak sebanding: cara 2 jauh lebih ketat daripada
-// cara 1, jadi swing yang sama mendapat skor yang jauh lebih rendah. Karena itu sesi hanya
-// dibandingkan dengan sesi yang dinilai dengan cara yang sama.
-export const scoringOf = (session) => session.scoring ?? 1;
+// Skor dari cara menilai yang berbeda tidak sebanding, jadi yang dibandingkan hanya sesi yang
+// dinilai dengan cara yang sekarang.
+const scoringOf = (session) => session.scoring ?? 1;
 export const sameScoring = (a, b) => scoringOf(a) === scoringOf(b);
 export const isCurrentScoring = (session) => scoringOf(session) === SCORING_VERSION;
-
-// Cara 4 hanya berbeda dari cara 3 di satu hal: daerah ideal temponya lebih lebar. Jadi sesi
-// cara 3 yang temponya sudah bagus (tidak memotong skor) mendapat skor yang sama persis di
-// cara 4. Sesi seperti itu dianggap cara 4, supaya tetap bisa dibandingkan.
-function comparableScoring(scoring, metrics) {
-  const sameTempo = metrics.every((m) => !m.name.startsWith("Tempo") || m.score >= GOOD_SCORE);
-  return scoring === 3 && sameTempo ? 4 : scoring;
-}
 
 // SUDUT KAMERA sebuah sesi, tanpa sisi kiri atau kanan: "Depan", "Samping", atau gabungannya
 // seperti "Depan + Samping". Setiap sudut memeriksa hal yang berbeda, dan makin banyak yang
 // diperiksa, makin banyak kekurangan yang ketemu. Jadi skor dari depan dan skor dari samping
 // tidak bisa dijejerkan; yang sebanding hanya sesi dari sudut yang sama.
-export function viewOf(session) {
-  const views = session.angles.map((label) => label.replace(/[ -](kiri|kanan)$/, ""));
-  return [...new Set(views)].sort().join(" + ") || "Sudut tidak tercatat";
-}
+const viewsOf = (session) => [...new Set(session.angles.map((label) => label.replace(/[ -](kiri|kanan)$/, "")))].sort();
+export const viewOf = (session) => viewsOf(session).join(" + ") || "Sudut tidak tercatat";
 
-// Apakah skor `session` lebih tinggi dari SEMUA sesi lain yang sebanding dengannya? false juga
-// kalau belum ada sesi lain yang sebanding.
+// Apakah `session` JELAS yang terbaik dari sudut kameranya? Menang tipis belum rekor: swing yang sama
+// pun bisa bergeser sebesar itu. Semuanya harus menang:
+//   - skornya, atas semua sesi lain dari sudut yang sama (false juga kalau belum ada);
+//   - hal-hal yang diukur di kedua sesi, juga atas sesi yang memuat sudut ini DAN sudut lain. Skor bisa
+//     naik hanya karena sebuah kesalahan kali ini tidak terukur;
+//   - perbandingan yang tertulis di bawah bintangnya, di "Kemajuanmu".
+// Sesi yang memuat video yang sama tidak ikut: ayunan yang dulu bukan rekor baru.
 export function isBest(sessions, session) {
-  const others = sessions.filter((s) =>
-    s.id !== session.id && sameScoring(s, session) && viewOf(s) === viewOf(session));
-  return others.length > 0 && others.every((s) => s.total < session.total);
+  const others = sessions.filter((s) => s.id !== session.id && sameScoring(s, session) && !shareVideo(s, session) &&
+    viewsOf(session).every((view) => viewsOf(s).includes(view)));
+  const same = others.filter((s) => viewOf(s) === viewOf(session));
+  const wins = (compared) => !compared || compared.after - compared.before >= SMALL_CHANGE;
+  return same.length > 0 && same.every((s) => session.total - s.total >= SMALL_CHANGE) &&
+    others.every((s) => wins(compareTwo(s, session))) && wins(compareWithPrevious(sessions, session));
 }
 
 // ---------- Membaca dan menulis ----------
@@ -63,16 +72,32 @@ export function loadHistory(storage) {
   return readSessions(storage.getItem(HISTORY_KEY)) || [];
 }
 
-function saveHistory(storage, sessions) {
-  // Kalau isi yang lama rusak (tidak terbaca), simpan dulu salinannya sebelum ditimpa.
-  const old = storage.getItem(HISTORY_KEY);
-  if (old && !readSessions(old)) storage.setItem(HISTORY_KEY + "-rusak", old);
-  storage.setItem(HISTORY_KEY, toText(sessions));
+// Ada isinya, tetapi tidak terbaca?
+export function isDamaged(storage) {
+  const text = storage.getItem(HISTORY_KEY);
+  return Boolean(text) && !readSessions(text);
 }
 
-// Daftar sesi → teks (JSON), dan sebaliknya. Bentuk yang sama dipakai untuk file cadangan.
-export function toText(sessions) {
-  return JSON.stringify({ app: "swing-check", format: FORMAT, sessions });
+function saveHistory(storage, sessions) {
+  // Kalau isi yang lama rusak, simpan dulu salinannya sebelum ditimpa.
+  if (isDamaged(storage)) storage.setItem(HISTORY_KEY + "-rusak", storage.getItem(HISTORY_KEY));
+  // Penyimpanannya penuh? Angkanya lebih penting daripada fotonya: lepas foto yang paling lama, separuh
+  // demi separuh, sampai muat.
+  const photos = sessions.filter((s) => s.photo);
+  for (let keep = photos.length; ; keep = Math.floor(keep / 2)) {
+    const kept = photos.slice(photos.length - keep);
+    try {
+      return storage.setItem(HISTORY_KEY, toText(sessions.map((s) => (kept.includes(s) ? s : { ...s, photo: undefined }))));
+    } catch (err) {
+      if (!keep) throw err;
+    }
+  }
+}
+
+// Daftar sesi → teks (JSON), dan sebaliknya. Bentuk yang sama dipakai untuk file cadangan; di sana
+// rencana latihannya (practice.js) dan ingatan tentang pegolfnya (loadHanded) boleh ikut.
+export function toText(sessions, plan = null, handed = null) {
+  return JSON.stringify({ app: "swing-check", format: FORMAT, sessions, ...(plan && { plan }), ...(handed && { handed }) });
 }
 
 // Hasilnya null kalau teksnya bukan riwayat Swing Check. Sesi yang isinya tidak masuk akal
@@ -89,35 +114,72 @@ export function readSessions(text) {
 
 const byDate = (sessions) => sessions.sort((a, b) => a.date.localeCompare(b.date));
 const isScore = (value) => Number.isFinite(value) && value >= 0 && value <= 100;
+// Tulisan yang boleh dipakai. File cadangan bisa rusak atau diubah orang: satu kata yang lebih lebar dari
+// layar HP membuat seluruh halamannya melebar, dan nama bawaan JavaScript seperti "constructor" ada di
+// setiap daftar nama (names.js) tanpa pernah ditulis di sana.
+const isShort = (value) => typeof value === "string" && value !== "" && value.length <= 200;
+export const isWord = (value) => isShort(value) && !/\S{30}/.test(value) && !(value in {});
 
+// Yang dicatat dari sebuah ukuran. Selain nama dan nilainya: nama yang dibaca pengguna (title),
+// kesalahannya, dan momennya, supaya urutan "yang paling perlu dilatih" bisa disusun lagi di layar
+// Riwayat. `depth` = nilai yang boleh di bawah 0 (lihat score.js).
+const WORDS = ["title", "fault", "phase", "when"];
+const isDepth = (value) => Number.isFinite(value) && Math.abs(value) <= 1000;
+function savedMetric(m) {
+  const words = WORDS.filter((key) => isWord(m[key])).map((key) => [key, m[key]]);
+  return {
+    name: m.name,
+    ...Object.fromEntries(words),
+    ...(isWord(m.title) && { short: m.title }), // untuk tab versi lama yang masih terbuka: hanya ini yang ia simpan lagi
+    score: m.score,
+    ...(isDepth(m.depth) && m.depth !== m.score ? { depth: m.depth } : {}),
+    weight: m.weight > 0 && m.weight <= 1 ? m.weight : 1,
+    ...(m.onlyWrong === true ? { onlyWrong: true } : {}),
+    ...severalSwings(m),
+  };
+}
+
+// LENGAN YANG DARI SAMPING TAMPAK LURUS (`onlyWrong`, lihat score.js) tidak pernah ditampilkan, karena belum
+// tentu benar-benar lurus. Tetapi ia tetap dicatat. Kalau tidak, lengan yang menekuk lalu dilatih sampai lurus
+// tidak ada di kedua sesi, dan skor yang naik dari 71 ke 96 disebut "kurang lebih tetap".
+export const looksFine = (m) => m.onlyWrong === true && m.score >= GOOD_SCORE;
+
+// Tambahan untuk ukuran yang disatukan dari beberapa swing (lihat mergeMetrics di score.js).
+function severalSwings({ seen, hit, penalty }) {
+  const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1000;
+  const usable = count(seen) && seen > 1 && count(hit) && hit <= seen && isScore(penalty);
+  return usable ? { seen, hit, penalty } : {};
+}
+
+// Isi paling banyak dari sebuah daftar: ukuran dan sudut di sini, ayunan dan hari di practice.js. Yang
+// sungguhan jauh di bawah itu; satu sesi punya paling banyak 25 ukuran.
+export const MOST_ITEMS = 100;
 function cleanSession(s) {
-  if (!s || typeof s.id !== "string" || !isScore(s.total) || !Array.isArray(s.metrics)) return null;
+  if (!s || !isShort(s.id) || !isScore(s.total) || !Array.isArray(s.metrics)) return null;
   const time = typeof s.date === "string" ? Date.parse(s.date) : NaN;
   if (!Number.isFinite(time)) return null;
-  const metrics = s.metrics
-    .filter((m) => m && typeof m.name === "string" && isScore(m.score))
-    .map((m) => ({
-      name: m.name,
-      short: typeof m.short === "string" ? m.short : m.name,
-      score: m.score,
-      weight: m.weight > 0 && m.weight <= 1 ? m.weight : 1,
-    }));
+  // (Sesi lama menyimpan nama kesalahannya di `short`.)
+  const metrics = s.metrics.slice(0, MOST_ITEMS)
+    .filter((m) => m && isWord(m.name) && isScore(m.score))
+    .map((m) => savedMetric({ title: m.short, ...m }));
   if (!metrics.length) return null;
-  const scoring = comparableScoring(Number.isInteger(s.scoring) && s.scoring > 0 ? s.scoring : 1, metrics);
-  const angles = Array.isArray(s.angles) ? s.angles.filter((a) => typeof a === "string") : [];
-  // Skor gabungan dulu disimpan sebagai RATA-RATA skor setiap video; sekarang dihitung dari
-  // ukuran-ukurannya (lihat combineScores di score.js). Ukurannya ikut tersimpan, jadi skor
-  // sesi yang lebih tua bisa dihitung ulang di sini. Untuk sesi baru hasilnya sama saja.
-  const total = scoring === SCORING_VERSION && angles.length > 1 ? totalScore(metrics) : s.total;
   return {
     id: s.id,
     date: new Date(time).toISOString(),
-    key: typeof s.key === "string" ? s.key : "",
-    scoring,
-    total,
-    angles,
+    key: isShort(s.key) ? s.key : "",
+    scoring: Number.isInteger(s.scoring) && s.scoring > 0 ? s.scoring : 1,
+    total: Math.round(s.total),
+    angles: Array.isArray(s.angles) ? s.angles.slice(0, MOST_ITEMS).filter(isWord) : [],
     metrics,
+    ...cleanPhoto(s.photo),
   };
+}
+
+// Foto sebuah sesi: { name, title, image } = penilaiannya, nama kesalahannya, dan fotonya.
+function cleanPhoto(photo) {
+  if (!photo || !isSmallPhoto(photo.image)) return {};
+  const word = (value) => (isWord(value) ? value : "");
+  return { photo: { name: word(photo.name), title: word(photo.title), image: photo.image } };
 }
 
 // Minta browser untuk tidak membuang riwayat sendiri, misalnya saat memori HP hampir penuh.
@@ -131,20 +193,25 @@ export function protectHistory(storage = navigator.storage) {
 
 // ---------- Mencatat satu sesi ----------
 
+// "Sidik jari" sebuah video: ukuran file dan panjangnya. Dipakai untuk mengenali video yang sama, tanpa
+// menyimpan nama filenya.
+export const fileOf = (video) => `${video.size}-${Math.round(video.duration * 100)}`;
+
 // Ubah hasil analisis menjadi satu catatan. `videos` = daftar video di app.js.
 // Hasilnya null kalau tidak ada yang bisa dinilai.
 export function makeSession(videos, total, now = new Date()) {
   const scored = videos.filter((v) => v.score);
   // Satu ukuran bisa muncul di beberapa video; di catatan ini hanya sekali.
-  const metrics = mergeMetrics(scored.map((v) => v.score))
-    .map(({ name, short, score, weight }) => ({ name, short, score, weight }));
+  const metrics = mergeMetrics(scored.map((v) => v.score)).map(savedMetric);
   if (!metrics.length) return null;
+  const fine = mergeMetrics(scored.map((v) => ({ metrics: v.score.unlisted ?? [] }))).map(savedMetric);
+  metrics.push(...fine.filter((m) => !metrics.some((listed) => listed.name === m.name))); // lihat looksFine
   return {
     id: now.getTime().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
     date: now.toISOString(),
-    // "Sidik jari" video: ukuran file dan panjangnya. Dipakai untuk mengenali video yang
-    // sama, tanpa menyimpan nama filenya.
-    key: scored.map((v) => `${v.size}-${Math.round(v.duration * 100)}`).sort().join("+"),
+    // Satu file cukup sekali, berapa pun swing di dalamnya: kalau nanti jumlah swing yang terbaca berbeda,
+    // videonya tetap dikenali.
+    key: [...new Set(scored.map(fileOf))].sort().join("+"),
     scoring: SCORING_VERSION,
     total,
     angles: scored.map((v) => v.detected.label),
@@ -152,39 +219,103 @@ export function makeSession(videos, total, now = new Date()) {
   };
 }
 
+// Video-video sebuah sesi, menurut "sidik jari"-nya.
+const filesOf = (session) => session.key.split("+").filter(Boolean);
+export const shareVideo = (a, b) => filesOf(a).some((file) => filesOf(b).includes(file));
+
+// Kapan sebuah video pertama kali dianalisis: tanggal sesi pertama yang memuatnya, atau sekarang.
+export function firstSeen(sessions, video) {
+  const first = sessions.find((s) => filesOf(s).includes(fileOf(video)));
+  return first ? new Date(first.date) : new Date();
+}
+
+// Catatan lama yang digantikan oleh `session`: videonya persis sama, atau hari ini pengguna menambah
+// video lain (misalnya dari sudut lain) ke video yang tadi sudah tercatat.
+function findReplaced(sessions, session) {
+  const same = sessions.find((s) => s.key && s.key === session.key);
+  if (same) return same;
+  const today = (s) => new Date(s.date).toDateString() === new Date(session.date).toDateString();
+  const files = filesOf(session);
+  const inside = sessions.filter((s) => s.key && today(s) && filesOf(s).every((file) => files.includes(file)));
+  // Dua sesi terpisah yang kini dianalisis bersama tetap dua sesi: tidak ada catatan yang hilang.
+  return inside.length === 1 ? inside[0] : null;
+}
+
 // Simpan sebuah sesi. Video yang sama dianalisis lagi (atau pilihan kanan/kidal diganti)?
 // Catatan lamanya diperbarui dan tanggalnya tetap, supaya satu latihan tidak tercatat dua
 // kali dan kemajuannya tidak palsu.
-// Hasilnya { session, repeated, replaced, sessions }. `replaced` = catatan lama yang diganti
-// (null kalau video ini baru).
+// Hasilnya { session, repeated, replaced, sessions }. `replaced` = catatan lama yang diganti (null
+// kalau video ini baru); `repeated` = videonya persis sama dengan di catatan itu, tidak ditambah.
 export function recordSession(storage, session) {
   const sessions = loadHistory(storage);
-  const i = sessions.findIndex((s) => s.key && s.key === session.key);
-  const replaced = i >= 0 ? sessions[i] : null;
+  const replaced = findReplaced(sessions, session);
   const saved = replaced ? { ...session, id: replaced.id, date: replaced.date } : session;
-  if (replaced) sessions[i] = saved;
+  if (replaced) sessions[sessions.indexOf(replaced)] = saved;
   else sessions.push(saved);
   byDate(sessions);
   saveHistory(storage, sessions);
-  return { session: saved, repeated: Boolean(replaced), replaced, sessions };
+  return { session: saved, repeated: replaced?.key === session.key, replaced, sessions };
+}
+
+// Susulkan foto kecil ke sesi yang sudah tercatat. Membuatnya butuh waktu sebentar, dan layar hasil
+// tidak perlu menunggu.
+export function attachPhoto(storage, id, photo) {
+  const sessions = loadHistory(storage);
+  const session = sessions.find((s) => s.id === id);
+  if (!session) return; // sudah dihapus
+  session.photo = photo;
+  for (const old of sessions.filter((s) => s.photo).slice(0, -PHOTO_SESSIONS)) delete old.photo;
+  saveHistory(storage, sessions);
 }
 
 export function deleteSession(storage, id) {
   saveHistory(storage, loadHistory(storage).filter((s) => s.id !== id));
 }
 
-// Gabungkan file cadangan dengan riwayat yang ada; sesi yang sudah ada tidak digandakan.
-// Hasilnya jumlah sesi yang ditambahkan, atau null kalau filenya bukan cadangan Swing Check.
+// ---------- Pegolf kanan atau kidal ----------
+// Yang diingat aplikasinya (app.js), "kanan" atau "kidal":
+//   choice : pilihan pengguna sendiri;  last : pegolf di video yang terakhir dinilai
+// Ikut di file cadangan, supaya pegolf kidal tidak perlu memilih lagi di HP yang baru.
+export const HANDED_KEYS = { choice: "swing-check-pegolf", last: "swing-check-pegolf-terakhir" };
+const isHanded = (value) => value === "kanan" || value === "kidal";
+
+// Hasilnya { choice, last }; "" = belum ada.
+export function loadHanded(storage) {
+  const read = (key) => (isHanded(storage.getItem(key)) ? storage.getItem(key) : "");
+  return { choice: read(HANDED_KEYS.choice), last: read(HANDED_KEYS.last) };
+}
+
+// Yang sudah diingat di HP ini tidak diganti.
+function importHanded(storage, handed) {
+  const mine = loadHanded(storage);
+  for (const name in HANDED_KEYS) {
+    if (isHanded(handed?.[name]) && !mine[name]) storage.setItem(HANDED_KEYS[name], handed[name]);
+  }
+}
+
+// Sesi yang sudah ada di HP ini tidak digandakan, tetapi boleh dilengkapi dari cadangan: kalau di sini
+// masih dinilai dengan cara lama, atau kalau skornya sama dan hanya di cadangan fotonya masih ada.
+const completes = (theirs, mine) => (isCurrentScoring(theirs) && scoringOf(mine) < SCORING_VERSION) ||
+  (sameScoring(theirs, mine) && theirs.total === mine.total && Boolean(theirs.photo) && !mine.photo);
+
+// Gabungkan file cadangan dengan riwayat yang ada. Hasilnya jumlah sesi yang ditambahkan atau dilengkapi,
+// atau null kalau filenya bukan cadangan Swing Check.
+// Yang diambil paling banyak sekian sesi terbaru: lebih dari yang muat di penyimpanan browser, tetapi file
+// yang diubah orang tidak bisa membuat layar Riwayat macet.
+const MOST_SESSIONS = 2000;
 export function importHistory(storage, text) {
   const incoming = readSessions(text);
   if (!incoming) return null;
   const sessions = loadHistory(storage);
   let added = 0;
-  for (const s of incoming) {
-    if (sessions.some((old) => old.id === s.id || (s.key && old.key === s.key))) continue;
-    sessions.push(s);
+  for (const s of incoming.slice(-MOST_SESSIONS)) {
+    const mine = sessions.find((old) => old.id === s.id || (s.key && old.key === s.key));
+    if (!mine) sessions.push(s);
+    else if (completes(s, mine)) Object.assign(mine, s, { id: mine.id, date: mine.date });
+    else continue;
     added++;
   }
+  importHanded(storage, JSON.parse(text).handed);
   if (added) saveHistory(storage, byDate(sessions));
   return added;
 }
@@ -192,46 +323,78 @@ export function importHistory(storage, text) {
 // ---------- Membandingkan ----------
 
 // Ukuran yang ada di kedua daftar, dengan nilai dan selisihnya. Yang eksperimental dilewati.
+// Selisihnya dari `depth`: kesalahan yang berkurang dari sangat parah menjadi parah tetap
+// terlihat, walaupun kedua nilainya 0.
 export function sharedMetrics(before, after) {
   const shared = [];
   for (const b of after) {
     const a = before.find((m) => m.name === b.name);
     if (!a || a.experimental || b.experimental) continue;
+    // Tampak lurus dari samping hanya bisa dibandingkan dengan tampak menekuk dari samping juga.
+    const fine = [a, b].filter(looksFine).length;
+    if (fine === 2 || (fine === 1 && !(a.onlyWrong && b.onlyWrong))) continue;
     shared.push({
-      name: b.name, weight: b.weight ?? 1,
-      before: a.score, after: b.score, delta: b.score - a.score,
+      title: goalTitle(b.name),
+      before: a.score, after: b.score, delta: (b.depth ?? b.score) - (a.depth ?? a.score),
+      from: { before: a, after: b }, // ukurannya sendiri di masing-masing daftar
     });
   }
   return shared;
 }
 
-// Bandingkan sebuah sesi dengan sesi terdekat SEBELUMNYA yang dinilai dengan cara yang sama.
-// Hanya ukuran yang ada di kedua sesi yang dihitung: video samping dan depan mengukur hal yang
-// berbeda, jadi skor totalnya tidak adil kalau langsung dibandingkan. Skor kedua sesi
-// dihitung ulang dari ukuran-ukuran yang sama itu saja (100 dikurangi potongannya).
-// Hasilnya null kalau belum ada sesi yang bisa dibandingkan.
-export function compareWithPrevious(sessions, session) {
-  const earlier = sessions
-    .filter((s) => s.id !== session.id && s.date < session.date && sameScoring(s, session))
-    .reverse();
-  for (const previous of earlier) {
-    const changes = sharedMetrics(previous.metrics, session.metrics);
-    if (changes.length < MIN_SHARED) continue;
-    const scoreOf = (side) =>
-      totalScore(changes.map((c) => ({ score: c[side], weight: c.weight })));
-    return {
-      previous,
-      shared: changes.length,
-      before: scoreOf("before"),
-      after: scoreOf("after"),
-      // Hanya perubahan yang cukup besar, yang paling besar dulu.
-      changes: changes
-        .filter((c) => Math.abs(c.delta) >= SMALL_METRIC_CHANGE)
-        .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)),
-    };
-  }
-  return null;
+// Bobot sebuah ukuran bisa berbeda di kedua sesi: lengan saat Top dihitung setengah dari depan dan penuh
+// dari samping, punggung saat Impact setengah kalau siluetnya terbaca. Dengan bobot masing-masing, swing
+// yang sama disebut "turun 11". Jadi di perbandingan keduanya memakai rata-rata bobotnya.
+function evenWeights({ before, after }) {
+  const weight = (before.weight + after.weight) / 2;
+  const weighed = (m) => ({ ...m, weight, penalty: penaltyOf(m) * weight / m.weight });
+  return { before: weighed(before), after: weighed(after) };
 }
 
-export const sessionGrade = (session) => gradeText(session.total);
+// Bandingkan sebuah sesi dengan sesi terdekat SEBELUMNYA. Keduanya harus dinilai dengan cara yang
+// sekarang, dan tidak memuat video yang sama (itu membandingkan swing dengan dirinya sendiri).
+// Sesi dari sudut yang sama didahulukan: di sana jauh lebih banyak yang bisa dibandingkan.
+// Hasilnya null kalau belum ada sesi yang bisa dibandingkan.
+export function compareWithPrevious(sessions, session) {
+  if (!isCurrentScoring(session)) return null;
+  const earlier = sessions
+    .filter((s) => s.id !== session.id && s.date < session.date && isCurrentScoring(s) && !shareVideo(s, session))
+    .reverse();
+  const views = viewsOf(session);
+  let other = null; // yang terdekat dari sudut lain
+  for (const previous of earlier) {
+    const compared = compareTwo(previous, session);
+    if (compared && viewsOf(previous).some((view) => views.includes(view))) return compared;
+    other = other ?? compared;
+  }
+  return other;
+}
+
+// Dua sesi berdampingan. Hanya ukuran yang ada di kedua sesi yang dihitung: video samping dan depan
+// mengukur hal yang berbeda, jadi skor totalnya tidak adil kalau langsung dibandingkan. Skor kedua sesi
+// dihitung ulang dari ukuran-ukuran yang sama itu saja. Hasilnya null kalau yang sama terlalu sedikit.
+function compareTwo(previous, session) {
+  const changes = sharedMetrics(previous.metrics, session.metrics);
+  if (changes.length < MIN_SHARED) return null;
+  const even = changes.map((c) => evenWeights(c.from));
+  const scoreOf = (side) => scoreFromCut(cutOf(even.map((pair) => pair[side])));
+  return {
+    previous,
+    shared: changes.length,
+    before: scoreOf("before"),
+    after: scoreOf("after"),
+    // Hanya perubahan yang cukup besar, yang paling besar dulu. Di sesi beberapa swing nilai rata-ratanya
+    // bisa turun sementara `depth`-nya naik (100 dan sangat parah, lalu 40 dan 40). Arahnya tidak jelas,
+    // jadi tidak disebut.
+    changes: changes
+      .filter((c) => Math.abs(c.delta) >= SMALL_METRIC_CHANGE && c.delta * (c.after - c.before) >= 0)
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)),
+  };
+}
+
+// Kata untuk skor sebuah sesi, misalnya "Baik", sama dengan di layar hasilnya. Sesi yang dinilai dengan
+// cara lama memakai batas yang dulu dilihat pengguna.
+export const sessionGrade = (session) => (isCurrentScoring(session)
+  ? gradeText(session.total, session.metrics.filter((m) => !looksFine(m)))
+  : ["Sangat baik", "Baik", "Cukup", "Perlu latihan"][[85, 70, 50, 0].findIndex((low) => session.total >= low)]);
 export const sessionFocus = (session) => focusList(session.metrics);

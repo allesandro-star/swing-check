@@ -5,23 +5,42 @@
 export default async function run(h, fresh) {
   const { findSwingPhases } = await import("../phases.js" + fresh);
   const { swingPositions, POSITIONS } = await import("../positions.js" + fresh);
-  const { photographer, positionStrip } = await import("../positions-view.js" + fresh);
+  const { photographer, positionStrip, exampleFor, exampleAt, exampleSecond } = await import("../positions-view.js" + fresh);
+  const { MOMENTS, figurePoints } = await import("../figure.js" + fresh);
   const { swingWindow, throughWindow, WHOLE } = await import("../guide-view.js" + fresh);
+  const { scoreSwing } = await import("../score.js" + fresh);
+  const { momentVerdicts } = await import("../story.js" + fresh);
   const { test, expectEqual, expectNear, swingPath, sideFigure, frontFigure, loadData, changePoints } = h;
 
   const NAMES = POSITIONS.map((p) => p.name);
   const L_WRIST = 15, R_WRIST = 16, L_SHOULDER = 11, R_SHOULDER = 12, L_HIP = 23, R_HIP = 24;
   const handY = (pose) => (pose[L_WRIST].y + pose[R_WRIST].y) / 2;
 
-  // Yang harus SELALU benar, apa pun videonya: delapan posisi, urutannya selalu maju, dan
-  // posisi 1, 4, 6, 8 persis sama dengan fase dari phases.js. Kalau ayunannya belum selesai
-  // saat videonya habis, Finish dikosongkan.
-  function checkOrder(frames, phases) {
+  // GAMBAR FINISH diambil sedikit SESUDAH fase Finish, karena tangan berhenti lebih dulu daripada
+  // stiknya (di Video 1 stiknya masih berayun 5 frame lagi). Dihitung sendiri di sini: paling jauh 5
+  // frame kemudian, dan berhenti sebelum langkah pertama yang tidak bisa dipakai, yaitu di luar
+  // adegannya, pemainnya tidak terlihat, atau tangannya sudah pergi lebih dari seperempat badan.
+  // (Jarak mendatarnya dikalikan `aspect`, bentuk videonya, supaya diukur sama dengan jarak tegaknya.)
+  const settled = (poses, { finish, sceneEnd = poses.length - 1 }, aspect = 1) => {
+    const usable = (i) => {
+      if (i > sceneEnd || !poses[i] || !poses[finish]) return false;
+      const [before, now] = [poses[finish], poses[i]];
+      const far = (a, b) => Math.hypot((a[0].x + a[1].x - b[0].x - b[1].x) * aspect, a[0].y + a[1].y - b[0].y - b[1].y) / 2;
+      const gone = far([now[L_WRIST], now[R_WRIST]], [before[L_WRIST], before[R_WRIST]]);
+      return gone <= far([before[L_HIP], before[R_HIP]], [before[L_SHOULDER], before[R_SHOULDER]]) / 4;
+    };
+    return finish + [1, 2, 3, 4, 5, 6].findIndex((n) => n === 6 || !usable(finish + n));
+  };
+
+  // Yang harus SELALU benar, apa pun videonya: delapan posisi, urutannya selalu maju, posisi 1, 4,
+  // dan 6 persis sama dengan fase dari phases.js, dan posisi 8 gambar Finish yang sudah tenang.
+  // Kalau ayunannya belum selesai saat videonya habis, Finish dikosongkan.
+  function checkOrder(frames, phases, poses, aspect = 1) {
     expectEqual("jumlah posisi", frames.length, 8);
     expectEqual("Address", frames[0], phases.address);
     expectEqual("Top", frames[3], phases.top);
     expectEqual("Impact", frames[5], phases.impact);
-    expectEqual("Finish", frames[7], phases.finished && phases.finish > phases.impact ? phases.finish : null);
+    expectEqual("Finish", frames[7], phases.finished && phases.finish > phases.impact ? settled(poses, phases, aspect) : null);
     expectEqual("Sesudah Impact terekam", frames[6] !== null, phases.finish - phases.impact >= 2);
     const there = frames.filter((f) => f !== null);
     there.forEach((f, i) => {
@@ -34,8 +53,8 @@ export default async function run(h, fresh) {
   function find(poses, aspect = 1) {
     const phases = findSwingPhases(poses, [], aspect);
     if (!phases) throw new Error("swing tidak terdeteksi");
-    const frames = swingPositions(poses, phases);
-    checkOrder(frames, phases);
+    const frames = swingPositions(poses, phases, aspect);
+    checkOrder(frames, phases, poses, aspect);
     return { phases, frames };
   }
 
@@ -130,6 +149,60 @@ export default async function run(h, fresh) {
     }
   });
 
+  test("Posisi: gambar Finish menunggu stiknya, selama tangannya masih di tempat yang sama", () => {
+    const { phases, poses } = (() => {
+      const drawn = sideFigure(swingPath());
+      const found = find(drawn).phases;
+      // Mulai dari Finish pemainnya dibekukan, supaya yang bergerak hanya yang diubah di bawah ini.
+      return { phases: found, poses: drawn.map((pose, i) => (i > found.finish ? drawn[found.finish] : pose)) };
+    })();
+    const { finish } = phases, ready = poses[finish];
+    const body = ready[L_HIP].y - (ready[L_SHOULDER].y + ready[R_SHOULDER].y) / 2; // tinggi badannya di gambar
+    // Berapa frame sesudah fase Finish gambarnya diambil.
+    const wait = (list, extra) => swingPositions(list, { ...phases, ...extra })[7] - finish;
+    // Tangannya berpindah sejauh (dx, dy) panjang badan, mulai `n` frame sesudah Finish.
+    const leave = (n, dx, dy) => poses.map((pose, i) => (i < finish + n ? pose : pose.map((p, id) =>
+      (id === L_WRIST || id === R_WRIST ? { ...p, x: p.x + dx * body, y: p.y + dy * body } : p))));
+
+    expectEqual("tangannya diam", wait(poses), 5);
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      expectEqual(`tangannya turun mulai +${n}`, wait(leave(n, 0, 0.5)), n - 1);
+      expectEqual(`tangannya ke samping mulai +${n}`, wait(leave(n, -0.5, 0)), n - 1);
+      expectEqual(`pemainnya tidak terlihat mulai +${n}`, wait(poses.map((pose, i) => (i < finish + n ? pose : null))), n - 1);
+      expectEqual(`videonya habis di +${n - 1}`, wait(poses.slice(0, finish + n)), n - 1);
+      expectEqual(`berganti adegan sesudah +${n - 1}`, wait(poses, { sceneEnd: finish + n - 1 }), n - 1);
+    }
+    // Tangan hampir tidak pernah benar-benar diam: bergeser seperlima badan masih "di tempat yang sama".
+    expectEqual("tangannya bergeser sedikit", wait(leave(1, 0.12, 0.16)), 5);
+    // Tangannya pergi sebentar lalu kembali: yang sesudahnya bukan lagi Finish yang sama.
+    const away = leave(2, 0, 0.5);
+    expectEqual("pergi lalu kembali", wait(poses.map((pose, i) => (i === finish + 2 ? away[i] : pose))), 1);
+  });
+
+  // Yang DINILAI tetap momen tangannya berhenti; hanya gambarnya yang diambil belakangan. Jadi
+  // penilaiannya harus tetap menempel di gambar Finish, juga kalau follow-through-nya cepat dan gambar
+  // "Sesudah Impact" sebenarnya lebih dekat ke momen itu. (Di Video 1 bedanya tinggal satu frame.)
+  for (const [what, follow] of [["biasa", 10], ["cepat", 6]]) {
+    test(`Posisi: penilaian saat Finish ada di gambar Finish (follow-through ${what})`, () => {
+      for (const [view, figure] of [["samping", sideFigure], ["depan", frontFigure]]) {
+        const poses = h.smooth(figure([
+          ...h.hold(h.ADDRESS, 30), ...h.move(h.ADDRESS, h.TOP, 30), ...h.hold(h.TOP, 3),
+          ...h.move(h.TOP, h.ADDRESS, 9, h.easeIn), ...h.move(h.ADDRESS, h.FINISH, follow, h.easeOut), ...h.hold(h.FINISH, 45),
+        ]));
+        const { phases, frames } = find(poses);
+        const { metrics } = scoreSwing(poses, phases, { angle: view }, 1);
+        const atFinish = metrics.filter((m) => m.phase === "finish" && !m.experimental);
+        if (!atFinish.length) throw new Error(`tidak ada penilaian saat Finish dari ${view}`);
+        const verdicts = momentVerdicts(metrics, frames);
+        for (const metric of atFinish) {
+          expectEqual(`momen "${metric.name}"`, metric.guide.at, phases.finish);
+          expectEqual(`nomor gambar untuk "${metric.name}" (${frames.join(" ")})`,
+            verdicts.findIndex((v) => v?.metrics.includes(metric)) + 1, 8);
+        }
+      }
+    });
+  }
+
   test("Posisi: fase yang berdekatan (swing paling pendek yang mungkin) tetap berurutan", () => {
     const poses = sideFigure(swingPath());
     // Jarak terpendek yang bisa dihasilkan phases.js: 8 frame naik dan 3 frame turun.
@@ -137,7 +210,7 @@ export default async function run(h, fresh) {
       for (const [up, down, after] of [[8, 3, 0], [8, 3, 1], [8, 3, 2], [9, 4, 3], [12, 3, 20]]) {
         const top = address + up, impact = top + down, finish = impact + after;
         const phases = { address, top, impact, finish, finished: true, timing: { address, top, impact } };
-        checkOrder(swingPositions(poses, phases), phases);
+        checkOrder(swingPositions(poses, phases), phases, poses);
       }
     }
   });
@@ -147,7 +220,7 @@ export default async function run(h, fresh) {
     const poses = sideFigure(swingPath());
     const phases = findSwingPhases(poses, [], 1);
     const raised = poses.map((pose, i) => (i > phases.address && i < phases.impact ? poses[phases.top] : pose));
-    return checkOrder(swingPositions(raised, phases), phases);
+    return checkOrder(swingPositions(raised, phases), phases, raised);
   });
 
   test("Posisi: frame yang pemainnya tidak terlihat dilewati, hasilnya tetap ada", () => {
@@ -156,20 +229,22 @@ export default async function run(h, fresh) {
     for (let from = phases.address - 3; from <= phases.impact; from++) {
       const poses = normal.poses.map((pose, i) => (i >= from && i < from + 5 ? null : pose));
       const frames = swingPositions(poses, phases);
-      checkOrder(frames, phases);
+      checkOrder(frames, phases, poses);
       frames.forEach((f, k) => { worst = Math.max(worst, Math.abs(f - full[k])); });
     }
-    // Tidak satu pun terlihat: letaknya dihitung dari waktu saja.
-    const blind = swingPositions(normal.poses.map(() => null), phases);
-    checkOrder(blind, phases);
-    blind.forEach((f, k) => { worst = Math.max(worst, Math.abs(f - full[k])); });
+    // Tidak satu pun terlihat: letaknya dihitung dari waktu saja. Apakah tangannya masih diam sesudah
+    // Finish juga tidak diketahui, jadi gambar Finish-nya tepat di fase Finish.
+    const nobody = normal.poses.map(() => null), blind = swingPositions(nobody, phases);
+    checkOrder(blind, phases, nobody);
+    expectEqual("Finish tanpa kerangka", blind[7], phases.finish);
+    blind.slice(0, 7).forEach((f, k) => { worst = Math.max(worst, Math.abs(f - full[k])); });
     if (worst > 3) throw new Error(`bergeser sampai ${worst} frame`);
     return `paling jauh bergeser ${worst} frame`;
   });
 
   test("Posisi: satu titik yang meloncat sekejap tidak mengacaukan letaknya", () => {
     // Pergelangan, bahu, atau pinggul terbaca setengah badan terlalu tinggi atau rendah di satu
-    // frame. Sesudah dihaluskan (1-2-3-2-1, seperti di app.js) loncatannya melebar jadi 5 frame.
+    // frame. Sesudah dihaluskan (1-2-3-2-1, seperti di analysis.js) loncatannya melebar jadi 5 frame.
     const { phases, frames: clean } = find(normal.poses, normal.aspek);
     const ready = normal.poses[phases.address];
     const half = (ready[L_HIP].y - ready[L_SHOULDER].y) / 2;
@@ -185,7 +260,7 @@ export default async function run(h, fresh) {
             return copy;
           });
           const frames = swingPositions(poses, phases);
-          checkOrder(frames, phases);
+          checkOrder(frames, phases, poses);
           frames.forEach((f, k) => { worst = Math.max(worst, Math.abs(f - clean[k])); });
         }
       }
@@ -201,7 +276,7 @@ export default async function run(h, fresh) {
     const low = changePoints(poses, (p, id) => (id === L_WRIST || id === R_WRIST ? { ...p, y: Math.max(p.y, 0.6) } : p));
     for (const [what, list] of [["dari atas", flat], ["ayunan pendek", low]]) {
       const frames = swingPositions(list, phases);
-      checkOrder(frames, phases);
+      checkOrder(frames, phases, list);
       const part = (k, from, to) => (frames[k] - from) / (to - from);
       expectNear(`setengah backswing (${what})`, part(2, phases.address, phases.top), 0.55, 0.03);
       expectNear(`setengah downswing (${what})`, part(4, phases.top, phases.impact), 0.58, 0.06);
@@ -235,13 +310,16 @@ export default async function run(h, fresh) {
   // ---------- 4. Deretan gambarnya ----------
   // Deretan sungguhan, di elemen yang tidak ditempel ke halaman.
   function makeStrip() {
-    const root = document.createElement("div"), note = document.createElement("p");
-    const picked = [];
-    const strip = positionStrip(root, note, (frame) => picked.push(frame));
+    const root = document.createElement("div"), info = document.createElement("div"), room = document.createElement("div");
+    const picked = [], metrics = [];
+    const strip = positionStrip(root, info, room, {
+      onPick: (frame) => picked.push(frame), onMetric: (metric) => metrics.push(metric),
+    });
+    const [note, list] = [".position-note", ".moment-list"].map((name) => info.querySelector(name));
     const tiles = [...root.querySelectorAll("button")];
     const lit = () => tiles.map((t, k) => (t.classList.contains("active") ? k + 1 : 0)).filter(Boolean).join();
     const pressed = () => tiles.map((t, k) => (t.getAttribute("aria-pressed") === "true" ? k + 1 : 0)).filter(Boolean).join();
-    return { root, note, picked, strip, tiles, lit, pressed };
+    return { root, info, room, note, list, picked, metrics, strip, tiles, lit, pressed };
   }
   const FRAMES = [10, 20, 24, 40, 44, 48, 50, 70];
   // Gambar kecil yang berbeda untuk setiap posisi (satu titik hitam, "bernama" 1 sampai 8).
@@ -259,8 +337,44 @@ export default async function run(h, fresh) {
       expectEqual(`nomor gambar ${k + 1}`, tile.querySelector("b").textContent, String(k + 1));
       expectEqual(`isi gambar ${k + 1}`, tile.querySelector("img").src, pictures[k]);
       strip.mark(FRAMES[k]);
-      expectEqual(`keterangan gambar ${k + 1}`, note.textContent, `${NAMES[k]} · ${POSITIONS[k].note}`);
+      expectEqual(`keterangan gambar ${k + 1}`, note.textContent, `${NAMES[k]}\u00a0· ${POSITIONS[k].note}`);
     });
+  });
+
+  test("Deretan: tanda di setiap gambar, dan penilaian di momen yang dibuka", () => {
+    const { list, metrics, strip, tiles, lit } = makeStrip();
+    // `title` = nama yang dibaca pengguna: nama kesalahannya kalau kurang, nama sasarannya kalau bagus.
+    const metric = (name, title, score, at) => ({ name, title, score, guide: { at } });
+    const over = metric("Lengan depan lurus saat Top", "Lengan kiri menekuk saat Top", 30, 40);
+    const head = metric("Kepala saat backswing", "Kepala tidak bergeser jauh sampai Top", 90, 39);
+    const flat = metric("Bahu belakang lebih rendah saat Impact", "Miring bahu saat Impact", 95, 48);
+    strip.judge([null, null, null, { state: "bad", metrics: [over, head] }, null, { state: "good", metrics: [flat] }, null, null]);
+    strip.show(FRAMES, pictures);
+    const marks = () => tiles.map((tile) => tile.querySelector("em")?.textContent ?? "-").join("");
+    expectEqual("tanda", marks(), "---✕-✓--");
+    expectEqual("belum ada yang dibuka", list.hidden, true);
+    strip.mark(FRAMES[3]);
+    const chips = () => [...list.children].map((chip) => `${chip.textContent}/${chip.getAttribute("aria-pressed")}`).join(", ");
+    // Tanpa "saat Top" di belakangnya: momennya sudah terlihat dari gambar yang dibuka.
+    expectEqual("penilaian saat Top", chips(), "✕Lengan kiri menekuk/false, ✓Kepala tidak bergeser jauh/false");
+    list.children[0].click();
+    expectEqual("penilaian yang diketuk", metrics[0], over);
+    // Garis bantu dibuka: yang menyala momen tempat penilaiannya, walaupun framenya sedikit berbeda.
+    strip.markMetric(head);
+    expectEqual("gambar yang menyala", lit(), "4");
+    expectEqual("yang sedang dilihat", chips(), "✕Lengan kiri menekuk/false, ✓Kepala tidak bergeser jauh/true");
+    strip.mark(FRAMES[5]);
+    expectEqual("penilaian saat Impact", chips(), "✓Miring bahu/false");
+    strip.mark(FRAMES[0]);
+    expectEqual("momen tanpa penilaian", list.hidden, true);
+    strip.mark(FRAMES[3]);
+    strip.start(5);
+    expectEqual("video berjalan lagi: daftarnya ditutup", list.hidden, true);
+    // Video lain: tandanya diganti, tidak bertumpuk.
+    strip.judge([null, null, null, { state: "ok", metrics: [head] }, null, null, null, null]);
+    expectEqual("tanda yang baru", marks(), "---!----");
+    strip.judge([]);
+    expectEqual("tanpa penilaian", marks(), "--------");
   });
 
   test("Deretan: mengetuk gambar memberi nomor frame posisi itu", () => {
@@ -283,7 +397,7 @@ export default async function run(h, fresh) {
     expectEqual("awal", `${lit()}|${pressed()}|${strip.marked()}`, "||false");
     strip.mark(40);
     expectEqual("Top dibuka", `${lit()}|${pressed()}|${strip.marked()}`, "4|4|true");
-    if (!note.textContent.startsWith(`${NAMES[3]} · `)) throw new Error(`keterangan: ${note.textContent}`);
+    if (!note.textContent.startsWith(`${NAMES[3]}\u00a0· `)) throw new Error(`keterangan: ${note.textContent}`);
     strip.mark(41); // momen garis bantu yang bukan salah satu posisi
     expectEqual("bukan posisi", `${lit()}|${pressed()}|${strip.marked()}`, "||false");
     expectEqual("keterangan", note.textContent, hint);
@@ -302,6 +416,13 @@ export default async function run(h, fresh) {
     strip.mark(48);
     expectEqual("Impact dibuka", `${lit()}|${pressed()}|${strip.marked()}`, "6|6|true");
     expectEqual("keterangannya dibacakan", note.getAttribute("aria-live"), "polite");
+    // Garis bantu dibuka: keterangan garisnya sudah dibacakan, jadi yang ini diam.
+    const head = { title: "Kepala", score: 90, guide: { at: 40 } };
+    strip.judge([null, null, null, { state: "good", metrics: [head] }, null, null, null, null]);
+    strip.markMetric(head);
+    expectEqual("saat garisnya dibuka", `${lit()} ${note.textContent.startsWith(NAMES[3])} ${note.getAttribute("aria-live")}`, "4 true off");
+    strip.mark(48);
+    expectEqual("Impact dibuka lagi", note.getAttribute("aria-live"), "polite");
     strip.start(48); // tombol Putar: bingkainya tetap di sana, tapi tidak lagi "dibuka"
     expectEqual("diputar dari Impact", `${lit()}|${pressed()}|${strip.marked()}`, "6||false");
     strip.mark(null);
@@ -406,7 +527,311 @@ export default async function run(h, fresh) {
     expectEqual("dimatikan", tiles.some((t) => t.disabled || t.querySelector("img").hidden), false);
   });
 
-  // ---------- 5. Juru potret ----------
+  // ---------- 5. Pegolf contoh ----------
+  // Sudut sebuah garis 3D dari mendatar, dalam derajat (+ = naik).
+  const minus = (a, b) => a.map((v, i) => v - b[i]);
+  const rise = (from, to) => { const way = minus(to, from); return (Math.asin(way[1] / Math.hypot(...way)) * 180) / Math.PI; };
+  const bend = (root, joint, tip) => { // tekukan sebuah sendi: 0 = lurus
+    const [a, b] = [minus(joint, root), minus(tip, joint)];
+    return (Math.acos(a.reduce((sum, v, i) => sum + v * b[i], 0) / Math.hypot(...a) / Math.hypot(...b)) * 180) / Math.PI;
+  };
+
+  for (const view of ["depan", "samping"]) {
+    test(`Contoh: kedelapan posenya benar, dilihat dari ${view}`, () => {
+      expectEqual("jumlah", MOMENTS.length, POSITIONS.length);
+      // Persis yang tampil di posisi nomor k: titik-titik badannya di film pegolf contohnya.
+      const body = MOMENTS.map(({ side, ...pose }) => figurePoints(view === "samping" ? { ...pose, ...side } : pose));
+      const [address, takeaway, back, top, down, impact, after, finish] = body;
+      const shaft = (p) => rise(p.wrLead, p.clubHead), arm = (p) => rise(p.shLead, p.wrLead);
+      const toBall = ({ clubHead, ball }) => Math.hypot(...minus(clubHead, ball));
+      for (const [name, p] of [["Address", address], ["Impact", impact]]) {
+        if (toBall(p) > 0.15) throw new Error(`${name}: stiknya ${toBall(p).toFixed(2)} dari bola`);
+      }
+      expectNear("Takeaway: stik sejajar tanah", shaft(takeaway), 0, 5);
+      expectNear("Sesudah Impact: stik sejajar tanah", shaft(after), 0, 5);
+      const toTarget = (p) => (p.clubHead[0] - p.wrLead[0]) / 1.9; // 1 = lurus ke target
+      if (toTarget(takeaway) > -0.95) throw new Error("Takeaway: stiknya tidak menjauhi target");
+      if (toTarget(after) < 0.95) throw new Error("Sesudah Impact: stiknya tidak menunjuk ke target");
+      for (const [name, p] of [["Setengah backswing", back], ["Setengah downswing", down]]) {
+        expectNear(`${name}: lengan depan mendatar`, arm(p), 0, 6);
+        if (shaft(p) < 45) throw new Error(`${name}: stiknya tidak ke atas (${Math.round(shaft(p))} derajat)`);
+      }
+      expectNear("Top: stik sejajar tanah", shaft(top), 0, 8);
+      if (toTarget(top) < 0.99) throw new Error("Top: stiknya tidak sejajar garis target");
+      if (arm(top) < 25) throw new Error("Top: tangannya kurang tinggi");
+      // Lengan depan lurus dari Address sampai sesudah Impact, dan punggungnya tidak ikut berdiri.
+      body.slice(0, 7).forEach((p, k) => {
+        const elbow = bend(p.shLead, p.elLead, p.wrLead), spine = 90 - rise(p.hip, p.neck);
+        if (elbow > 8) throw new Error(`${NAMES[k]}: siku depan menekuk ${Math.round(elbow)} derajat`);
+        expectNear(`${NAMES[k]}: bungkuk punggung`, spine, 90 - rise(address.hip, address.neck), 6);
+      });
+      // Turun: pinggulnya lebih dulu ke target, dan saat Impact tangannya di depan bola.
+      if (!(down.hip[0] > top.hip[0] && impact.hip[0] > down.hip[0])) throw new Error("beratnya tidak pindah saat turun");
+      if (impact.wrLead[0] < impact.ball[0] + 0.1) throw new Error("Impact: tangannya tidak di depan bola");
+      // Finish: di atas kaki depan, tumit belakang terangkat, badan tegak, stiknya di belakang kepala.
+      expectNear("Finish: pinggul di atas kaki depan", finish.hip[0], finish.anLead[0], 0.12);
+      if (finish.heTrail[1] < 0.4) throw new Error("Finish: tumit belakangnya tidak terangkat");
+      if (90 - rise(finish.hip, finish.neck) > 8) throw new Error("Finish: badannya tidak tegak");
+      if (!(finish.wrLead[1] > finish.neck[1] && finish.wrLead[0] < finish.head[0])) throw new Error("Finish: tangannya tidak di belakang kepala");
+    });
+  }
+
+  test("Contoh: sudut dan tangannya sama dengan di videonya, dan kalau tidak ada gambarnya: tanpa contoh", () => {
+    const who = (angle, degrees, side, lead, lefty = false) => {
+      const { view, mirror } = exampleFor({ detected: angle && { angle, degrees, side }, score: lead && { lead } }, lefty) ?? {};
+      return view ? `${view} ${mirror ? "kidal" : "kanan"}` : "-";
+    };
+    expectEqual("depan, kidal", who("depan", 0, "kiri", "kanan"), "depan kidal");
+    expectEqual("depan, kanan", who("depan", 12, "kiri", "kiri"), "depan kanan");
+    expectEqual("dari belakang pemain, kidal", who("samping", 112, "kiri", "kanan"), "samping kidal");
+    expectEqual("dari belakang pemain, kanan", who("samping", 87, "kanan", "kiri"), "samping kanan");
+    expectEqual("dari sisi target, kidal", who("samping", 90, "kanan", "kanan"), "-");
+    expectEqual("dari sisi target, kanan", who("samping", 90, "kiri", "kiri"), "-");
+    expectEqual("serong, lebih dekat ke depan", who("serong-depan", 40, "kiri", "kiri"), "depan kanan");
+    expectEqual("serong, lebih dekat ke samping", who("serong-depan", 50, "kanan", "kiri"), "samping kanan");
+    expectEqual("dari atas", who("atas", 10, "kanan", "kiri"), "-");
+    expectEqual("dari belakang punggung", who("belakang", 170, "kanan", "kiri"), "-");
+    expectEqual("tidak diketahui", who(null), "-");
+    // Belum dinilai: tangannya dari pilihan pengguna.
+    expectEqual("tanpa penilaian", `${who("depan", 5, "kiri", null, true)}, ${who("depan", 5, "kiri", null)}`, "depan kidal, depan kanan");
+  });
+
+  test("Contoh: seluruh stiknya muat di gambar, dan untuk pegolf kidal gambarnya dicerminkan", () => {
+    const parse = (svg) => {
+      const picture = new DOMParser().parseFromString(svg, "text/html").querySelector("svg");
+      const head = picture.querySelector('path[fill="#f0c264"]').getAttribute("d").match(/-?[\d.]+/g).map(Number);
+      return { box: picture.getAttribute("viewBox").split(" ").map(Number), head, balls: picture.querySelectorAll("circle").length };
+    };
+    for (const view of ["depan", "samping"]) {
+      for (let k = 0; k < 8; k++) {
+        const [right, left] = [false, true].map((mirror) => parse(exampleAt({ view, mirror }, k)));
+        const [x, y, wide, high] = right.box, [headX, headY] = right.head;
+        expectNear("bentuk gambarnya", wide / high, 3 / 4, 0.002);
+        if (!(headX > x + 8 && headX < x + wide - 8 && headY > y + 8 && headY < y + high)) {
+          throw new Error(`${NAMES[k]} dari ${view}: kepala stiknya di (${headX}, ${headY}), terlalu dekat ke tepi ${right.box.join(" ")}`);
+        }
+        expectNear(`${NAMES[k]} dari ${view}: tepi kirinya untuk pegolf kidal`, left.box[0], -(x + wide), 0.2);
+        expectEqual(`bola saat ${NAMES[k]}`, right.balls, k < 6 ? 1 : 0); // sesudah Impact bolanya sudah pergi
+      }
+    }
+  });
+
+  test("Contoh: hanya tampil di posisi yang DIBUKA, dan tidak dibacakan ke pembaca layar", () => {
+    const { info, strip } = makeStrip(), box = info.querySelector(".position-example");
+    const state = () => (box.hidden ? "-" : `${box.className.includes("lefty") ? "kidal" : "kanan"}${strip.example() === info ? "" : "?"}`);
+    const seen = [];
+    strip.judge([], { view: "depan", mirror: true });
+    strip.show(FRAMES, pictures);
+    seen.push(state());
+    strip.mark(40);
+    seen.push(state());
+    expectEqual("untuk pembaca layar", box.querySelector(".position-figure").getAttribute("aria-hidden"), "true");
+    strip.judge([], { view: "depan", mirror: false }); // pilihan tangannya diganti selagi terbuka
+    seen.push(state());
+    strip.start(40);
+    strip.follow(48);
+    seen.push(state());
+    strip.mark(48);
+    strip.mark(37, "<b>Jeda</b> · hampir diam"); // bukan salah satu posisi
+    seen.push(state());
+    strip.mark(48);
+    strip.judge([], null); // kameranya di tempat yang tidak punya gambarnya
+    seen.push(state());
+    strip.judge([], { view: "depan", mirror: false });
+    strip.mark(48);
+    strip.hide();
+    seen.push(state());
+    expectEqual("awal, dibuka, tangan diganti, diputar, momen lain, tanpa gambar, disembunyikan", seen.join(), "-,kidal,kanan,-,-,-,-");
+    expectEqual("saat disembunyikan", strip.example(), null);
+  });
+
+  test("Contoh: bergerak sebentar ke posisi berikutnya, lalu diam. Tidak pernah bergerak sendiri", () => {
+    const usual = [window.requestAnimationFrame, window.cancelAnimationFrame];
+    const setting = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, "matches"); // Kurangi Gerakan: ya atau tidak
+    const waiting = new Map();
+    let ticket = 0;
+    const story = (calm) => {
+      waiting.clear();
+      window.requestAnimationFrame = (draw) => { waiting.set(++ticket, draw); return ticket; };
+      window.cancelAnimationFrame = (id) => waiting.delete(id);
+      Object.defineProperty(MediaQueryList.prototype, "matches", { ...setting, get: () => calm });
+      const { info, strip } = makeStrip(), picture = () => info.querySelector("svg")?.outerHTML;
+      const still = (k) => { const copy = document.createElement("div"); copy.innerHTML = exampleAt(who, k); return copy.innerHTML; };
+      const who = { view: "samping", mirror: true };
+      // Jalankan semua gambar layar yang diminta, satu setiap 16 milidetik. Hasilnya: berapa banyak.
+      const run = () => { let now = performance.now(), count = 0; while (waiting.size && count < 500) { const [[id, draw]] = waiting; waiting.delete(id); draw(now += 16); count++; } return count; };
+      strip.judge([], who);
+      strip.show(FRAMES, pictures);
+      const idle = run();
+      strip.mark(FRAMES[0]);
+      const first = run(); // yang pertama dibuka langsung berdiri di tempatnya
+      expectEqual("Address", picture() === still(0), true);
+      strip.mark(FRAMES[3]);
+      const soon = picture() === still(3), moved = run();
+      expectEqual("Top", picture() === still(3), true);
+      strip.mark(FRAMES[7]);
+      strip.start(FRAMES[7]); // diputar di tengah geraknya
+      return { idle, first, soon, moved, left: waiting.size };
+    };
+    try {
+      const { idle, first, soon, moved, left } = story(false);
+      expectEqual("gambar layar saat tidak disentuh, dan saat pertama dibuka", `${idle} ${first}`, "0 0");
+      expectEqual("langsung melompat ke Top", soon, false);
+      if (!(moved > 15 && moved < 70)) throw new Error(`geraknya ${moved} gambar layar`);
+      expectEqual("sisa gerakan sesudah videonya diputar", left, 0);
+      const quiet = story(true);
+      expectEqual("dengan Kurangi Gerakan", `${quiet.soon} ${quiet.moved}`, "true 0");
+    } finally {
+      [window.requestAnimationFrame, window.cancelAnimationFrame] = usual;
+      Object.defineProperty(MediaQueryList.prototype, "matches", setting);
+    }
+  });
+
+  test("Contoh: di sebelah video yang tegak ia ikut berayun, seirama dengan videonya", () => {
+    const secondsAt = (list, ...at) => at.map((frame) => exampleSecond(list, frame)).join();
+    expectEqual("di posisi ke-k tepat detik ke-k", secondsAt(FRAMES, 0, 10, 15, 40, 42, 70, 99), "0,0,0.5,3,3.5,7,7");
+    expectEqual("Takeaway dan Finish tidak terekam", secondsAt([10, null, 24, 40, 44, 48, 50, null], 10, 17, 24, 60), "0,1,2,6");
+
+    const { info, room, note, strip } = makeStrip(), who = { view: "depan", mirror: true };
+    const box = info.querySelector(".position-example"), figure = box.querySelector(".position-figure");
+    const words = box.querySelector(".position-about p"), scratch = document.createElement("div");
+    // Yang tergambar: `second` di film contohnya, digeser supaya stiknya terlihat (`still`) atau tidak.
+    const check = (what, second, look) => {
+      scratch.innerHTML = exampleAt(who, second, look);
+      expectEqual(what, figure.innerHTML === scratch.innerHTML, true);
+    };
+    const place = () => `${box.hidden ? "tidak ada" : box.parentNode === room ? "di sebelah" : "di bawah"} ${room.className}`;
+    const setting = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, "matches");
+    Object.defineProperty(MediaQueryList.prototype, "matches", { ...setting, get: () => true }); // langsung di tempatnya
+    try {
+      strip.place(true);
+      strip.judge([], who);
+      strip.show(FRAMES, pictures);
+      expectEqual("tempatnya", `${place()} ${strip.example()}`, "di sebelah beside null");
+      // Kotaknya tidak pernah ditaruh ulang selama videonya diputar: setiap kali ia muncul lagi dari awal,
+      // jadi pegolfnya berkedip, atau tidak pernah terlihat.
+      const moves = new MutationObserver(() => {});
+      moves.observe(room, { childList: true });
+      for (const frame of [0, 13, 22, 46.5, 63, 90]) {
+        strip.swing(frame);
+        strip.follow(frame);
+        check(`di frame ${frame}`, exampleSecond(FRAMES, frame), { roomy: true, still: 0 });
+      }
+      expectEqual("ditaruh ulang", moves.takeRecords().length, 0);
+      strip.start(5, true); // diulang dari awal: di layar masih Finish, sampai gambar berikutnya tiba
+      check("menunggu gambarnya", 7, { roomy: true, still: 0 });
+      strip.swing(5);
+      check("gambarnya tiba", 0, { roomy: true, still: 0 });
+      expectEqual("keterangannya", words.textContent, "Berayun seirama denganmu.");
+      strip.mark(40);
+      strip.swing(38); // gambar videonya belum sampai di Top
+      check("Top dibuka", 3, { roomy: true, still: 1 });
+      expectEqual("nama posisinya di kotaknya, tidak dua kali", `${words.textContent} ${note.hidden}`, `Top${POSITIONS[3].note} true`);
+      strip.mark(37, "<b>Jeda</b> · hampir diam"); // di antara dua posisi
+      check("momen lain", exampleSecond(FRAMES, 37), { roomy: true, still: 1 });
+      expectEqual("keterangan momen lain", note.textContent, "Jeda · hampir diam");
+      strip.hide(); // video lain sedang dibuka: kotaknya tetap, supaya susunannya tidak melompat
+      expectEqual("video lain", place(), "di sebelah beside");
+      strip.show(FRAMES, pictures);
+      strip.mark(48);
+      strip.place(false); // HP-nya direbahkan
+      expectEqual("HP direbahkan", `${place()} ${strip.example() === info} ${note.textContent}`, `di bawah  true Impact\u00a0· ${POSITIONS[5].note}`);
+      check("masih Impact", 5, {});
+      strip.place(true);
+      strip.judge([], null);
+      expectEqual("tanpa contoh", place(), "tidak ada ");
+    } finally {
+      Object.defineProperty(MediaQueryList.prototype, "matches", setting);
+    }
+  });
+
+  test("Contoh: posisi tanpa tanda diberi tahu kenapa, hanya kalau videonya dinilai dan contohnya ada", () => {
+    const { note, strip } = makeStrip();
+    const head = { title: "Kepala", score: 90, guide: { at: 40 } }, who = { view: "depan", mirror: true };
+    const verdicts = [null, null, null, { state: "good", metrics: [head] }, null, null, null, null];
+    const more = (k) => { strip.mark(FRAMES[k]); return note.textContent.replace(`${NAMES[k]}\u00a0· ${POSITIONS[k].note}`, ""); };
+    strip.show(FRAMES, pictures);
+    strip.judge(verdicts, who);
+    if (!/^Tidak ada penilaian .*contohnya\.$/.test(more(1))) throw new Error(`Takeaway: "${more(1)}"`);
+    expectEqual("Top, yang dinilai", more(3), "");
+    strip.judge([], who);
+    expectEqual("video yang tidak dinilai", more(1), "");
+    strip.judge(verdicts, null);
+    expectEqual("tanpa contoh", more(1), "");
+  });
+
+  // Letaknya diukur di halaman sungguhan dengan style.css.
+  const sheet = document.createElement("iframe");
+  sheet.style.cssText = "position: absolute; visibility: hidden; height: 800px";
+  sheet.srcdoc = `<!DOCTYPE html><link rel="stylesheet" href="${new URL("../style.css", import.meta.url)}${fresh}"><body><main style="margin: 0 18px"></main>`;
+  document.body.append(sheet);
+  await new Promise((resolve) => { sheet.addEventListener("load", resolve, { once: true }); });
+  test("Contoh: di sebelah videonya kotaknya setinggi videonya, dan keduanya muat di layar", () => {
+    const { info, room, strip } = makeStrip(), page = sheet.contentDocument, sizes = [];
+    const player = page.createElement("div"), stage = page.createElement("div");
+    const box = info.querySelector(".position-example"), figure = box.querySelector(".position-figure");
+    player.className = "player";
+    stage.className = "stage";
+    room.className = "stage-room";
+    page.querySelector("main").append(player);
+    player.append(room);
+    room.append(stage);
+    try {
+      strip.place(true);
+      strip.judge([], { view: "samping", mirror: true });
+      strip.show(FRAMES, pictures);
+      for (const [width, height, letter] of [[320, 568, 16], [375, 553, 16], [390, 664, 16], [390, 664, 21], [430, 932, 16], [1280, 800, 16]]) {
+        sheet.style.width = `${width}px`;
+        sheet.style.height = `${height}px`;
+        page.documentElement.style.fontSize = `${letter}px`;
+        const seen = FRAMES.map((frame) => { strip.mark(frame); return [figure.offsetTop, box.offsetHeight].join(); });
+        const own = stage.getBoundingClientRect(), its = box.getBoundingClientRect();
+        const where = `${width} x ${height}, huruf ${letter}`;
+        if (new Set(seen).size > 1) throw new Error(`${where}: pegolfnya naik-turun dari posisi ke posisi (${seen.join(" ")})`);
+        if (own.left < 17 || its.right > width - 17 || its.left - own.right < 8) throw new Error(`${where}: videonya ${own.left}–${own.right}, kotaknya ${its.left}–${its.right}`);
+        if (its.height < own.height - 1 || its.height > own.height * (letter > 16 ? 1.15 : 1) + 1) throw new Error(`${where}: videonya setinggi ${own.height}, kotaknya ${its.height}`);
+        if (own.width < 172 || its.width < 90 || figure.offsetHeight < 110) throw new Error(`${where}: videonya selebar ${own.width}, kotaknya ${its.width}, gambarnya setinggi ${figure.offsetHeight}`);
+        sizes.push(`${Math.round(own.width)}+${Math.round(its.width)}`);
+      }
+    } finally {
+      player.remove();
+      sheet.style.height = "800px";
+    }
+    return sizes.join(" ");
+  });
+  test("Contoh: yang ada di bawah deretannya tidak naik-turun dari posisi ke posisi", () => {
+    const { info, strip } = makeStrip(), page = sheet.contentDocument;
+    info.className = "position-info"; // seperti di index.html
+    page.querySelector("main").append(info);
+    const chip = (title, score) => ({ title, score, guide: { at: 0 } });
+    const many = [chip("Badan ikut berdiri", 20), chip("Lengan kanan menekuk", 40), chip("Kepala tidak bergeser jauh", 95), chip("Pinggul tidak sway", 97)];
+    const verdicts = [{ metrics: many.slice(2) }, null, { metrics: [chip("Tangan ditarik terlalu ke dalam saat naik", 19)] },
+      { metrics: many }, null, { metrics: many.slice(0, 2) }, null, { metrics: many.slice(3) }].map((v) => v && { state: "ok", ...v });
+    const sizes = [];
+    try {
+      for (const who of [{ view: "depan", mirror: true }, null]) {
+        strip.judge(verdicts, who);
+        for (const [width, letter] of [[320, 16], [320, 21], [390, 16], [390, 21], [844, 16], [1280, 16]]) {
+          sheet.style.width = `${width}px`;
+          page.documentElement.style.fontSize = `${letter}px`;
+          strip.show(FRAMES, pictures);
+          const closed = info.offsetHeight, heights = FRAMES.map((frame) => { strip.mark(frame); return info.offsetHeight; });
+          const where = `lebar ${width}, huruf ${letter}, ${who ? "dengan" : "tanpa"} contoh`;
+          if (new Set(heights).size > 1) throw new Error(`${where}: ${heights.join(" ")}`);
+          if (closed > 5 * letter) throw new Error(`${where}: sebelum ada yang dibuka tingginya ${closed}`);
+          if (page.documentElement.scrollWidth > width) throw new Error(`${where}: halamannya melebar`);
+          const { width: wide, height: high } = info.querySelector(".position-example").getBoundingClientRect();
+          if (who && !(high >= 84 && high <= 150 && Math.abs(wide / high - 0.75) < 0.01)) throw new Error(`${where}: gambarnya ${wide} x ${high}`);
+          sizes.push(heights[0]);
+        }
+      }
+    } finally {
+      sheet.remove();
+    }
+    return `tinggi ${Math.min(...sizes)} sampai ${Math.max(...sizes)}`;
+  });
+
+  // ---------- 6. Juru potret ----------
   // "Video" buatan: latar biru, dan pemainnya sebuah kotak merah. Di Top kotaknya meninggi,
   // seperti tangan yang naik ke atas kepala. Hasilnya: di mana kotak itu di dalam gambarnya.
   async function shootBox(aspect, moment) {
@@ -461,7 +886,7 @@ export default async function run(h, fresh) {
     });
   }
 
-  // ---------- 6. Jendela untuk seluruh swing ----------
+  // ---------- 7. Jendela untuk seluruh swing ----------
   const PORTRAIT = 9 / 16;
   test("Perbesaran posisi: satu jendela yang memuat badan pemain di semua posisi", () => {
     // Pemain yang direkam dari jauh (dikecilkan 0,4 kali), di beberapa tempat di dalam gambar.
@@ -491,7 +916,7 @@ export default async function run(h, fresh) {
     expectEqual("jendela", swingWindow(new Array(30).fill(null), { address: 2, finish: 20 }, PORTRAIT), WHOLE);
   });
 
-  // ---------- 7. Kerangka yang digambar ----------
+  // ---------- 8. Kerangka yang digambar ----------
   const { sharpenFast } = await import("../util.js" + fresh);
   const gap = (a, b, id) => Math.hypot(a[id].x - b[id].x, a[id].y - b[id].y);
 

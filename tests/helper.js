@@ -1,5 +1,29 @@
 // Alat bantu kecil yang dipakai bersama oleh semua file tes.
 
+// ---------- Simpanan browser ----------
+// Halaman ini satu alamat dengan aplikasinya, jadi simpanannya (localStorage) juga sama. Selama halaman ini terbuka
+// simpanan itu diganti tiruan yang kosong: riwayat dan latihan pengguna tidak tersentuh, dan hasil tesnya tidak
+// bergantung pada yang terakhir dipilihnya.
+const pretended = new WeakMap(); // satu tiruan untuk setiap simpanan: localStorage dan sessionStorage
+const dataOf = (storage) => pretended.get(storage) ?? pretended.set(storage, new Map()).get(storage);
+Object.assign(Storage.prototype, {
+  getItem(key) { return dataOf(this).get(String(key)) ?? null; },
+  setItem(key, value) { dataOf(this).set(String(key), String(value)); },
+  removeItem(key) { dataOf(this).delete(String(key)); },
+});
+// Halaman di dalam bingkai (iframe) masih memakai yang asli: beri yang sama, sebelum aplikasinya dimuat di sana.
+export const shareStorage = (win) => Object.defineProperty(win, "localStorage", { configurable: true, value: localStorage });
+
+// ---------- Apakah jendelanya terlihat? ----------
+// Jendelanya tertutup jendela lain, atau layar komputernya mati? Browser lalu hanya menggambar sekali sedetik, dan
+// gerakan yang ditunggu tesnya tidak sempat terjadi. Itu bisa mulai kapan saja, jadi dilihat terus: 15 detak
+// (0,75 detik) tanpa satu gambar pun = tidak terlihat.
+export const view = { hidden: document.hidden };
+const nextDraw = window.requestAnimationFrame;
+let beats = 0, heart = setInterval(() => { view.hidden ||= ++beats > 15; }, 50);
+const drawn = () => { beats = 0; if (heart) nextDraw(drawn); };
+drawn();
+
 // ---------- Mencatat hasil tes ----------
 export const results = [];
 
@@ -7,6 +31,7 @@ export const results = [];
 export function test(name, fn) {
   try {
     const detail = fn();
+    if (detail instanceof Promise) throw new Error("fungsinya async, jadi kegagalannya tidak akan pernah terlihat");
     results.push({ name, ok: true, detail: detail || "" });
   } catch (err) {
     results.push({ name, ok: false, detail: err.message });
@@ -65,7 +90,7 @@ export const expected = (slow = 1, start = 0) => ({
 // Kerangka sederhana yang kita karang sendiri, jadi kita tahu persis jawaban yang benar.
 // Nomor titik tubuh di MediaPipe:
 const NOSE = 0, L_SHOULDER = 11, R_SHOULDER = 12, L_ELBOW = 13, R_ELBOW = 14;
-const L_WRIST = 15, R_WRIST = 16, L_HIP = 23, R_HIP = 24;
+const L_WRIST = 15, R_WRIST = 16, L_INDEX = 19, R_INDEX = 20, L_HIP = 23, R_HIP = 24;
 const L_KNEE = 25, R_KNEE = 26, L_ANKLE = 27, R_ANKLE = 28;
 const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const landmark = (p) => ({ x: p.x, y: p.y, z: 0, visibility: 1 });
@@ -118,8 +143,8 @@ export function sideFigure(path, {
     set(NOSE, upper({ x: 0.46, y: 0.37 }));
     set(L_SHOULDER, trail === "L" ? trailShoulder : leadShoulder);
     set(R_SHOULDER, trail === "R" ? trailShoulder : leadShoulder);
-    set(L_WRIST, { x: hands.x - 0.005, y: hands.y });
-    set(R_WRIST, { x: hands.x + 0.005, y: hands.y });
+    for (const point of [L_WRIST, L_INDEX]) set(point, { x: hands.x - 0.005, y: hands.y });
+    for (const point of [R_WRIST, R_INDEX]) set(point, { x: hands.x + 0.005, y: hands.y });
     // Siku di tengah-tengah bahu dan pergelangan = lengan lurus.
     set(L_ELBOW, middle(pose[L_SHOULDER], pose[L_WRIST]));
     set(R_ELBOW, middle(pose[R_SHOULDER], pose[R_WRIST]));
@@ -143,6 +168,7 @@ export function sideFigure(path, {
 //   shift  : pinggul bergeser ke arah target saat Impact (dan tetap di sana)
 //   finish : tambahan geser pinggul ke arah target sesudah Impact, sampai Finish
 //   head   : kepala bergeser ke arah target saat Top (negatif = menjauhi target)
+//   ahead  : kepala bergeser ke arah target saat Impact (dan tetap di sana)
 // Ukuran lain (dalam derajat, atau dalam kelipatan panjang badan = bahu ke pinggul, 0,19):
 //   tilt   : kemiringan garis bahu saat Impact, dalam derajat (+ = bahu belakang lebih rendah).
 //            Saat Address selalu 8° dan saat Top -25° (bahu depan yang lebih rendah), seperti
@@ -150,6 +176,9 @@ export function sideFigure(path, {
 //   stand  : kepala naik saat Top (badan berdiri), dalam kelipatan panjang badan
 //   lift   : kepala naik saat Impact, dalam kelipatan panjang badan
 //   lean   : badan atas condong ke arah target saat Top, dalam derajat (reverse spine)
+//   turn   : sejauh apa bahu dan pinggul berputar sesudah Impact, sampai Finish, dalam derajat.
+//            Pemain yang baik berakhir menghadap target (90°): dari depan bahu dan pinggulnya
+//            tampak makin sempit, sampai berimpit. 0 = badannya berhenti menghadap kamera.
 // Derajat di sini dihitung dengan x dan y yang sama besar, jadi tepat untuk video persegi
 // (aspect 1, seperti di tes).
 // Pergeserannya berubah pelan-pelan mengikuti nomor frame di swingPath(): 30 frame diam,
@@ -158,7 +187,8 @@ export function sideFigure(path, {
 export const FRONT_SHOULDER_WIDTH = 0.12;
 export const FRONT_TORSO = 0.19; // bahu (y 0,45) ke pinggul (y 0,64)
 export function frontFigure(path, {
-  stance = 1.2, sway = 0, shift = 0.2, finish = 0.3, head = 0, tilt = 35, stand = 0, lift = 0, lean = 0,
+  stance = 1.2, sway = 0, shift = 0.2, finish = 0.3, head = 0, ahead = 0, tilt = 35, stand = 0, lift = 0, lean = 0,
+  turn = 90,
 } = {}) {
   const width = FRONT_SHOULDER_WIDTH;
   const target = -1; // target di kiri gambar
@@ -169,27 +199,28 @@ export function frontFigure(path, {
     const down = ramp(i, 63, 71);                   // 0 sampai Top → 1 saat Impact (frame 71)
     const through = ramp(i, 72, 82);                // 0 sampai Impact → 1 saat Finish
     const hipX = 0.5 + (-target * sway * back + target * (shift * down + finish * through)) * width;
+    const seen = Math.cos(rad(turn * through)); // bagian lebar badan yang masih tampak: 1 → 0
     const pose = [];
     const set = (id, p) => { pose[id] = landmark(p); };
 
     set(NOSE, {
-      x: 0.5 + target * head * back * width,
+      x: 0.5 + target * (head * back + ahead * down) * width,
       y: 0.37 - FRONT_TORSO * (stand * back + lift * down),
     });
     // Menghadap kamera: sisi KIRI pemain ada di KANAN gambar, jadi bahu kiri = bahu belakang.
-    // Garis bahu berputar di titik tengahnya (lebarnya mendatar tetap 0,12), dan bisa
-    // bergeser ke arah target saat Top (badan condong ke target).
+    // Garis bahu berputar di titik tengahnya (lebarnya mendatar 0,12 sampai Impact, lalu makin
+    // sempit), dan bisa bergeser ke arah target saat Top (badan condong ke target).
     const shoulderTilt = 8 + (-25 - 8) * back + (tilt - 8) * down;
     const drop = (width / 2) * Math.tan(rad(shoulderTilt)); // + = bahu belakang turun
     const leanX = target * Math.tan(rad(lean)) * FRONT_TORSO * back;
-    set(L_SHOULDER, { x: 0.5 + width / 2 + leanX, y: 0.45 + drop });
-    set(R_SHOULDER, { x: 0.5 - width / 2 + leanX, y: 0.45 - drop });
-    set(L_WRIST, { x: hands.x + 0.005, y: hands.y });
-    set(R_WRIST, { x: hands.x - 0.005, y: hands.y });
+    set(L_SHOULDER, { x: 0.5 + (width / 2) * seen + leanX, y: 0.45 + drop });
+    set(R_SHOULDER, { x: 0.5 - (width / 2) * seen + leanX, y: 0.45 - drop });
+    for (const point of [L_WRIST, L_INDEX]) set(point, { x: hands.x + 0.005, y: hands.y });
+    for (const point of [R_WRIST, R_INDEX]) set(point, { x: hands.x - 0.005, y: hands.y });
     set(L_ELBOW, middle(pose[L_SHOULDER], pose[L_WRIST]));
     set(R_ELBOW, middle(pose[R_SHOULDER], pose[R_WRIST]));
-    set(L_HIP, { x: hipX + 0.04, y: 0.64 });
-    set(R_HIP, { x: hipX - 0.04, y: 0.64 });
+    set(L_HIP, { x: hipX + 0.04 * seen, y: 0.64 });
+    set(R_HIP, { x: hipX - 0.04 * seen, y: 0.64 });
     set(L_ANKLE, { x: 0.5 + (stance * width) / 2, y: 0.95 });
     set(R_ANKLE, { x: 0.5 - (stance * width) / 2, y: 0.95 });
     set(L_KNEE, middle(pose[L_HIP], pose[L_ANKLE]));
@@ -206,9 +237,12 @@ export async function loadData(name) {
     if (!numbers) return null;
     const pose = [];
     data.titik.forEach((id, j) => { pose[id] = { x: numbers[j * 2], y: numbers[j * 2 + 1] }; });
+    // Jarinya tidak ikut disimpan, jadi dianggap di pergelangannya.
+    pose[L_INDEX] = pose[L_WRIST];
+    pose[R_INDEX] = pose[R_WRIST];
     return pose;
   });
-  // Nomor frame → detik (sama dengan sampleTime() di app.js).
+  // Nomor frame → detik (sama dengan sampleTime() di util.js).
   data.seconds = (frame) => (frame + data.geser) / data.sampelPerDetik;
   return data;
 }
@@ -243,9 +277,21 @@ export const changePoints = (poses, change) =>
     return copy;
   });
 
+// Gambar yang DICERMINKAN (kiri ↔ kanan): pegolf kidal menjadi pegolf kanan, dan sebaliknya. Mulai dari
+// telinga (nomor 7), titik kiri bernomor ganjil dan pasangannya di kanan satu nomor di atasnya. Hidung
+// (0) tidak punya pasangan, dan titik mata (1 sampai 6) tidak dipakai di sini.
+const partner = (id) => (id < 7 ? id : id % 2 ? id + 1 : id - 1);
+export const mirror = (poses) =>
+  poses.map((pose) => {
+    if (!pose) return null;
+    const copy = [];
+    pose.forEach((p, id) => { copy[partner(id)] = { ...p, x: 1 - p.x }; });
+    return copy;
+  });
+
 // Data yang sama, seandainya videonya hanya punya `fps` gambar per detik. Aplikasi tetap melihat
 // 30 kali per detik, jadi sebagian gambar terlihat dua kali dan gerakannya tersendat. Sesudah itu
-// dihaluskan seperti di smoothPoses (app.js). `shift` (0 sampai 1) = kapan gambar-gambarnya tampil.
+// dihaluskan seperti di smoothPoses (analysis.js). `shift` (0 sampai 1) = kapan gambar-gambarnya tampil.
 export function fewerPictures(poses, fps, shift) {
   const last = poses.length - 1;
   const seen = poses.map((_, i) => {
@@ -259,7 +305,7 @@ export function fewerPictures(poses, fps, shift) {
   return smooth(seen);
 }
 
-// Penghalusan yang sama dengan smoothPoses di app.js (bobot 1-2-3-2-1), tanpa pergantian adegan.
+// Penghalusan yang sama dengan smoothPoses di analysis.js (bobot 1-2-3-2-1), tanpa pergantian adegan.
 export const smooth = (poses) =>
   poses.map((pose, i) => pose && changePoints([pose], (_, id) => {
     let x = 0, y = 0, total = 0;
@@ -275,15 +321,21 @@ export const smooth = (poses) =>
 
 // ---------- Tampilkan hasil di halaman ----------
 export function showResults() {
+  clearInterval(heart);
+  heart = 0;
   const passed = results.filter((r) => r.ok).length;
   const summary = document.getElementById("summary");
   summary.textContent = passed === results.length
     ? `Semua ${results.length} tes lulus ✓`
     : `${results.length - passed} dari ${results.length} tes GAGAL`;
+  if (view.hidden && passed < results.length) {
+    summary.textContent += ". Halaman ini sempat tidak terlihat, dan itu saja bisa membuat tes gerakan gagal. Muat ulang, lalu biarkan terlihat sampai selesai.";
+  }
   summary.className = passed === results.length ? "pass" : "fail";
 
   const list = document.getElementById("results");
-  for (const r of results) {
+  // Yang gagal ditulis paling atas: di antara seribu baris hijau, satu baris merah mudah terlewat.
+  for (const r of [...results].sort((a, b) => a.ok - b.ok)) {
     const item = document.createElement("li");
     item.className = r.ok ? "pass" : "fail";
     const title = document.createElement("b");

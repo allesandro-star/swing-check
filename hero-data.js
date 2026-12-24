@@ -1,4 +1,4 @@
-// DATA GERAKAN untuk animasi pegolf di halaman depan (dipakai oleh hero.js).
+// DATA GERAKAN pegolf hijau (golfer.js), yang tampil di halaman depan, di contoh hasil, dan di Adu swing.
 //
 // Isinya HANYA angka: posisi 19 sendi tubuh dan 2 ujung stik, direkam 60 kali per detik
 // dari sebuah swing asli. Tidak ada video, tidak ada foto, tidak ada wajah di file ini.
@@ -8,6 +8,7 @@
 // Cara membaca satu baris di "frames": x,y titik pertama, x,y titik kedua, dan seterusnya,
 // sesuai urutan nama di "points". Satuannya bebas (bukan piksel): kotak gambarnya
 // selebar "width" dan setinggi "height"; x ke kanan, y ke bawah.
+// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 export const SWING = {
   fps: 60,
   width: 720,

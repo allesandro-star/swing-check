@@ -23,9 +23,10 @@
 //
 // File ini hanya berisi hitungan dan tidak menyentuh halaman, jadi bisa dites sendiri
 // (tests/camera.test.js).
+// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 
 // Sisi pendek gambar kecil, dalam piksel.
-export const VIEW_SHORT = 144;
+const VIEW_SHORT = 144;
 // Ukuran satu kotak, dalam piksel gambar kecil.
 const BLOCK = 16;
 const BLOCK_PIXELS = BLOCK * BLOCK;

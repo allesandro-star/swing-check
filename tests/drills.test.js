@@ -1,13 +1,14 @@
-// Tes untuk latihan (drills.js) dan hubungannya dengan score.js.
+// Tes untuk latihan (drills.js), hubungannya dengan checks-*.js, dan tampilannya (drill-view.js).
 
 export default async function run(h, fresh) {
   const { test, expectEqual } = h;
   const { getDrill, DRILL_NAMES } = await import("../drills.js" + fresh);
-  // Namanya disebut di dua file: tempo.js untuk tempo, score.js untuk yang lain.
-  const source = (await Promise.all(["score.js", "tempo.js"].map((file) =>
+  const { drillPanel } = await import("../drill-view.js" + fresh);
+  // Namanya disebut di file-file pemeriksaan, dan di tempo.js untuk tempo.
+  const source = (await Promise.all(["checks-common.js", "checks-side.js", "checks-front.js", "tempo.js"].map((file) =>
     fetch(`../${file}${fresh}`).then((r) => r.text())))).join("\n");
 
-  test("Latihan: setiap drill di score.js dan tempo.js ada isinya, dan tidak ada yang tidak terpakai", () => {
+  test("Latihan: setiap drill di checks-*.js dan tempo.js ada isinya, dan tidak ada yang tidak terpakai", () => {
     // Semua nama di baris "drill: ...".
     const used = new Set([...source.matchAll(/^\s*drill: (.*),$/gm)]
       .flatMap((line) => [...line[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])));
@@ -25,6 +26,20 @@ export default async function run(h, fresh) {
     expectEqual("pegolf kidal", left.includes("ketiak kanan"), true);
   });
 
+  test("Latihan: untuk pegolf kidal SEMUA kiri dan kanannya bertukar, tanpa kecuali", () => {
+    // Kalau sebuah langkah ditulis "kaki kiri", bukan "kaki {depan}", pegolf kidal melatih kaki yang salah.
+    const swap = (text) => text.replace(/kiri|kanan/g, (side) => (side === "kiri" ? "kanan" : "kiri"));
+    const words = (name, lead) => Object.values(getDrill(name, lead)).flat().join(" | ")
+      .replaceAll("ke kiri dan ke kanan", "ke dua sisi"); // ini memang sama untuk semua orang
+    let sided = 0;
+    for (const name of DRILL_NAMES) {
+      const right = words(name, "kiri"), left = words(name, "kanan");
+      expectEqual(name, left, swap(right));
+      if (right !== left) sided++;
+    }
+    return `${sided} dari ${DRILL_NAMES.length} latihan menyebut sisi badan`;
+  });
+
   test("Latihan: semua isinya lengkap, tanpa {depan}/{belakang} yang tertinggal", () => {
     for (const name of DRILL_NAMES) {
       const d = getDrill(name, "kanan");
@@ -32,5 +47,18 @@ export default async function run(h, fresh) {
       if (/[{}]/.test(JSON.stringify(Object.values(d).flat().join(" ")))) throw new Error(`${name}: ada kata yang belum diganti`);
     }
     expectEqual("nama tidak dikenal", getDrill("tidak-ada", "kiri"), null);
+  });
+
+  test("Latihan: panelnya memuat seluruh isinya, dengan langkah yang berurutan dan pesan hati-hati", () => {
+    for (const name of DRILL_NAMES) {
+      const drill = getDrill(name, "kanan"), panel = drillPanel(drill);
+      const text = (selector) => [...panel.querySelectorAll(selector)].map((part) => part.textContent).join(" | ");
+      expectEqual(`${name}: judulnya`, text("h3"), drill.title);
+      expectEqual(`${name}: alatnya`, text(".drill-need"), drill.need);
+      expectEqual(`${name}: langkahnya`, text("ol > li"), drill.steps.join(" | "));
+      expectEqual(`${name}: berapa kali dan tandanya`, text("dd"), `${drill.reps} | ${drill.sign}`);
+      // Pengguna berlatih sendirian sambil mengayunkan stik, jadi pesan ini ada di setiap latihan.
+      expectEqual(`${name}: hati-hati`, /sekelilingmu kosong.*berhenti kalau terasa sakit/.test(text(".drill-care")), true);
+    }
   });
 }

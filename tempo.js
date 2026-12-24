@@ -29,14 +29,20 @@
 //     hasil pencarian; halamannya sendiri tidak bisa dibuka.)
 // Rata-ratanya berbeda karena cara mengukurnya berbeda. Daerah ideal di bawah mencakup semuanya.
 
-import { num } from "./util.js?v=34";
+import { num } from "./util.js?v=36";
 
 export const IDEAL_TEMPO = [2.5, 4]; // daerah ideal: nilai 100
 export const ZERO_TEMPO = [1.5, 6];  // di sini nilainya habis (0)
 
 // Lama yang umum untuk pemain profesional, dalam detik.
-const PRO_BACK = [0.7, 1];     // naik + jeda
-const PRO_DOWN = [0.23, 0.33]; // turun
+const PRO_BACK = [0.7, 1];            // naik + jeda
+export const PRO_DOWN = [0.23, 0.33]; // turun
+
+// Patokan itu seperti yang dibaca pengguna. Dibuat dari angkanya, supaya tulisannya tidak bisa berbeda.
+const written = ([from, to]) => `${from}–${to}`.replaceAll(".", ",");
+export const IDEAL_TEXT = written(IDEAL_TEMPO);            // "2,5–4"
+export const PRO_BACK_TEXT = `${written(PRO_BACK)} detik`; // "0,7–1 detik"
+export const PRO_DOWN_TEXT = `${written(PRO_DOWN)} detik`; // "0,23–0,33 detik"
 
 // Jeda baru bisa disebut "penyebabnya" kalau paling singkat LONG_PAUSE detik, dan temponya
 // masuk daerah ideal seandainya jedanya hanya SHORT_PAUSE detik.
@@ -101,52 +107,57 @@ function findCause({ up, pause, back, down, ratio }) {
 }
 
 const seconds = (value) => `${num(value, 2)} detik`;
-const PRO_BACK_TEXT = "pemain profesional 0,7–1 detik";
-const PRO_DOWN_TEXT = "pemain profesional 0,23–0,33 detik";
 
 // Kata-kata untuk setiap keadaan. Kartu tempo dan daftar penilaian sama-sama mengambilnya dari
 // sini, supaya keduanya tidak pernah mengatakan hal yang berbeda.
-//   short : nama kekurangannya, untuk daftar "Fokus latihan"
-//   tip   : apa yang harus diubah
+//   short : namanya di kartu dan di daftar (kesalahan tempo tidak ada di names.js)
+//   why   : apa yang terjadi di videonya
+//   tip   : apa yang harus dilakukan
 //   near  : alasan singkat kalau temponya masih wajar tapi di batas (lihat tempoLine)
-//   drill : latihannya (drills.js)
+//   fault : penyebab dan akibatnya (kuncinya di faults.js)
+//   drill : latihannya (kuncinya di drills.js)
 const FAULTS = {
   tinggi: {
     jeda: (t) => ({
       short: "Jeda di Top terlalu lama",
-      tip: `Tanganmu berhenti ${seconds(t.pause)} di atas, dan itu yang membuat temponya panjang. ` +
-        "Begitu tangan sampai di Top, langsung mulai turun dari pinggul.",
+      why: `Tanganmu berhenti ${seconds(t.pause)} di atas, dan itu yang membuat temponya terlalu lambat.`,
+      tip: "Mulai geser dan putar pinggul ke arah target saat tanganmu hampir sampai di Top. Jangan menunggu sampai tangan berhenti.",
       near: `jedanya cukup lama (${seconds(t.pause)}). Kalau lebih singkat, temponya masuk daerah ideal`,
+      fault: "jeda-lama",
       drill: "tempo-lambat",
     }),
     backswing: (t) => ({
       short: "Backswing terlalu lambat",
-      tip: `Backswing-mu ${seconds(t.back)} termasuk jedanya (${PRO_BACK_TEXT}). ` +
-        "Ayunkan ke atas sedikit lebih mengalir.",
+      why: `Backswing-mu ${seconds(t.back)} termasuk jedanya (pemain profesional ${PRO_BACK_TEXT}).`,
+      tip: "Ayunkan ke atas sedikit lebih mengalir.",
       near: `backswing-mu panjang (${seconds(t.back)} termasuk jedanya)`,
+      fault: "backswing-lambat",
       drill: "tempo-lambat",
     }),
     downswing: (t) => ({
       short: "Downswing terlalu mendadak",
-      tip: `Downswing-mu hanya ${seconds(t.down)} (${PRO_DOWN_TEXT}). Jangan menyentak dari atas: ` +
-        "mulai turun dengan halus, dan capai kecepatan penuh di bola.",
+      why: `Downswing-mu hanya ${seconds(t.down)} (pemain profesional ${PRO_DOWN_TEXT}).`,
+      tip: "Jangan menyentak dari atas: mulai turun dengan halus, dan capai kecepatan penuh di bola.",
       near: `downswing-mu sangat cepat (${seconds(t.down)})`,
+      fault: "downswing-mendadak",
       drill: "bunyi-ayunan",
     }),
   },
   rendah: {
     backswing: (t) => ({
       short: "Backswing terburu-buru",
-      tip: `Backswing-mu hanya ${seconds(t.back)} termasuk jedanya (${PRO_BACK_TEXT}). ` +
-        "Ayunkan ke atas lebih tenang, baru percepat saat turun.",
+      why: `Backswing-mu hanya ${seconds(t.back)} termasuk jedanya (pemain profesional ${PRO_BACK_TEXT}).`,
+      tip: "Ayunkan ke atas lebih tenang, baru percepat saat turun.",
       near: `backswing-mu singkat (${seconds(t.back)} termasuk jedanya)`,
+      fault: "backswing-buru",
       drill: "tempo-cepat",
     }),
     downswing: (t) => ({
       short: "Downswing terlalu pelan",
-      tip: `Downswing-mu ${seconds(t.down)} (${PRO_DOWN_TEXT}). Backswing-mu tidak perlu diubah. ` +
-        "Yang perlu lebih cepat adalah ayunan melewati bola.",
+      why: `Downswing-mu ${seconds(t.down)} (pemain profesional ${PRO_DOWN_TEXT}). Itu yang perlu diubah, bukan backswing-mu.`,
+      tip: "Mulai turun dari pinggul, lalu biarkan stik makin cepat sampai melewati bola.",
       near: `downswing-mu agak pelan (${seconds(t.down)})`,
+      fault: "downswing-pelan",
       drill: "bunyi-ayunan",
     }),
   },
@@ -155,17 +166,21 @@ const FAULTS = {
 const GENERAL = {
   tinggi: {
     short: "Tempo terlalu lambat",
-    tip: "Backswing sangat lambat dibanding downswing. Coba ayunan ke atas yang lebih mengalir.",
+    why: "Backswing-mu sangat lama dibanding downswing.",
+    tip: "Coba ayunan ke atas yang lebih mengalir.",
+    fault: "tempo-lambat",
     drill: "tempo-lambat",
   },
   rendah: {
     short: "Tempo terburu-buru",
-    tip: "Backswing sangat cepat dibanding downswing. Ayunkan ke atas lebih tenang, baru percepat ke bawah.",
+    why: "Backswing-mu sangat singkat dibanding downswing.",
+    tip: "Ayunkan ke atas lebih tenang, baru percepat ke bawah.",
+    fault: "tempo-buru",
     drill: "tempo-cepat",
   },
 };
 
-// Kekurangannya, untuk daftar penilaian: { short, tip, drill }.
+// Kekurangannya, untuk daftar penilaian: { short, why, tip, fault, drill }.
 export function tempoFault(tempo) {
   const side = tempo.ratio > (IDEAL_TEMPO[0] + IDEAL_TEMPO[1]) / 2 ? "tinggi" : "rendah";
   return tempo.cause ? FAULTS[side][tempo.cause](tempo) : GENERAL[side];
@@ -184,6 +199,10 @@ export function tempoLine(tempo, good) {
       "seperti pemain profesional.";
   }
   const fault = tempoFault(tempo);
-  if (!good) return fault.tip;
-  return `Masih wajar, tapi di batas ${tempo.ratio > most ? "atas" : "bawah"}: ${fault.near}.`;
+  if (!good) return `${fault.why} ${fault.tip}`;
+  return `Masih wajar, tetapi di batas ${tempo.ratio > most ? "atas" : "bawah"}: ${fault.near}.`;
 }
+
+// Kalimat itu dalam satu kata, untuk judul kartunya selagi terlipat. Kosong kalau temponya perlu dilatih
+// (kartunya terbuka) atau hanya perkiraan.
+export const tempoWord = (tempo, good) => (!good || tempo.slowMotion ? "" : tempo.cause ? "wajar" : "pas");

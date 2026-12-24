@@ -18,7 +18,7 @@
 //     - Bukti kedua: model juga memperkirakan kedalaman (z). Kalau pemain menghadap
 //       kamera, hidung lebih dekat ke kamera daripada bahu (z hidung lebih kecil).
 
-import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=34";
+import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=36";
 
 // Batas-batas angka (bisa disetel ulang setelah dicoba dengan lebih banyak video):
 // Kaki lebih pendek dari ini (dibanding badan) = dilihat dari atas.
@@ -38,11 +38,11 @@ const SIDE_UNTIL = 125;
 //   side    = "kanan" atau "kiri": sisi badan PEMAIN yang lebih dekat ke kamera
 //   label   = teks untuk ditampilkan, misalnya "Serong depan-kanan"
 export function detectCameraAngle(poses, aspect, phases) {
-  // Frame yang dipakai: sekitar Address. Kalau fase tidak ketemu, pakai semua frame.
+  // Frame yang dipakai: sekitar Address, di adegan yang sama. Kalau fase tidak ketemu, pakai semua frame.
   let from = 0;
   let to = poses.length - 1;
   if (phases) {
-    from = Math.max(0, phases.address - 15);
+    from = Math.max(phases.sceneStart ?? 0, phases.address - 15);
     to = Math.min(poses.length - 1, phases.address + 5);
   }
 

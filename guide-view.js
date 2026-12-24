@@ -1,18 +1,20 @@
 // guide-view.js — menggambar GARIS BANTU sebuah penilaian di atas video.
 //
 // Pembagian tugasnya:
-//   score.js       menentukan APA yang digambar (bentuk dan posisinya), dari angka yang sama
+//   checks-*.js    menentukan APA yang digambar (bentuk dan posisinya), dari angka yang sama
 //                  dengan nilainya. Jadi gambar dan nilai tidak bisa berbeda.
 //   guide-view.js  menentukan TAMPILANNYA: warna, tebal garis, putus-putus (file ini).
-//   app.js         memanggil drawGuide() setiap kali frame video yang tampil berganti.
+//   player.js      memanggil drawGuide() setiap kali frame video yang tampil berganti.
 //
 // Setiap bentuk punya `role` (perannya), dan peran itulah yang menentukan warnanya:
 //   "ref"   : pembanding, putus-putus (posisi saat Address, garis tegak, "kalau lurus")
 //   "now"   : yang sedang dinilai, garis tebal; warnanya mengikuti nilainya
 //   "ideal" : daerah yang ideal, hijau tembus pandang
 //   "up" dan "down" : jalur tangan saat naik dan saat turun
+//   "after" dan "live" : hanya dari pemutar: jalur tangan sesudah Impact (trace.js), dan garis badan
+//             yang sekarang (lines.js)
 
-import { moveShapes } from "./util.js?v=34";
+import { SANS, moveShapes } from "./util.js?v=36";
 
 // Warna dipilih yang terang supaya terbaca di atas rumput maupun langit. Setiap garis juga
 // diberi tepi gelap, sama seperti kerangka.
@@ -24,13 +26,16 @@ const COLORS = {
   ideal: "#7ff0b3",
   up: "#fff6df",    // krem
   down: "#86d0ff",  // biru muda
+  after: "#6f9fc0", // biru yang lebih redup
+  live: "#ffc442",  // emas
+  outline: "#e9b858", // emas: siluet badan
   edge: "rgba(9, 26, 20, 0.72)",
   labelFill: "rgba(9, 26, 20, 0.88)",
   labelText: "#ffffff",
 };
 
 // Warna untuk sebuah peran. `verdict` = "good", "ok", atau "bad" (dipakai peran "now").
-// app.js memakainya juga untuk contoh garis di keterangan, supaya warnanya pasti sama.
+// player.js memakainya juga untuk contoh garis di keterangan, supaya warnanya pasti sama.
 export function guideColor(role, verdict) {
   if (role === "now") return COLORS[verdict] || COLORS.ok;
   return COLORS[role] || COLORS.ref;
@@ -53,7 +58,8 @@ function layerOf(shape) {
 //   guide   : metric.guide dari score.js
 //   width, height : ukuran kanvas dalam piksel
 //   verdict : "good" | "ok" | "bad"
-export function drawGuide(pen, guide, width, height, verdict) {
+//   corner : pojok kanan atas selebar ini tertutup tombol, jadi tidak boleh ada tulisan di sana
+export function drawGuide(pen, guide, width, height, verdict, corner = 0) {
   if (!guide || !guide.shapes) return;
   // Ketebalan mengikuti ukuran gambar, supaya terlihat sama di resolusi apa pun.
   const size = Math.min(width, height);
@@ -63,7 +69,7 @@ export function drawGuide(pen, guide, width, height, verdict) {
   const body = guide.unit ? (guide.unit * height) / size : BODY_USUAL;
   const k = Math.min(1, Math.max(0.6, body / BODY_USUAL));
   const look = {
-    width, height, verdict,
+    width, height, verdict, corner,
     thick: Math.max(2.5, (size / 95) * k),   // garis yang dinilai
     thin: Math.max(1.8, (size / 170) * k),   // garis pembanding
     rim: Math.max(2, (size / 300) * k),      // tebal tepi gelap
@@ -152,7 +158,7 @@ const DRAW = {
   },
 
   // Jalur (misalnya jalur tangan): garis yang menyambung titik-titiknya, dengan kepala panah
-  // di ujungnya supaya arahnya terlihat.
+  // di ujungnya supaya arahnya terlihat (kecuali `tip: false`).
   trail(pen, shape, look) {
     const points = shape.points.map((point) => px(point, look));
     if (points.length < 2) return;
@@ -161,6 +167,7 @@ const DRAW = {
       pen.moveTo(points[0][0], points[0][1]);
       for (const [x, y] of points.slice(1)) pen.lineTo(x, y);
     });
+    if (shape.tip === false) return;
     // Arah panah: dari titik yang cukup jauh di belakang ujung, supaya tidak goyang.
     const [ex, ey] = points[points.length - 1];
     const head = look.thick * 3.4;
@@ -181,6 +188,26 @@ const DRAW = {
     pen.stroke();
     pen.fillStyle = color;
     pen.fill();
+  },
+
+  // Siluet badan: isi emas tembus pandang dengan garis tepi putus-putus.
+  outline(pen, shape, look) {
+    if (shape.points.length < 3) return;
+    const trace = () => {
+      shape.points.forEach((point, i) => {
+        const [x, y] = px(point, look);
+        if (i) pen.lineTo(x, y);
+        else pen.moveTo(x, y);
+      });
+      pen.closePath();
+    };
+    pen.beginPath();
+    trace();
+    pen.globalAlpha = 0.2;
+    pen.fillStyle = COLORS.outline;
+    pen.fill();
+    pen.globalAlpha = 1;
+    strokeWithRim(pen, look, COLORS.outline, look.thin, dashOf("ref", look), trace);
   },
 
   dot(pen, shape, look) {
@@ -204,10 +231,10 @@ const DRAW = {
   //
   // Di dekat tepi gambar pil itu tidak muat, dan kalau hanya didorong masuk ia bisa menutupi
   // titiknya sendiri. Karena itu beberapa tempat dicoba berurutan: tempat utama, tempat
-  // cadangan dari score.js (`spare`, kalau ada), lalu di samping titiknya. Dipakai tempat
-  // pertama yang tidak menutupi titiknya (lihat placeLabel di bawah).
+  // cadangannya (`spare`, kalau ada), lalu di samping titiknya. Dipakai tempat pertama yang tidak
+  // menutupi titiknya, tidak menutupi wajah pemain, dan tidak tertutup tombol (lihat placeLabel di bawah).
   label(pen, shape, look) {
-    pen.font = `600 ${look.font}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    pen.font = `600 ${look.font}px ${SANS}`;
     pen.textAlign = "center";
     pen.textBaseline = "middle";
     const spot = placeLabel(shape, pen.measureText(shape.text).width, look);
@@ -240,9 +267,16 @@ export function placeLabel(shape, textWidth, look) {
     const x = Math.min(Math.max(cx, w / 2 + margin), look.width - w / 2 - margin);
     const y = Math.min(Math.max(cy, h / 2 + margin), look.height - h / 2 - margin);
     // Tertutup = setelah didorong, titiknya (berikut bulatan di titik itu) ada di bawah pil.
-    const covered = Math.abs(ax - x) < w / 2 + look.dot && Math.abs(ay - y) < h / 2 + look.dot;
-    return { x, y, w, h, pushed: Math.hypot(x - cx, y - cy), covered };
+    // Di bawah tombol di pojok kanan atas tulisannya tidak terbaca: itu juga bukan tempatnya.
+    const { corner = 0 } = look, underButton = x + w / 2 > look.width - corner && y - h / 2 < corner;
+    const covered = underButton || (Math.abs(ax - x) < w / 2 + look.dot && Math.abs(ay - y) < h / 2 + look.dot);
+    return { x, y, w, h, pushed: Math.hypot(x - cx, y - cy), covered, onFace: touchesFace(x, y) };
   };
+  // Apakah pil di (x, y) menyentuh lingkaran wajah pemain?
+  const [fx, fy] = shape.face ? px(shape.face.c, look) : [];
+  const touchesFace = (x, y) => Boolean(shape.face) && Math.hypot(
+    Math.max(0, Math.abs(fx - x) - w / 2), Math.max(0, Math.abs(fy - y) - h / 2)
+  ) < shape.face.r * look.height;
 
   const places = [[shape.c, shape.side]];
   if (shape.spare) places.push([shape.spare.c, shape.spare.side]);
@@ -257,15 +291,11 @@ export function placeLabel(shape, textWidth, look) {
       places.push([shape.c, [0, -1]], [shape.c, [0, 1]]);
     }
   }
-  // Tempat pertama yang tidak menutupi titiknya. Kalau semuanya menutupi (gambarnya terlalu
-  // sempit), pakai yang paling sedikit terdorong.
-  let best = null;
-  for (const [anchor, side] of places) {
-    const tried = tryPlace(anchor, side);
-    if (!tried.covered) return tried;
-    if (!best || tried.pushed < best.pushed) best = tried;
-  }
-  return best;
+  // Tempat pertama yang tidak menutupi apa-apa. Kalau tidak ada: yang hanya menutupi wajah. Kalau itu
+  // pun tidak ada (gambarnya terlalu sempit): yang paling sedikit terdorong.
+  const tried = places.map(([anchor, side]) => tryPlace(anchor, side));
+  return tried.find((spot) => !spot.covered && !spot.onFace) || tried.find((spot) => !spot.covered) ||
+    tried.reduce((best, spot) => (spot.pushed < best.pushed ? spot : best));
 }
 
 // Sudut awal dan akhir sebuah kipas, dalam radian. Ketiga titiknya harus sudah dalam satuan
@@ -282,8 +312,8 @@ function wedgeAngles([cx, cy], [tx, ty], [sx, sy], { from, to }) {
   };
 }
 
-// Jenis bentuk yang bisa digambar (tes otomatis memeriksa bahwa score.js tidak membuat
-// bentuk di luar daftar ini).
+// Jenis bentuk yang bisa digambar. Hanya untuk tes: tidak satu pun penilaian boleh membuat bentuk di luar
+// daftar ini, karena itu tidak akan terlihat.
 export const SHAPE_TYPES = Object.keys(DRAW);
 
 // ---------- MEMPERBESAR KE PEMAIN ----------
@@ -308,7 +338,7 @@ const HEAD = 0.3;       // jari-jari kepala di sekeliling hidung, bagian dari pa
 export function guideWindow(guide, pose, aspect) {
   if (!guide || !pose) return WHOLE; // tanpa kerangka kita tidak tahu pemainnya di mana
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  // `r` = jari-jari di sekeliling titik itu (bagian dari TINGGI video, seperti di score.js).
+  // `r` = jari-jari di sekeliling titik itu (bagian dari TINGGI video, seperti di guide-shapes.js).
   const include = (x, y, r = 0) => {
     x0 = Math.min(x0, x - r / aspect); x1 = Math.max(x1, x + r / aspect);
     y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r);
@@ -319,17 +349,19 @@ export function guideWindow(guide, pose, aspect) {
   if (seen(pose[0])) include(pose[0].x, pose[0].y, HEAD * guide.unit);
   for (const shape of guide.shapes || []) {
     if (shape.type === "wedge") {
-      // Kipas: yang perlu terlihat hanya juringnya, jadi cukup beberapa titik di busurnya.
+      // Kipas: yang perlu terlihat hanya juringnya, jadi cukup pusatnya dan beberapa titik di busurnya.
+      // `toward` dan `side` tidak ikut: keduanya hanya penunjuk arah, dan bisa jauh di luar badannya.
       // (Sudutnya dihitung dalam satuan "tinggi video", sama seperti saat digambar.)
       const tall = ([x, y]) => [x * aspect, y];
       const { start, end } = wedgeAngles(tall(shape.c), tall(shape.toward), tall(shape.side), shape);
+      include(shape.c[0], shape.c[1]);
       for (let i = 0; i <= 4; i++) {
         const angle = start + ((end - start) * i) / 4;
         include(shape.c[0] + (Math.cos(angle) * shape.r) / aspect, shape.c[1] + Math.sin(angle) * shape.r);
       }
-    } else if (shape.c && shape.r) {
-      include(shape.c[0], shape.c[1], shape.r); // lingkaran
+      continue;
     }
+    if (shape.c && shape.r) include(shape.c[0], shape.c[1], shape.r); // lingkaran
     moveShapes([shape], (point) => { include(point[0], point[1]); return point; });
   }
   return windowAround(x0, x1, y0, y1, aspect);
@@ -396,7 +428,7 @@ function bead(pen, cx, cy, radius, color, look) {
 }
 
 // Kotak bersudut bulat. (Browser lama belum punya pen.roundRect, jadi disusun sendiri.)
-function roundedRect(pen, x, y, w, h, r) {
+export function roundedRect(pen, x, y, w, h, r) {
   pen.moveTo(x + r, y);
   pen.arcTo(x + w, y, x + w, y + h, r);
   pen.arcTo(x + w, y + h, x, y + h, r);

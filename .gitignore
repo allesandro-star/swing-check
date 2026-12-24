@@ -14,3 +14,8 @@
 # Mac system files and local tool settings
 .DS_Store
 .claude/
+
+# The only two videos allowed: a DRAWN golfer, used by the button "Lihat contoh hasil".
+# There is no real person in them.
+!/contoh.mp4
+!/contoh-kanan.mp4

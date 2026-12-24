@@ -14,16 +14,16 @@
 // pegolf buatan yang direkam dari ribuan tempat. Di video asli melesetnya rata-rata setengah
 // frame (0,02 detik), paling jauh sedikit di atas satu frame.
 
-import { L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP } from "./util.js?v=34";
+import { L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, clamp } from "./util.js?v=36";
 
 // Nama dan keterangan setiap posisi, sesuai urutannya. Keterangannya hanya menjelaskan
 // MOMENNYA, bukan menilai swing pemain, dan harus tetap benar untuk setengah ayunan.
 export const POSITIONS = [
   { name: "Address", note: "Posisi siap, tepat sebelum tangan mulai bergerak." },
   { name: "Takeaway", note: "Tangan mulai naik. Di ayunan penuh, stik kira-kira sejajar tanah." },
-  { name: "Setengah backswing", note: "Separuh jalan naik. Di ayunan penuh, lengan depan sejajar tanah." },
+  { name: "Setengah backswing", note: "Separuh jalan naik. Di ayunan penuh, tangan setinggi bahu." },
   { name: "Top", note: "Puncak ayunan, tepat sebelum tangan berbalik turun." },
-  { name: "Setengah downswing", note: "Separuh jalan turun. Di ayunan penuh, tangan setinggi bahu depan." },
+  { name: "Setengah downswing", note: "Separuh jalan turun. Di ayunan penuh, tangan kembali setinggi bahu." },
   { name: "Impact", note: "Stik bertemu bola." },
   { name: "Sesudah Impact", note: "Bola sudah pergi, stik masih terayun ke arah target." },
   { name: "Finish", note: "Ayunan selesai dan tangan berhenti." },
@@ -34,7 +34,8 @@ const FULL_SWING = 1.4;
 
 // Hasilnya 8 nomor frame yang selalu maju. Posisi 7 dan 8 = null kalau videonya sudah habis
 // sebelum momen itu. (`finished` = Finish-nya terekam, bukan masih berayun saat videonya habis.)
-export function swingPositions(poses, { address, top, impact, finish, finished, timing }) {
+// `aspect` = lebar ÷ tinggi video, supaya jarak mendatar dan tegak diukur sama.
+export function swingPositions(poses, { address, top, impact, finish, finished, sceneEnd, timing }, aspect = 1) {
   // Dicari dari ujung yang tangannya RENDAH (maju dari Address, mundur dari Impact), karena di
   // sana tangannya paling jelas terlihat. Di dekat Top sering tertutup kepala.
   // Kalau tingginya tidak terukur, dipakai bagian waktu yang biasa (55% dan 58% perjalanan).
@@ -53,8 +54,29 @@ export function swingPositions(poses, { address, top, impact, finish, finished, 
     clamp(Math.round(halfDown), top + 1, impact - 1),
     impact,
     finish - impact < 2 ? null : clamp(Math.round(after), impact + 1, finish - 1),
-    finished && finish > impact ? finish : null,
+    finished && finish > impact ? settledFinish(poses, finish, sceneEnd ?? poses.length - 1, aspect) : null,
   ];
+}
+
+// GAMBAR FINISH. Tangan berhenti lebih dulu daripada stiknya: di Video 1 stiknya masih berayun ke
+// belakang badan 5 frame sesudah tangannya diam. Jadi gambarnya diambil sampai 5 frame kemudian,
+// selama tangannya masih di tempat yang sama. Waktu Finish untuk penilaian tidak berubah.
+const CLUB_SETTLES = 5;
+const HANDS_STILL = 0.25; // bagian dari panjang badan
+function settledFinish(poses, finish, last, aspect) {
+  const middle = (pose, a, b) => ({ x: ((pose[a].x + pose[b].x) / 2) * aspect, y: (pose[a].y + pose[b].y) / 2 });
+  const start = poses[finish];
+  if (!start) return finish;
+  const hands = middle(start, L_WRIST, R_WRIST);
+  const shoulders = middle(start, L_SHOULDER, R_SHOULDER), hips = middle(start, L_HIP, R_HIP);
+  const torso = Math.hypot(shoulders.x - hips.x, shoulders.y - hips.y);
+  let shown = finish;
+  for (let i = finish + 1; i <= Math.min(last, finish + CLUB_SETTLES) && poses[i]; i++) {
+    const now = middle(poses[i], L_WRIST, R_WRIST);
+    if (Math.hypot(now.x - hands.x, now.y - hands.y) > HANDS_STILL * torso) break;
+    shown = i;
+  }
+  return shown;
 }
 
 // Berjalan dari frame `from` ke frame `to` (boleh mundur), dan cari saat tangannya setinggi bahu.
@@ -89,4 +111,3 @@ function handHeight(pose) {
 
 // Titik di antara dua angka: part = 0 → `from`, part = 1 → `to`, 0,5 → di tengahnya.
 const between = (from, to, part) => from + (to - from) * part;
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));

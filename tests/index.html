@@ -29,24 +29,39 @@
 </head>
 <body>
   <h1>Tes Swing Check</h1>
-  <p>Halaman ini memeriksa pencari fase swing (<code>phases.js</code>), 8 posisi swing (<code>positions.js</code>), penebak sudut kamera
-     (<code>angle.js</code>), penilaian (<code>score.js</code>), rincian tempo (<code>tempo.js</code>), garis bantu (<code>guide-view.js</code>), pengukur gerak kamera (<code>camera.js</code>), riwayat (<code>history.js</code>), dan analisis dua tahap, dengan swing buatan dan data dari video
-     asli. Buka lagi setiap kali salah satu file aplikasi diubah.
-     <a href="../">← Kembali ke aplikasi</a></p>
-  <div id="summary">Menjalankan tes...</div>
+  <p>Halaman ini memeriksa seluruh isi aplikasi, dari pembaca video, pencari momen swing, dan penilaian, sampai
+     pemutar, latihan, dan riwayat. Bahannya swing buatan dan data dari video asli. Buka lagi setiap kali salah satu
+     file aplikasi diubah. <a href="../">← Kembali ke aplikasi</a></p>
+  <div id="summary">Menjalankan tes... Biarkan halaman ini terlihat sampai selesai.</div>
   <ul id="results"></ul>
   <script type="module">
     // "?t=..." supaya browser selalu mengambil file yang terbaru, bukan salinan lama.
     const fresh = "?t=" + Date.now();
     const helper = await import("./helper.js" + fresh);
-    try {
-      for (const file of ["phases.test.js", "positions.test.js", "angle.test.js", "score.test.js", "tempo.test.js", "guide.test.js", "camera.test.js", "history.test.js", "drills.test.js", "compare.test.js", "project.test.js"]) {
+    for (const file of [
+      // Dari video ke titik tubuh, lalu ke momen swing.
+      "camera.test.js", "sound.test.js", "swings.test.js", "analysis.test.js", "angle.test.js", "phases.test.js",
+      "positions.test.js", "outline.test.js",
+      // Penilaian.
+      "measure.test.js", "tempo.test.js", "score.test.js", "golden.test.js", "guide.test.js", "faults.test.js",
+      // Layar hasil dan pemutar.
+      "story.test.js", "evidence.test.js", "result.test.js", "clip.test.js", "player.test.js", "landing.test.js",
+      "share.test.js",
+      // Latihan, riwayat, dan layar lainnya.
+      "drills.test.js", "films.test.js", "films-awal.test.js", "practice.test.js", "history.test.js", "compare.test.js",
+      "sample.test.js", "turn.test.js", "start.test.js", "steps.test.js", "ball-flight.test.js", "hero-moves.test.js",
+      "play.test.js", "mirror.test.js", "coach.test.js", "duel.test.js", "duel-thumbs.test.js",
+      // Tanpa internet, dan aturan proyeknya sendiri.
+      "offline.test.js", "project.test.js",
+    ]) {
+      try {
         const tests = await import("./" + file + fresh);
         await tests.default(helper, fresh);
+      } catch (err) {
+        // File tesnya sendiri rusak (misalnya salah ketik): tampilkan sebagai tes yang gagal, dan teruskan
+        // ke file berikutnya.
+        helper.test(`Menjalankan ${file}`, () => { throw err; });
       }
-    } catch (err) {
-      // File tesnya sendiri rusak (misalnya salah ketik): tampilkan sebagai tes yang gagal.
-      helper.test("Menjalankan file tes", () => { throw err; });
     }
     helper.showResults();
   </script>

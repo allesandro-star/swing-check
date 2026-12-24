@@ -4,7 +4,7 @@
 // Setiap baris hijau = lulus, merah = gagal. Jalankan lagi setiap kali phases.js diubah,
 // supaya ketahuan kalau perubahan itu merusak sesuatu yang tadinya sudah benar.
 //
-// Ada enam kelompok tes:
+// Ada tujuh kelompok tes:
 //   1. Swing BUATAN: gerakan tangan yang kita karang sendiri, jadi jawabannya pasti.
 //   2. Video ASLI: angka posisi tubuh dari tiga video sungguhan (folder data/). Yang disimpan
 //      hanya ANGKA posisi 6 titik tubuh per frame, bukan videonya. Hasilnya dibandingkan
@@ -16,13 +16,14 @@
 //   5. FRAME KOSONG: AI kadang sekejap tidak melihat pemainnya. Hasilnya harus tetap sama.
 //   6. GAMBAR LEBIH SEDIKIT: banyak kamera merekam 24 atau 25 gambar per detik, bukan 30.
 //      Momennya harus tetap ketemu di tempat yang benar.
+//   7. BEBERAPA SWING dalam satu video: semuanya ketemu, dan tidak ada yang palsu.
 
 // `h` = alat bantu dari helper.js. `fresh` = tambahan "?t=..." supaya browser selalu
 // mengambil phases.js yang terbaru, bukan salinan lama.
 export default async function run(h, fresh) {
-  const { findSwingPhases, findSwingCandidates, fillGaps, bridgeMisses, denseWindow, insideWindow } =
+  const { findSwingPhases, findAllSwings, findSwingCandidates, fillGaps, bridgeMisses, denseWindow, insideWindow } =
     await import("../phases.js" + fresh);
-  const { test, expectNear, expectEqual, round, ADDRESS, FINISH, hold, move, easeIn, swingPath, expected } = h;
+  const { test, expectNear, expectEqual, round, ADDRESS, TOP, FINISH, hold, move, easeIn, swingPath, expected } = h;
   // Berapa lama tangan berhenti di atas (dalam frame): dari `settle` sampai `top`.
   const pauseOf = ({ timing }) => {
     if (!(timing.settle > timing.address && timing.settle <= timing.top)) throw new Error("jedanya di luar backswing");
@@ -78,12 +79,40 @@ export default async function run(h, fresh) {
     return checkSynthetic(toPoses([...waggle, ...swingPath()]), expected(1, waggle.length));
   });
 
+  test("Buatan: waggle yang langsung disambung backswing", () => {
+    // Swing-nya ketemu dua kali: dari downswing-nya, dan dari sisa follow-through-nya. Dari yang kedua
+    // Address-nya pernah terbaca SEBELUM waggle itu, dan muncul "Backswing terlalu lambat".
+    const side = { x: ADDRESS.x + 0.06, y: ADDRESS.y };
+    const steady = (t) => t;
+    const waggle = [1, 2].flatMap(() => [...move(ADDRESS, side, 6, steady), ...move(side, ADDRESS, 6, steady)]);
+    const got = findSwingPhases(toPoses([...hold(ADDRESS, 14), ...waggle, ...move(ADDRESS, TOP, 24), ...hold(TOP, 5),
+      ...move(TOP, ADDRESS, 9, easeIn), ...move(ADDRESS, FINISH, 18), ...hold(FINISH, 30)]));
+    expectNear("Address", got.address, 37, 7);
+    expectNear("Impact", got.impact, 75, 1);
+    return `Address ${got.address}, Impact ${got.impact}`;
+  });
+
   test("Buatan: ada gerakan lain yang LEBIH CEPAT setelah swing", () => {
     // Setelah Finish, tangan turun cepat sekali dan keluar dari gambar (misalnya mengambil bola).
     // Gerakan ini lebih cepat daripada downswing, tapi bukan swing.
     const out = { x: 0.4, y: 0.98 };
     const path = [...swingPath(), ...move(FINISH, out, 5, easeIn), ...hold(out, 20)];
     return checkSynthetic(toPoses(path), expected());
+  });
+
+  test("Buatan: sesudah Finish stiknya cepat diturunkan lagi ke bola", () => {
+    // Juga turun cepat dari atas ke posisi Address, tetapi sebelumnya sudah ada ayunan penuh.
+    for (const pause of [6, 8, 9, 12]) {
+      const down = [...hold(FINISH, pause), ...move(FINISH, ADDRESS, 6, easeIn), ...hold(ADDRESS, 40)];
+      checkSynthetic(toPoses([...swingPath().slice(0, 82), ...down]), expected());
+    }
+  });
+
+  test("Buatan: di Finish tangannya tampak tersendat (video 24 gambar per detik)", () => {
+    // Tidak pernah diam lama. Finish tetap saat ia sampai di sana, bukan saat akhirnya diam 3 detik kemudian.
+    const jerky = Array.from({ length: 20 }, (_, i) => hold({ x: FINISH.x + (i % 2) * 0.08, y: FINISH.y }, 5)).flat();
+    const path = [...swingPath().slice(0, 72), ...move(ADDRESS, FINISH, 10, (t) => t), ...jerky, ...hold(FINISH, 40)];
+    expectNear("Finish", findSwingPhases(toPoses(path))?.finish, expected().finish, 3);
   });
 
   test("Buatan: tempo terukur benar untuk backswing cepat dan lambat", () => {
@@ -126,6 +155,104 @@ export default async function run(h, fresh) {
     }
   });
 
+  // ---------- 7. BEBERAPA SWING ----------
+  // Sambung beberapa jalur tangan. Hasilnya { path, impacts }: impacts = nomor frame setiap Impact.
+  function session(...parts) {
+    const path = [], impacts = [];
+    for (const part of parts) {
+      // Tangan kembali pelan-pelan ke bawah sebelum bagian berikutnya.
+      if (path.length) path.push(...move(path[path.length - 1], part[0], 45));
+      if (part.length === swingPath().length) impacts.push(path.length + expected().impact);
+      path.push(...part);
+    }
+    return { path, impacts };
+  }
+  const small = { x: ADDRESS.x + 0.05, y: ADDRESS.y - 0.05 };
+  const waggle = [1, 2, 3, 4].flatMap(() => [...move(ADDRESS, small, 6), ...move(small, ADDRESS, 6)]);
+  const pickUp = [...hold(ADDRESS, 10), ...move(ADDRESS, { x: 0.35, y: 0.95 }, 8), ...hold({ x: 0.35, y: 0.95 }, 10)];
+
+  test("Beberapa swing: semuanya ketemu, waggle dan mengambil bola tidak ikut", () => {
+    const { path, impacts } = session(waggle, swingPath(), pickUp, waggle, swingPath(), swingPath(), pickUp);
+    const found = findAllSwings(toPoses(path));
+    expectEqual("banyaknya", found.length, impacts.length);
+    found.forEach((swing, i) => {
+      expectNear(`Impact swing ${i + 1}`, swing.impact, impacts[i], 1.5);
+      expectEqual(`awalnya terekam di swing ${i + 1}`, swing.started, true);
+    });
+    return `Impact di frame ${found.map((swing) => swing.impact).join(", ")}`;
+  });
+
+  test("Beberapa swing: setengah ayunan juga ikut, yang jauh lebih kecil tidak", () => {
+    const part = (p, size) => ({ x: ADDRESS.x + (p.x - ADDRESS.x) * size, y: ADDRESS.y + (p.y - ADDRESS.y) * size });
+    for (const [size, count] of [[0.4, 2], [0.55, 3]]) {
+      const top = part(TOP, size), finish = part(FINISH, size);
+      const smaller = [...hold(ADDRESS, 30), ...move(ADDRESS, top, 30), ...hold(top, 3), ...move(top, ADDRESS, 9, easeIn),
+        ...move(ADDRESS, finish, 10, h.easeOut), ...hold(finish, 45)];
+      const found = findAllSwings(toPoses(session(swingPath(), smaller, swingPath()).path));
+      expectEqual(`banyaknya, dengan satu ayunan ${size * 100}%`, found.length, count);
+    }
+  });
+
+  test("Beberapa swing: findSwingPhases memilih yang tangannya paling cepat", () => {
+    const { path, impacts } = session(swingPath(), swingPath(1, 30, 3, 7), swingPath());
+    // Yang di tengah turun dalam 7 frame, bukan 9: panjangnya beda, jadi letaknya dihitung sendiri.
+    const got = findSwingPhases(toPoses(path));
+    expectNear("Impact", got.impact, impacts[0] + 45 + 45 + 11 + expected().impact - 2, 2);
+  });
+
+  test("Beberapa swing: setiap adegan punya akhirnya sendiri (sceneEnd)", () => {
+    const one = swingPath();
+    const poses = toPoses([...one, ...one]);
+    const found = findAllSwings(poses, [one.length]);
+    expectEqual("banyaknya", found.length, 2);
+    expectEqual("akhir adegan 1", found[0].sceneEnd, one.length - 1);
+    expectEqual("akhir adegan 2", found[1].sceneEnd, poses.length - 1);
+  });
+
+  test("Beberapa swing: hanya waggle → tidak ada swing", () => {
+    expectEqual("banyaknya", findAllSwings(toPoses([...waggle, ...waggle, ...hold(ADDRESS, 30), ...waggle])).length, 0);
+  });
+
+  // Melatih awal backswing: tangan naik sampai setinggi dada, lalu kembali ke bola dan berhenti di sana.
+  const chest = { x: ADDRESS.x + (h.TOP.x - ADDRESS.x) * 0.55, y: ADDRESS.y + (h.TOP.y - ADDRESS.y) * 0.55 };
+  test("Beberapa swing: hanya melatih backswing → tidak ada swing, sebentar atau lama berhenti di bola", () => {
+    for (const pause of [4, 10, 40]) {
+      const once = [...move(ADDRESS, chest, 17), ...move(chest, ADDRESS, 14), ...hold(ADDRESS, pause)];
+      const poses = toPoses([...hold(ADDRESS, 40), ...once, ...once, ...once, ...hold(ADDRESS, 40)]);
+      expectEqual(`semua swing, jeda ${pause}`, findAllSwings(poses).length, 0);
+      expectEqual(`swing yang paling jelas, jeda ${pause}`, findSwingPhases(poses), null);
+    }
+  });
+
+  test("Swing asli tidak pernah disangka latihan: chip, tangan yang tertutup badan, orang yang hilang, video yang habis", () => {
+    const { impact } = expected();
+    // Chip: tangan hanya setinggi pinggang, tetapi tetap lewat.
+    const waist = { x: ADDRESS.x + 0.05, y: ADDRESS.y - 0.12 }, through = { x: ADDRESS.x - 0.05, y: ADDRESS.y - 0.12 };
+    const chip = [...hold(ADDRESS, 30), ...move(ADDRESS, waist, 18), ...move(waist, ADDRESS, 9, easeIn), ...move(ADDRESS, through, 9, h.easeOut), ...hold(through, 40)];
+    expectNear("chip", findAllSwings(toPoses(chip))[0]?.impact, 56, 1.5);
+    // Dari samping, tangannya tertutup badan selama 8 frame sesudah Impact.
+    const path = swingPath();
+    const behind = [...path.slice(0, impact + 1), ...hold(ADDRESS, 8), ...path.slice(impact + 1)];
+    expectNear("tertutup badan", findAllSwings(toPoses(behind))[0]?.impact, impact, 1.5);
+    const hidden = toPoses(chip).map((pose, i) => (i > 57 && i < 76 ? null : pose));
+    expectNear("orangnya hilang", findAllSwings(hidden)[0]?.impact, 56, 1.5);
+    for (const left of [2, 4]) {
+      expectNear(`Impact, ${left} frame lagi habis`, findSwingPhases(toPoses(swingPath().slice(0, impact + left + 1)))?.impact, impact, 1);
+    }
+  });
+
+  test("Klip yang mulai terlambat: Top dan Impact tetap ketemu, dan ditandai awalnya tidak terekam", () => {
+    const want = expected();
+    for (const late of [3, 6, 9, 12]) {
+      const from = want.address + late;
+      const got = findSwingPhases(toPoses(swingPath().slice(from)));
+      if (!got) throw new Error(`${late} frame terlambat: swing tidak terdeteksi`);
+      expectNear(`Top (${late} frame terlambat)`, got.top + from, want.top, 2);
+      expectNear(`Impact (${late} frame terlambat)`, got.impact + from, want.impact, 1.5);
+      expectEqual(`awalnya terekam (${late} frame terlambat)`, got.started, false);
+    }
+  });
+
   test("Buatan: tangan diam terus → tidak ada swing", () => {
     const got = findSwingPhases(toPoses(hold(ADDRESS, 120)));
     if (got) throw new Error("seharusnya null, dapat " + JSON.stringify(got));
@@ -143,7 +270,7 @@ export default async function run(h, fresh) {
   });
 
   // ---------- 4. DUA TAHAP ----------
-  // Meniru app.js. `poses` = hasil kalau SEMUA frame dibaca.
+  // Meniru analysis.js. `poses` = hasil kalau SEMUA frame dibaca.
   //   Tahap 1: hanya 1 dari setiap 3 frame yang "dibaca" (mulai dari frame `offset`), sisanya
   //            diisi oleh fillGaps. Dari situ dicari kira-kira di mana swing-nya.
   //   Tahap 2: frame di sekitar swing dibaca semua; di luar itu tetap kasar.
@@ -181,8 +308,10 @@ export default async function run(h, fresh) {
       `(hemat ${Math.round((1 - most / total) * 100)}%)`;
   }
 
+  // Kerangka yang hanya punya dua tangan, sejauh `x` dari kiri.
+  const at = (x) => { const pose = []; pose[15] = { x, y: 0.5 }; pose[16] = { x, y: 0.5 }; return pose; };
+
   test("Dua tahap: frame yang belum dibaca diisi di antara dua tetangganya", () => {
-    const at = (x) => { const pose = []; pose[15] = { x, y: 0.5 }; pose[16] = { x, y: 0.5 }; return pose; };
     const poses = new Array(8);
     poses[1] = at(0.1);
     poses[4] = at(0.4);
@@ -197,6 +326,16 @@ export default async function run(h, fresh) {
     if (poses[2] !== undefined) throw new Error("daftar aslinya ikut berubah");
   });
 
+  // Kalau bunyi bolanya terdengar, hanya bagian di sekitarnya yang dibaca. Di antaranya tidak boleh ada
+  // gerakan karangan: badan yang pelan-pelan bergeser dari swing yang satu ke swing berikutnya.
+  test("Dua tahap: bagian panjang yang sengaja dilewati tetap kosong", () => {
+    const poses = new Array(20);
+    for (const i of [6, 9, 16]) poses[i] = at(i / 100);
+    const filled = fillGaps(poses, 2);
+    expectEqual("yang terisi", filled.map((pose, i) => (pose ? i : "")).filter((i) => i !== "").join(), "6,7,8,9,16");
+    expectNear("frame 7 (sepertiga jalan)", filled[7][15].x, 0.07, 1e-9);
+  });
+
   test("Dua tahap: swing buatan memberi hasil yang sama dengan membaca semua frame", () =>
     checkTwoPass(toPoses([...hold(ADDRESS, 90), ...swingPath(), ...hold(FINISH, 90)]), 1));
 
@@ -207,7 +346,6 @@ export default async function run(h, fresh) {
 
   // ---------- 5. FRAME KOSONG ----------
   test("Frame kosong: kekosongan pendek diisi, yang panjang dan yang melewati pergantian adegan tidak", () => {
-    const at = (x) => { const pose = []; pose[15] = { x, y: 0.5 }; pose[16] = { x, y: 0.5 }; return pose; };
     // Frame 0–9: orangnya bergerak dari 0 ke 0,9. Angka di `missing` = frame yang kosong.
     const list = (missing, length = 10) =>
       Array.from({ length }, (_, i) => (missing.includes(i) ? null : at(i / 10)));
@@ -398,7 +536,27 @@ export default async function run(h, fresh) {
         const after = (got.finish - got.impact) / data.sampelPerDetik;
         if (!(after >= 0.2 && after <= 0.8)) throw new Error(`Finish ${round(after)} detik setelah Impact`);
         expectEqual("tangannya sudah berhenti di sana", got.finished, true);
+        // Kamera yang menyusul bola menggeser seluruh gambarnya, dan tangan yang diam tampak bergerak.
+        // Finish-nya lalu ketemu sampai 3 detik terlambat, dan muncul "Finish kurang lama ditahan".
+        for (const pan of [0.015, -0.01]) {
+          const panned = data.poses.map((pose, i) => pose && h.changePoints([pose], (p) =>
+            ({ ...p, x: p.x + pan * Math.min(90, Math.max(0, i - got.impact - 8)) }))[0]);
+          expectNear("Finish kalau kameranya bergeser", findSwingPhases(panned, [], data.aspek).finish, got.finish, 5);
+        }
         return `Finish ${round(after)} detik setelah Impact`;
+      });
+
+      // ---------- 7. BEBERAPA SWING ----------
+      test(`${label}, data "${variant}": diputar tiga kali = tiga swing yang sama, tidak ada yang palsu`, () => {
+        const one = findSwingPhases(data.poses, [], data.aspek), length = data.poses.length;
+        const thrice = [...data.poses, ...data.poses, ...data.poses];
+        const found = findAllSwings(thrice, [length, 2 * length], data.aspek);
+        expectEqual("banyaknya", found.length, 3);
+        found.forEach((swing, i) => {
+          for (const phase of ["address", "top", "impact", "finish"]) {
+            expectEqual(`${phase} swing ${i + 1}`, swing[phase], one[phase] + i * length);
+          }
+        });
       });
 
       // ---------- 4. DUA TAHAP ----------

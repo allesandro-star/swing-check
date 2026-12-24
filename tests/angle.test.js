@@ -54,4 +54,13 @@ export default async function run(h, fresh) {
     expectEqual("dari atas", detectCameraAngle(standing(0, { leg: 1.1 }), 1, null).angle, "atas");
     expectEqual("tidak ada orang", detectCameraAngle([null, null], 1, null), null);
   });
+
+  test("Sudut kamera: orang di adegan sebelumnya tidak ikut dilihat", () => {
+    // Yang dilihat 15 frame sebelum Address. Di video gabungan adegannya bisa baru mulai 5 frame sebelumnya.
+    // Tanpa batas itu, bahu orang yang membelakangi kamera ikut menentukan depan atau belakangnya.
+    const scene = standing(20), before = standing(180);
+    const alone = detectCameraAngle(scene, 1, { address: 5 });
+    const joined = detectCameraAngle([...before, ...scene], 1, { address: 25, sceneStart: 20 });
+    expectEqual("hasilnya", JSON.stringify(joined), JSON.stringify(alone));
+  });
 }

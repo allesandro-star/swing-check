@@ -6,18 +6,114 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Swing Check</title>
   <meta name="description" content="Bedah swing golf-mu dari video HP: nilai, garis bantu, dan latihan. Videonya diproses di HP-mu sendiri.">
-  <!-- PRIVASI: halaman ini hanya boleh menghubungi alamat-alamat di bawah, untuk mengambil
-       library AI (jsdelivr) dan modelnya (googleapis). Permintaan ke alamat lain ditolak
-       browser. Itu termasuk statistik pemakaian yang otomatis dikirim library AI ke Google
-       (jenis HP dan kecepatan, bukan video): karena ditolak, tidak ada yang terkirim. -->
-  <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com">
-  <!-- Buka sambungan ke dua alamat itu lebih awal, supaya AI-nya lebih cepat siap. -->
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
-  <!-- "?v=34" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
-       memakai salinan lama yang tersimpan. Angka yang sama ada di file ini dan di baris
-       "import" semua file .js. Halaman tes (tests/) memeriksa bahwa semuanya sama. -->
-  <link rel="stylesheet" href="style.css?v=34">
+  <!-- Yang tampil kalau alamat web ini dikirim lewat WhatsApp atau aplikasi pesan lain. Alamat gambarnya harus
+       lengkap: kalau webnya pindah, ganti juga di sini. -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Swing Check">
+  <meta property="og:description" content="Bedah swing golf-mu dari video HP: nilai, garis bantu, dan latihan. Videonya diproses di HP-mu sendiri.">
+  <meta property="og:image" content="https://allesandro-star.github.io/swing-check/icons/pratinjau.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <!-- PRIVASI DAN KEAMANAN: browser menolak semua yang tidak disebut di sini.
+       connect-src = alamat yang boleh dihubungi: situs ini, dan dua server tempat mengunduh AI-nya
+         (jsdelivr dan googleapis; cukup sekali, lihat ai-files.js). Jadi video tidak bisa terkirim
+         ke mana pun, dan statistik pemakaian yang mau dikirim library AI ke Google juga tidak.
+       script-src = program yang boleh jalan: hanya dari situs ini. "blob:" untuk library AI yang
+         tersimpan di HP, "wasm-unsafe-eval" untuk AI-nya sendiri (WebAssembly).
+       style-src = tampilan hanya dari style.css. style="..." di dalam HTML tidak berlaku; dari
+         JavaScript pakai elemen.style (itu boleh). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self' blob: https://cdn.jsdelivr.net/npm/@mediapipe/ https://storage.googleapis.com/mediapipe-models/; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <!-- "?v=36" = nomor versi. Naikkan angkanya setiap kali file diubah, supaya browser tidak
+       memakai salinan lama yang tersimpan. Angka yang sama ada di style.css dan di semua file .js;
+       perintah yang menaikkan semuanya ada di README.md, dan halaman tes (tests/) memeriksanya. -->
+  <link rel="stylesheet" href="style.css?v=36">
+  <!-- Semua file .js yang dipakai sejak awal, diminta sekaligus; yang untuk halaman depan lebih dulu. Tanpa
+       daftar ini browser baru tahu file berikutnya sesudah membaca file sebelumnya, empat kali
+       berturut-turut, dan di sambungan yang lambat halamannya terbuka seperlima lebih lama. Ada file
+       baru, atau yang tidak dipakai lagi? Halaman tes menyebutkan baris mana yang kurang atau lebih.
+       guard.js paling dulu: sebelum ia datang, permainan di halaman depan belum bisa mulai. -->
+  <link rel="preload" as="script" href="guard.js?v=36">
+  <link rel="preload" as="image" href="icons/icon.svg">
+  <link rel="modulepreload" href="hero.js?v=36">
+  <link rel="modulepreload" href="hero-data.js?v=36">
+  <link rel="modulepreload" href="golfer.js?v=36">
+  <link rel="modulepreload" href="play.js?v=36">
+  <link rel="modulepreload" href="hero-moves.js?v=36">
+  <link rel="modulepreload" href="ball-flight.js?v=36">
+  <link rel="modulepreload" href="hole-view.js?v=36">
+  <link rel="modulepreload" href="shot-view.js?v=36">
+  <link rel="modulepreload" href="drone.js?v=36">
+  <link rel="modulepreload" href="util.js?v=36">
+  <link rel="modulepreload" href="play-view.js?v=36">
+  <link rel="modulepreload" href="play-input.js?v=36">
+  <link rel="modulepreload" href="fx.js?v=36">
+  <link rel="modulepreload" href="offline.js?v=36">
+  <link rel="modulepreload" href="app.js?v=36">
+  <link rel="modulepreload" href="ai.js?v=36">
+  <link rel="modulepreload" href="ai-files.js?v=36">
+  <link rel="modulepreload" href="frames.js?v=36">
+  <link rel="modulepreload" href="analysis.js?v=36">
+  <link rel="modulepreload" href="clip-check.js?v=36">
+  <link rel="modulepreload" href="score.js?v=36">
+  <link rel="modulepreload" href="measure.js?v=36">
+  <link rel="modulepreload" href="player.js?v=36">
+  <link rel="modulepreload" href="trace.js?v=36">
+  <link rel="modulepreload" href="result-view.js?v=36">
+  <link rel="modulepreload" href="clip-view.js?v=36">
+  <link rel="modulepreload" href="score-view.js?v=36">
+  <link rel="modulepreload" href="upload-view.js?v=36">
+  <link rel="modulepreload" href="sample.js?v=36">
+  <link rel="modulepreload" href="hero-depth.js?v=36">
+  <link rel="modulepreload" href="record-guide.js?v=36">
+  <link rel="modulepreload" href="history-view.js?v=36">
+  <link rel="modulepreload" href="compare-view.js?v=36">
+  <link rel="modulepreload" href="turn-view.js?v=36">
+  <link rel="modulepreload" href="space.js?v=36">
+  <link rel="modulepreload" href="space-view.js?v=36">
+  <link rel="modulepreload" href="practice-view.js?v=36">
+  <link rel="modulepreload" href="skeleton.js?v=36">
+  <link rel="modulepreload" href="steps.js?v=36">
+  <link rel="modulepreload" href="camera.js?v=36">
+  <link rel="modulepreload" href="sound.js?v=36">
+  <link rel="modulepreload" href="swings.js?v=36">
+  <link rel="modulepreload" href="phases.js?v=36">
+  <link rel="modulepreload" href="angle.js?v=36">
+  <link rel="modulepreload" href="positions.js?v=36">
+  <link rel="modulepreload" href="positions-view.js?v=36">
+  <link rel="modulepreload" href="evidence.js?v=36">
+  <link rel="modulepreload" href="outline.js?v=36">
+  <link rel="modulepreload" href="guide-shapes.js?v=36">
+  <link rel="modulepreload" href="checks-common.js?v=36">
+  <link rel="modulepreload" href="checks-side.js?v=36">
+  <link rel="modulepreload" href="checks-front.js?v=36">
+  <link rel="modulepreload" href="names.js?v=36">
+  <link rel="modulepreload" href="tempo.js?v=36">
+  <link rel="modulepreload" href="guide-view.js?v=36">
+  <link rel="modulepreload" href="tempo-view.js?v=36">
+  <link rel="modulepreload" href="timeline.js?v=36">
+  <link rel="modulepreload" href="zoom.js?v=36">
+  <link rel="modulepreload" href="lines.js?v=36">
+  <link rel="modulepreload" href="landing.js?v=36">
+  <link rel="modulepreload" href="story.js?v=36">
+  <link rel="modulepreload" href="story-view.js?v=36">
+  <link rel="modulepreload" href="history.js?v=36">
+  <link rel="modulepreload" href="faults-view.js?v=36">
+  <link rel="modulepreload" href="practice.js?v=36">
+  <link rel="modulepreload" href="small-photo.js?v=36">
+  <link rel="modulepreload" href="verdict-view.js?v=36">
+  <link rel="modulepreload" href="drills.js?v=36">
+  <link rel="modulepreload" href="drill-view.js?v=36">
+  <link rel="modulepreload" href="trainer-view.js?v=36">
+  <link rel="modulepreload" href="faults.js?v=36">
+  <link rel="modulepreload" href="figure.js?v=36">
+  <link rel="modulepreload" href="films-address.js?v=36">
+  <link rel="modulepreload" href="films-backswing.js?v=36">
+  <link rel="modulepreload" href="films-downswing.js?v=36">
+  <link rel="modulepreload" href="films-finish.js?v=36">
+  <link rel="modulepreload" href="films-tempo.js?v=36">
+  <link rel="modulepreload" href="drill-moves.js?v=36">
+  <link rel="modulepreload" href="drill-props.js?v=36">
+  <link rel="modulepreload" href="tempo-sound.js?v=36">
   <!-- Supaya bisa dipasang di layar utama HP seperti aplikasi: nama, warna, dan ikonnya.
        iPhone memakai "apple-touch-icon"; browser lain membaca ikon dari manifest. -->
   <link rel="manifest" href="manifest.webmanifest">
@@ -42,112 +138,169 @@
       <img src="icons/icon.svg" alt="" width="32" height="32">
       <h1>Swing Check</h1>
     </div>
-    <span id="ai-pill" class="ai-pill" data-state="loading" role="status">Menyiapkan AI</span>
+    <!-- Persennya tidak dibacakan pembaca layar: angkanya berganti terus. -->
+    <span id="ai-pill" class="ai-pill" data-state="loading" role="status"><span id="ai-pill-text">Menyiapkan AI</span><span id="ai-pill-percent" class="ai-pill-percent" aria-hidden="true"></span></span>
   </header>
 
   <main>
     <noscript><p class="status alert">Swing Check butuh JavaScript. Nyalakan JavaScript di pengaturan browser, lalu muat ulang halaman ini.</p></noscript>
     <!-- Baris status: kabar analisis di layar Hasil, atau pesan kalau ada yang gagal -->
-    <p id="status" class="status" role="status">Menyiapkan AI...</p>
+    <p id="status" class="status" role="status"></p>
 
-    <!-- Aplikasi punya 5 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
+    <!-- Aplikasi punya 11 LAYAR. Semuanya ada di halaman ini, tapi hanya satu yang terlihat.
          "Pindah layar" = JavaScript menyembunyikan satu <section> dan menampilkan yang lain.
-         (tabindex="-1" = boleh diberi fokus oleh JavaScript saat layarnya dibuka.) -->
+         (tabindex="-1" = boleh diberi fokus oleh JavaScript saat layarnya dibuka. aria-label = namanya,
+         yang lalu dibacakan oleh pembaca layar.) -->
 
-    <!-- LAYAR 1: sambutan + pilih berapa video -->
-    <section id="screen-start" class="screen screen-start" tabindex="-1">
-      <!-- Bagian gelap di atas. Pegolfnya digambar oleh hero.js dari hero-data.js. -->
-      <div class="hero">
+    <!-- LAYAR 1: sambutan + memilih video -->
+    <section id="screen-start" class="screen screen-start" tabindex="-1" aria-label="Layar awal">
+      <!-- Bagian gelap di atas: "Lubang hari ini", bisa langsung dimainkan. Semuanya digambar dan
+           dijalankan oleh hero.js. Jari boleh menahan di mana saja di bagian ini. -->
+      <div class="hero" data-words="brand">
+        <canvas id="hero-scene" class="hero-scene" aria-hidden="true"></canvas>
         <div class="hero-body">
-          <div class="hero-copy">
+          <div class="hero-copy hero-brand">
             <p class="eyebrow">Analisis swing golf</p>
             <h2 class="hero-title">Bedah swing-mu, <br>titik demi titik.</h2>
-            <p class="hero-tag"><i></i>Swing asli, dibaca AI</p>
+          </div>
+          <div id="hole-words" class="hero-copy hole-words" aria-hidden="true">
+            <p id="hole-label" class="eyebrow"></p>
+            <p id="hole-big" class="hole-big"></p>
+            <p id="hole-note" class="hole-note"></p>
           </div>
           <div id="hero-stage" class="hero-stage">
-            <canvas id="hero-canvas" role="img" aria-label="Animasi pegolf mengayun dari Address sampai Finish, dengan titik-titik sendi yang dibaca aplikasi"></canvas>
-            <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-            <span id="hero-hint" class="hero-hint" aria-hidden="true">↔ geser</span>
+            <canvas id="hero-canvas" role="img" aria-label="Pegolf berdiri di tee, siap memukul bola ke arah bendera"></canvas>
           </div>
         </div>
-        <!-- 4 momen swing. Menyala satu per satu saat pegolfnya lewat; ketuk untuk lompat. -->
-        <div id="hero-track" class="hero-phases" aria-label="Lompat ke momen swing">
-          <button type="button" data-hero-phase="address"><i></i>Address</button>
-          <button type="button" data-hero-phase="top"><i></i>Top</button>
-          <button type="button" data-hero-phase="impact"><i></i>Impact</button>
-          <button type="button" data-hero-phase="finish"><i></i>Finish</button>
+        <div class="hole-foot">
+          <div id="hole-bar" class="hole-bar">
+            <span id="hole-balls" class="hole-balls" role="img"></span>
+            <button type="button" id="hit-button" class="hit-button" aria-label="Pukul bola. Tekan sekali untuk mengayun ke atas, lalu sekali lagi untuk memukul, kira-kira 0,8 detik kemudian.">
+              <span class="hit-hold">Tahan</span><i></i><span class="hit-let">Lepas</span>
+            </button>
+            <button type="button" id="hole-sound" class="hole-sound" aria-pressed="false" aria-label="Suara"></button>
+          </div>
+          <div id="hole-over" class="hole-over" hidden>
+            <button type="button" id="hole-share">Bagikan</button>
+            <button type="button" id="hole-next">Lubang lain</button>
+          </div>
         </div>
+        <p id="hole-say" class="visually-hidden" aria-live="polite"></p>
       </div>
 
       <!-- Lembar terang yang menumpuk di bawah bagian gelap -->
       <div class="sheet">
         <div class="sheet-inner">
-          <!-- Hanya tampil kalau tadi ada hasil: jalan pulang ke hasil itu -->
-          <button type="button" id="last-result" class="history-card" hidden>
-            <span><b>Hasil terakhir</b><br><span class="history-card-text"></span></span>
-            <span aria-hidden="true">→</span>
-          </button>
-          <div class="sheet-head">
-            <h2>Mau analisis berapa video?</h2>
-            <p class="hint">Unggah video swing-mu. AI membaca gerakan tubuhmu, lalu memberi nilai, catatan, dan latihan.</p>
-          </div>
-          <div class="count-options">
-            <button type="button" class="count-button" data-count="1">
-              <span class="count-number">1</span>
-              <span class="count-text"><b>video</b> Cepat, satu sudut</span>
-            </button>
-            <button type="button" class="count-button" data-count="2">
-              <span class="count-number">2</span>
-              <span class="count-text"><b>video</b> Bisa dibandingkan</span>
-            </button>
-            <button type="button" class="count-button" data-count="3">
-              <span class="count-number">3</span>
-              <span class="count-text"><b>video</b> Paling lengkap</span>
-            </button>
+          <!-- TOMBOL UTAMA: langsung membuka galeri HP (boleh memilih beberapa video sekaligus), dan
+               analisisnya langsung mulai. Semua <label class="pick"> bekerja sama: lihat app.js. -->
+          <div class="start-main">
+            <label class="primary-button pick">Pilih video swing
+              <input type="file" accept="video/*" multiple class="visually-hidden">
+            </label>
+            <!-- Kunjungan pertama. Yang sudah punya hasil sendiri tidak ditawari contohnya lagi (refreshStart di app.js). -->
+            <p class="privacy">Video tetap di HP-mu.</p>
+            <button type="button" id="sample-button">Lihat contoh hasil</button>
           </div>
 
-          <!-- Tiga langkah, untuk orang yang baru pertama kali membuka -->
-          <ol class="steps">
-            <li><span>1</span> <b>Rekam</b> swing-mu pakai HP</li>
-            <li><span>2</span> <b>Unggah</b> videonya di sini</li>
-            <li><span>3</span> <b>Lihat</b> nilai dan latihannya</li>
-          </ol>
-          <p class="hint tips">Paling banyak yang bisa dinilai kalau direkam <b>dari depan</b> atau <b>tepat dari samping</b>. Dari serong lebih sedikit.
-            Pakai video kecepatan normal, bukan slow-motion.</p>
-
-          <button type="button" id="history-button" class="history-card">
-            <span><b>Riwayat latihan</b><br><span class="history-card-text"></span></span>
-            <span aria-hidden="true">→</span>
+          <!-- Hanya tampil kalau ada versi baru yang belum dipakai (offline.js) -->
+          <button type="button" id="update-button" class="history-card" hidden>
+            <span><b>Versi baru sudah siap</b><br><span class="history-card-text">Ketuk untuk memakainya</span></span>
+            <span aria-hidden="true">↻</span>
           </button>
 
-          <p class="privacy">Video diproses di HP-mu sendiri dan tidak pernah dikirim ke mana pun.</p>
+          <!-- YANG PENTING HARI INI, untuk yang pernah ke sini: skornya, dan latihannya. Pada kunjungan
+               pertama semuanya tersembunyi, dan tempatnya ikut hilang. <span> pertama = cincin skornya,
+               diisi fillScore di history-view.js. -->
+          <div class="today">
+            <!-- Kalau tadi ada hasil: jalan pulang ke hasil itu -->
+            <button type="button" id="last-result" class="today-card" hidden>
+              <span><span></span></span>
+              <span><b>Hasil terakhir</b><span class="history-card-text"></span></span>
+              <i aria-hidden="true">→</i>
+            </button>
+            <!-- Kalau tidak: skor terakhir di Riwayat (diisi history-view.js) -->
+            <button type="button" id="last-score" class="today-card" hidden>
+              <span><span></span></span>
+              <span><b>Skor terakhir</b><span class="history-card-text"></span></span>
+              <i aria-hidden="true">→</i>
+            </button>
+            <!-- Kesalahan yang sedang dilatih (diisi practice-view.js) -->
+            <button type="button" id="practice-button" class="today-card practice-entry" hidden>
+              <span><b>Latihanmu</b><span class="history-card-text"></span></span>
+              <i aria-hidden="true">→</i>
+            </button>
+          </div>
+
+          <!-- TIGA KARTU: gambarnya dibuat tiles.js -->
+          <div class="tiles">
+            <button type="button" id="mirror-button" class="tile">
+              <canvas aria-hidden="true"></canvas><b>Cermin AI</b><small>Lihat posturmu</small>
+            </button>
+            <button type="button" id="coach-button" class="tile">
+              <canvas aria-hidden="true"></canvas><b>Jadi pelatih</b><small>Cari salahnya</small>
+            </button>
+            <button type="button" id="duel-button" class="tile">
+              <canvas aria-hidden="true"></canvas><b>Adu swing</b><small>Lawan teman</small>
+            </button>
+          </div>
+
+          <!-- Yang tenang. Gambar di "Cara merekam" dibuat oleh record-guide.js. -->
+          <div class="rows">
+            <button type="button" id="guide-button" class="row">
+              <span></span>
+              <b>Cara merekam</b>
+              <i aria-hidden="true">→</i>
+            </button>
+            <button type="button" id="history-button" class="row">
+              <svg viewBox="0 0 66 44" aria-hidden="true"><path d="M12 32 24 25 35 28 54 13"/><circle cx="12" cy="32" r="2.6"/><circle cx="24" cy="25" r="2.6"/><circle cx="35" cy="28" r="2.6"/><circle cx="54" cy="13" r="3.6"/></svg>
+              <b>Riwayat</b>
+              <span class="history-card-text"></span>
+              <i aria-hidden="true">→</i>
+            </button>
+          </div>
+
+          <!-- Tampil kalau aplikasi dan AI-nya sudah tersimpan di HP. Diisi app.js. -->
+          <p id="offline-note" class="offline-note" hidden></p>
 
           <!-- Petunjuk memasang. Hanya tampil di iPhone/iPad yang membukanya lewat browser. -->
           <details id="install" class="install" hidden>
             <summary>Pasang di layar utama iPhone</summary>
             <ol>
-              <li id="install-backup" hidden>Buka <b>Riwayat latihan</b>, lalu ketuk <b>Unduh cadangan</b>. Aplikasi yang terpasang punya riwayat sendiri, terpisah dari Safari.</li>
-              <li>Di Safari, ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas). Di iOS baru, tombolnya bisa ada di balik <b>⋯</b>.</li>
-              <li>Pilih <b>Tambah ke Layar Utama</b>, lalu <b>Tambah</b>.</li>
-              <li id="install-restore" hidden>Buka Swing Check dari ikonnya, masuk ke <b>Riwayat latihan</b>, lalu ketuk <b>Pulihkan cadangan</b>.</li>
+              <li id="install-backup" hidden>Buka <b>Riwayat</b>, lalu ketuk <b>Unduh cadangan</b>. Aplikasi yang terpasang punya riwayat sendiri, terpisah dari Safari.</li>
+              <li>Di Safari, ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas). Tidak terlihat? Ketuk dulu <b>⋯</b>, atau ikon kecil di kiri alamat webnya.</li>
+              <li>Pilih <b>Tambah ke Layar Utama</b>, lalu <b>Tambah</b>. Tidak terlihat? Ketuk dulu <b>Lihat Lainnya</b>.</li>
+              <li>Buka dari ikonnya sekali selagi ada internet. Sesudah itu bisa dipakai tanpa internet.</li>
+              <li id="install-restore" hidden>Di sana, masuk ke <b>Riwayat</b>, lalu ketuk <b>Pulihkan cadangan</b>.</li>
             </ol>
           </details>
+
         </div>
       </div>
     </section>
 
-    <!-- LAYAR 2: unggah video. Kotak unggahnya dibuat oleh app.js sesuai jumlah yang dipilih. -->
-    <section id="screen-upload" class="screen" tabindex="-1" hidden>
+    <!-- LAYAR 2: cadangan, hanya kalau AI-nya gagal dimuat. Video yang tadi dipilih masih ada di sini
+         (kotak-kotaknya dibuat oleh upload-view.js), jadi cukup menekan "Analisis" lagi. -->
+    <section id="screen-upload" class="screen" tabindex="-1" aria-label="Video pilihanmu" hidden>
       <button type="button" id="back-button" class="link-button">← Kembali</button>
-      <h2 id="upload-title">Unggah video</h2>
-      <p class="hint">Sudut kamera setiap video dihitung otomatis (0° = depan, 90° = samping, 180° = belakang).</p>
+      <h2>Video pilihanmu</h2>
       <div id="upload-boxes" class="upload-boxes"></div>
-      <button type="button" id="analyze-button" class="primary-button" disabled>Analisis</button>
+      <button type="button" id="analyze-button" class="primary-button">Analisis</button>
     </section>
 
     <!-- LAYAR 3: hasil analisis -->
-    <section id="screen-result" class="screen" tabindex="-1" hidden>
-      <button type="button" id="restart-button" class="link-button">← Mulai lagi</button>
+    <section id="screen-result" class="screen" tabindex="-1" aria-label="Hasil analisis" hidden>
+      <!-- SKOR dalam satu baris (diisi result-view.js), dan tombol untuk memilih video lain -->
+      <div class="result-top">
+        <div id="summary" class="summary" hidden></div>
+        <div class="result-links">
+          <!-- Kartu untuk dikirim ke teman (share-swing.js). Gambarnya: seberkas cahaya dan bolanya. -->
+          <button type="button" id="share-button" class="share-button" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15.5C1.500 9 6 3 12.500 3.200c5.500.2 9 5 7.200 10.200"/><circle cx="17.500" cy="18.500" r="3"/></svg>
+            Bagikan
+          </button>
+          <button type="button" id="restart-button" class="link-button">Mulai lagi</button>
+        </div>
+      </div>
 
       <!-- Kemajuan analisis: tampil selama video dibaca, hilang setelah selesai. Diisi app.js. -->
       <div id="progress" class="progress" hidden>
@@ -159,11 +312,44 @@
         <p id="progress-tip" class="progress-tip"></p>
       </div>
 
-      <!-- Skor gabungan dari semua video. Diisi oleh app.js setelah semua selesai. -->
-      <div id="summary" class="summary" hidden></div>
+      <!-- Hanya kalau di videonya tidak jelas: salah tebak berarti semua nilainya terbalik. Tulisannya diisi app.js. -->
+      <div id="handed-ask" class="handed handed-ask" role="group" aria-labelledby="handed-question" hidden>
+        <p id="handed-question"></p>
+        <button type="button" data-handed="kanan">Kanan</button>
+        <button type="button" data-handed="kidal">Kidal</button>
+      </div>
+      <!-- Catatan kalau yang bisa dinilai hanya sedikit -->
+      <p id="summary-note" class="notes" hidden></p>
+      <!-- Baris kecil kalau videonya kurang baik, atau tidak ikut dinilai. Dibuat oleh clip-view.js. -->
+      <div id="clip-note" class="clip-note" hidden></div>
 
-      <!-- Daftar video: ketuk untuk menampilkan. Dibuat oleh app.js. -->
-      <div id="video-tabs" class="video-tabs"></div>
+      <!-- KARTU HASIL: satu kekurangan dalam satu waktu, dengan foto buktinya, alasannya, dan
+           latihannya. Dibuat oleh story-view.js. -->
+      <section id="story" class="story" aria-label="Yang perlu dilatih" tabindex="-1" hidden></section>
+
+      <!-- Lanjutannya, tulisannya diisi app.js. Tombol besar: sesudah contoh hasil, atau kalau tidak satu
+           pun videonya terbaca. Yang kecil: satu sudut lagi, selama videonya belum tiga. -->
+      <label id="next-video" class="primary-button pick" hidden>Coba dengan videomu
+        <input type="file" accept="video/*" multiple class="visually-hidden">
+      </label>
+      <label id="add-video" class="add-video" hidden><span></span>
+        <input type="file" accept="video/*" multiple class="visually-hidden">
+      </label>
+
+      <!-- MOMEN DEMI MOMEN: videonya, 8 gambar dengan tandanya, dan penilaian di setiap momen -->
+      <h2 id="moments-head" class="section-head" hidden>Momen demi momen</h2>
+
+      <!-- Daftar video (kalau lebih dari satu): ketuk untuk menampilkan. Dibuat oleh app.js. -->
+      <div id="video-tabs" class="video-tabs" role="group" aria-label="Pilih video"></div>
+      <!-- Kalau video ini tidak bisa dinilai: alasannya, dan yang perlu dilakukan. Diisi clip-view.js. -->
+      <section id="clip" class="story clip" aria-labelledby="clip-title" hidden>
+        <h2 id="clip-title"></h2>
+        <div class="pair"></div>
+        <p></p>
+        <label id="clip-again" class="clip-again pick">Pilih video lain
+          <input type="file" accept="video/*" multiple class="visually-hidden">
+        </label>
+      </section>
 
       <!-- Muncul kalau ada dua video atau lebih yang swing-nya ketemu -->
       <button type="button" id="compare-button" class="history-card" hidden>
@@ -171,97 +357,222 @@
         <span aria-hidden="true">→</span>
       </button>
 
-      <!-- Video dan kanvas gambar ada di kotak yang sama, bertumpuk -->
-      <div id="stage" class="stage" hidden>
-        <!-- playsinline: iPhone memutar video di dalam halaman, bukan layar penuh.
-             muted: browser mengizinkan video tanpa suara diputar otomatis. -->
-        <video id="video" playsinline muted preload="auto"></video>
-        <canvas id="overlay"></canvas>
-      </div>
-
-      <!-- GARIS BANTU: keterangan garis yang sedang digambar di video. (Tombol untuk membukanya
-           ada di bawah; app.js menampilkan hanya salah satunya.)
-           aria-live: pembaca layar membacakan keterangannya setiap kali isinya berganti. -->
-      <div id="guide-note" class="guide-note" aria-live="polite" hidden>
-        <!-- Baris atas: pindah ke penilaian lain (‹ ›) tanpa menggulir, dan tutup (✕). -->
-        <div class="guide-nav">
-          <button id="guide-prev" type="button" aria-label="Penilaian sebelumnya">‹</button>
-          <span id="guide-place"></span>
-          <button id="guide-next" type="button" aria-label="Penilaian berikutnya">›</button>
-          <button id="guide-close" class="guide-close" type="button" aria-label="Tutup garis bantu">✕</button>
-        </div>
-        <div class="guide-head">
-          <div class="guide-name">
-            <strong id="guide-title"></strong>
-            <span id="guide-value"></span>
+      <!-- PEMUTAR: videonya, dan satu kotak di bawahnya. Isi kotak itu garis waktu dan tombol-tombolnya, atau
+           keterangan garis bantu selama garisnya tampil. Dibungkus bersama supaya bisa tampil selayar
+           penuh (player.js). -->
+      <div id="player" class="player">
+        <!-- Di sebelah video yang tegak, positions-view.js menaruh pegolf contohnya. -->
+        <div class="stage-room">
+          <!-- Video dan kanvas gambar ada di kotak yang sama, bertumpuk -->
+          <div id="stage" class="stage" hidden>
+            <!-- playsinline: iPhone memutar video di dalam halaman, bukan layar penuh.
+                 muted: browser mengizinkan video tanpa suara diputar otomatis.
+                 preload="metadata": lihat openVideo di player.js. -->
+            <!-- Kanvas di atas videonya: salinan gambar yang sedang tampil, supaya kerangkanya selalu di badan
+                 yang benar (landing.js). Keduanya diperbesar bersama (zoom.js). -->
+            <div id="footage" class="footage">
+              <video id="video" playsinline muted preload="metadata"></video>
+              <canvas id="copy"></canvas>
+            </div>
+            <canvas id="overlay"></canvas>
+            <button id="turn-button" class="turn-button" type="button" aria-label="Putar swing-mu: lihat dari segala arah" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4zM4 7.4l8 4.6 8-4.6M12 12v9.2"/></svg>
+              Putar 3D
+            </button>
+            <button id="full-button" class="full-button" type="button" aria-label="Layar penuh" hidden>
+              <svg class="to-full" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+              <svg class="to-page" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+            </button>
           </div>
-          <b id="guide-score" class="guide-score"></b>
         </div>
-        <!-- Arti setiap jenis garis: contoh garisnya, lalu penjelasannya. -->
-        <ul id="guide-legend" class="guide-legend"></ul>
-        <p id="guide-extra" class="guide-extra" hidden></p>
+
+        <!-- GARIS BANTU: keterangan garis yang sedang digambar di video.
+             aria-live: pembaca layar membacakan keterangannya setiap kali isinya berganti. -->
+        <div id="guide-note" class="guide-note" aria-live="polite" hidden>
+          <!-- Baris atas: pindah ke penilaian lain (‹ ›) tanpa menggulir, putar lagi videonya, dan
+               tutup (✕). -->
+          <div class="guide-nav">
+            <button id="guide-prev" type="button" aria-label="Penilaian sebelumnya">‹</button>
+            <span id="guide-place"></span>
+            <button id="guide-next" type="button" aria-label="Penilaian berikutnya">›</button>
+            <button id="guide-play" class="guide-play" type="button" aria-label="Putar lagi videonya">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.6-6.8c.6-.4.6-1.3 0-1.7L9.6 4.4C8.9 3.9 8 4.4 8 5.2z"/></svg>
+            </button>
+            <button id="guide-close" class="guide-close" type="button" aria-label="Tutup garis bantu">✕</button>
+          </div>
+          <div class="guide-head">
+            <div class="guide-name">
+              <strong id="guide-title"></strong>
+              <span id="guide-value"></span>
+            </div>
+            <b id="guide-score" class="guide-score"></b>
+          </div>
+          <!-- Arti setiap jenis garis: contoh garisnya, lalu penjelasannya. -->
+          <ul id="guide-legend" class="guide-legend"></ul>
+          <p id="guide-extra" class="guide-extra" hidden></p>
+          <!-- Jalan pulang ke kartu penilaian ini -->
+          <button id="guide-return" class="guide-return" type="button"></button>
+        </div>
+
+        <!-- Garis waktu dan tombol-tombolnya. Isinya dibuat oleh timeline.js. -->
+        <div id="controls" class="dock" hidden></div>
       </div>
 
       <!-- 8 POSISI SWING: satu gambar untuk setiap momen, dari Address sampai Finish. Ketuk
-           gambarnya untuk melihat momen itu di video. Isinya dibuat oleh positions-view.js. -->
-      <div id="positions" class="positions" role="group" aria-label="8 posisi swing" hidden></div>
-      <p id="position-note" class="position-note" aria-live="polite" hidden></p>
+           gambarnya untuk melihat momen itu di video, penilaian apa saja yang ada di sana, dan
+           pegolf contoh dalam posisi yang benar. Isinya dibuat oleh positions-view.js. -->
+      <div id="positions" class="positions" role="group" aria-label="8 momen swing" hidden></div>
+      <div id="position-info" class="position-info" hidden></div>
 
-      <div id="controls" class="controls" hidden>
-        <button id="play-button" type="button">Jeda</button>
-        <button id="slow-button" type="button">Gerak lambat 0,25×</button>
+      <!-- RINCIAN: terlipat, dengan ringkasannya di kanan. Ketuk untuk membukanya. (result-view.js) -->
+      <div id="details" class="folds">
+        <!-- Lama naik, jeda, dan turun, dan letak temponya. Isinya dibuat oleh tempo-view.js. -->
+        <details id="tempo-fold" class="fold" hidden>
+          <summary><b>Irama swing</b><span></span></summary>
+          <div class="fold-body"><section id="tempo" class="tempo" hidden></section></div>
+        </details>
+        <!-- Semua penilaian video yang sedang tampil. -->
+        <details id="score" class="fold" hidden>
+          <summary><b id="score-title">Semua penilaian</b><span></span></summary>
+          <div class="fold-body">
+            <!-- Catatan tentang video ini (misalnya: video slow-motion) -->
+            <p id="score-notes" class="notes" hidden></p>
+            <ul id="score-list" class="score-list"></ul>
+            <p class="hint">Yang dinilai hanya gerak badanmu, bukan stik atau bolanya. Angkanya perkiraan dari kamera HP, bukan pengganti pelatih.</p>
+          </div>
+        </details>
+        <!-- Dibanding sesi sebelumnya. Isinya dari history-view.js. -->
+        <details id="progress-fold" class="fold" hidden>
+          <summary><b>Kemajuanmu</b><span></span></summary>
+          <div class="fold-body"></div>
+        </details>
+        <details id="handed-fold" class="fold" hidden>
+          <summary><b>Pegolf</b><span></span></summary>
+          <div class="fold-body">
+            <!-- Pegolf kanan atau kidal? "Otomatis" = ditebak dari video. Pilihan ini diingat. -->
+            <div id="handed" class="handed" role="group" aria-label="Pegolf kanan atau kidal">
+              <button type="button" data-handed="auto">Otomatis</button>
+              <button type="button" data-handed="kanan">Kanan</button>
+              <button type="button" data-handed="kidal">Kidal</button>
+            </div>
+            <p id="handed-note" class="hint"></p>
+          </div>
+        </details>
       </div>
-
-      <button id="guide-open" class="guide-open" type="button" hidden>
-        <i aria-hidden="true"></i> Lihat garis bantu <span id="guide-count"></span>
-      </button>
-
-      <!-- IRAMA SWING: lama naik, jeda, dan turun, dan letak temponya. Isinya dibuat oleh
-           tempo-view.js. -->
-      <section id="tempo" class="tempo" hidden></section>
-
-      <!-- Penilaian video yang sedang tampil. Diisi oleh app.js. -->
-      <section id="score" class="score" hidden>
-        <div class="score-head">
-          <h2 id="score-title">Penilaian</h2>
-          <span id="score-total" class="score-total"></span>
-        </div>
-        <!-- Pegolf kanan atau kidal? "Otomatis" = ditebak dari video. Pilihan ini diingat. -->
-        <div id="handed" class="handed">
-          <span>Pegolf:</span>
-          <button type="button" data-handed="auto">Otomatis</button>
-          <button type="button" data-handed="kanan">Kanan</button>
-          <button type="button" data-handed="kidal">Kidal</button>
-        </div>
-        <p id="handed-note" class="hint"></p>
-        <!-- Kesalahan yang paling perlu diperhatikan -->
-        <div id="score-focus" class="focus" hidden></div>
-        <!-- Catatan tentang video ini (misalnya: video slow-motion). Diisi oleh app.js. -->
-        <div id="score-notes" class="notes" hidden></div>
-        <ul id="score-list" class="score-list"></ul>
-        <p class="hint">Penilaian ini perkiraan dari kamera HP, bukan pengganti pelatih.</p>
-      </section>
     </section>
 
     <!-- LAYAR 4: riwayat latihan. Isinya dibuat oleh history-view.js. -->
-    <section id="screen-history" class="screen" tabindex="-1" hidden>
+    <section id="screen-history" class="screen" tabindex="-1" aria-label="Riwayat latihan" hidden>
       <button type="button" id="history-back" class="link-button">← Kembali</button>
-      <h2>Riwayat latihan</h2>
+      <h2>Riwayat</h2>
       <div id="history" class="history"></div>
     </section>
 
     <!-- LAYAR 5: dua swing berdampingan. Isinya dibuat oleh compare-view.js. -->
-    <section id="screen-compare" class="screen" tabindex="-1" hidden>
+    <section id="screen-compare" class="screen" tabindex="-1" aria-label="Bandingkan dua swing" hidden>
       <button type="button" id="compare-back" class="link-button">← Kembali ke hasil</button>
       <h2>Bandingkan dua swing</h2>
       <div id="compare" class="compare-screen"></div>
     </section>
+
+    <!-- LAYAR 8: swing-nya sendiri dari segala arah. Isinya dibuat oleh turn-view.js. -->
+    <section id="screen-turn" class="screen" tabindex="-1" aria-label="Putar swing-mu" hidden>
+      <button type="button" id="turn-back" class="link-button">← Kembali ke hasil</button>
+      <div id="turn" class="turn"></div>
+    </section>
+
+    <!-- LAYAR 11: adu swing, untuk dua pemain. Isinya dibuat oleh duel-view.js, yang baru diambil saat dibuka. -->
+    <section id="screen-duel" class="screen screen-duel" tabindex="-1" aria-label="Adu swing" hidden>
+      <button type="button" id="duel-back" class="link-button">← Kembali</button>
+      <p class="later-news" role="status" hidden></p>
+      <div id="duel"></div>
+      <label id="duel-own" class="duel-quiet duel-own pick" hidden>Nilai swing-mu
+        <input type="file" accept="video/*" multiple class="visually-hidden">
+      </label>
+    </section>
+
+    <!-- LAYAR 6: cara merekam. Isinya dibuat oleh record-guide.js. -->
+    <section id="screen-guide" class="screen" tabindex="-1" aria-label="Cara merekam" hidden>
+      <button type="button" id="guide-back" class="link-button">← Kembali</button>
+      <h2>Cara merekam</h2>
+      <div id="record-guide" class="record-guide"></div>
+      <p class="hint">Rekam dengan aplikasi Kamera, mode Video biasa, bukan slow-motion. Kalau bisa, pilih 60 fps.</p>
+      <label class="primary-button pick">Pilih video swing
+        <input type="file" accept="video/*" multiple class="visually-hidden">
+      </label>
+    </section>
+
+    <!-- LAYAR 9: Cermin AI. Gambar kameranya hanya dibaca AI di HP ini, tidak ada yang direkam. Kameranya dan
+         kerangkanya dimasukkan ke #mirror oleh mirror-view.js, yang baru dimuat saat layarnya dibuka. -->
+    <section id="screen-mirror" class="screen mirror" data-state="ask" tabindex="-1" aria-label="Cermin AI" hidden>
+      <div id="mirror" class="mirror-stage"></div>
+      <div class="mirror-top">
+        <button type="button" id="mirror-back" class="mirror-round" aria-label="Tutup cermin">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <button type="button" id="mirror-sound" class="mirror-pill" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 010 6M18 6.5a7.8 7.8 0 010 11"/><path class="off" d="M16 9.7l4.6 4.6M20.6 9.7L16 14.3"/></svg>
+          <span>Suara</span>
+        </button>
+      </div>
+      <p class="later-news" role="status" hidden></p>
+      <div class="mirror-example" aria-hidden="true"></div>
+      <div class="mirror-words">
+        <div aria-live="polite">
+          <p class="mirror-big"></p>
+          <p class="mirror-small"></p>
+        </div>
+        <div class="mirror-load" hidden><i></i></div>
+        <button type="button" id="mirror-again" class="mirror-gold" hidden></button>
+        <label id="mirror-own" class="mirror-own pick" hidden>Nilai swing-mu
+          <input type="file" accept="video/*" multiple class="visually-hidden">
+        </label>
+      </div>
+      <div class="mirror-bar">
+        <button type="button" id="mirror-last" class="mirror-last" aria-label="Lihat fotomu" hidden></button>
+        <button type="button" id="mirror-shoot" class="mirror-shoot" aria-label="Ambil foto"></button>
+        <button type="button" id="mirror-flip" class="mirror-round" aria-label="Balik kameranya" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11a7.7 7.7 0 0113.4-4.2L20 9M20 4.5V9h-4.5M19.5 13a7.7 7.7 0 01-13.4 4.2L4 15M4 19.5V15h4.5"/></svg>
+        </button>
+      </div>
+      <div id="mirror-sheet" class="mirror-sheet" role="dialog" aria-modal="true" aria-label="Fotomu" tabindex="-1" hidden>
+        <button type="button" id="mirror-sheet-close" class="mirror-round" aria-label="Kembali ke cermin">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <img id="mirror-picture" class="mirror-picture" alt="">
+        <div class="mirror-next">
+          <div id="mirror-photos" class="mirror-photos" hidden></div>
+          <button type="button" id="mirror-share" class="mirror-gold">Simpan atau bagikan</button>
+          <p>Berikutnya: rekam satu swing dengan kamera HP-mu.</p>
+          <label class="mirror-pick pick">Pilih video swing <input type="file" accept="video/*" multiple class="visually-hidden"></label>
+        </div>
+      </div>
+    </section>
+
+    <!-- LAYAR 10: permainan "Jadi pelatih". Isinya dibuat oleh coach-view.js, yang baru diunduh waktu dibuka. -->
+    <section id="screen-coach" class="screen screen-coach" tabindex="-1" aria-label="Jadi pelatih" hidden>
+      <button type="button" id="coach-back" class="link-button">← Kembali</button>
+      <p class="later-news" role="status" hidden></p>
+      <div id="coach" class="coach"></div>
+      <label id="coach-pick" class="coach-next pick" hidden>Pilih video swing
+        <input type="file" accept="video/*" multiple class="visually-hidden">
+      </label>
+    </section>
+
+    <!-- LAYAR 7: melatih satu kesalahan selama empat hari. Isinya dibuat oleh practice-view.js. -->
+    <section id="screen-practice" class="screen screen-practice" tabindex="-1" aria-label="Latihanmu" hidden>
+      <button type="button" id="practice-back" class="link-button">← Kembali</button>
+      <div id="practice" class="practice"></div>
+    </section>
   </main>
 
-  <!-- hero.js (pegolf animasi) ditulis lebih dulu dan tidak bergantung pada app.js, supaya
+  <!-- guard.js memperbaiki simpanan di HP kalau rusak. Jadi harus jalan juga kalau app.js gagal atau macet.
+       Maka jangan diberi "async": Safari menunda yang async sampai semua file lain sudah datang. -->
+  <script src="guard.js?v=36"></script>
+  <!-- hero.js (permainan di halaman depan) ditulis lebih dulu dan tidak bergantung pada app.js, supaya
        animasinya langsung jalan tanpa menunggu model AI. -->
-  <script type="module" src="hero.js?v=34"></script>
-  <!-- type="module" membuat app.js bisa mengambil MediaPipe langsung dari internet (CDN) -->
-  <script type="module" src="app.js?v=34"></script>
+  <script type="module" src="hero.js?v=36"></script>
+  <!-- type="module" membuat app.js bisa mengambil file .js yang lain dengan "import" -->
+  <script type="module" src="app.js?v=36"></script>
 </body>
 </html>

@@ -5,8 +5,9 @@
 // berjalan dari 0 (Address) → 1 (Top) → 2 (Impact) → 3 (Finish), lalu setiap video melompat
 // ke frame-nya sendiri untuk tahap itu.
 
-import { sharedMetrics, SMALL_METRIC_CHANGE } from "./history.js?v=34";
-import { SAMPLES_PER_SECOND } from "./util.js?v=34";
+import { sharedMetrics, SMALL_METRIC_CHANGE } from "./history.js?v=36";
+import { checkLanding } from "./landing.js?v=36";
+import { make, wait } from "./util.js?v=36";
 
 const STEPS = ["address", "top", "impact", "finish"];
 const NAMES = ["Address", "Top", "Impact", "Finish"];
@@ -14,8 +15,6 @@ const STAGE_ASPECT = 3 / 4; // bentuk setiap kotak: lebar ÷ tinggi
 const SLIDER_MAX = 300;     // 100 langkah di antara dua fase
 const STAGE_PIXELS = 480;   // ketajaman kerangka: piksel kanvas untuk selebar kotak
 const PLAY_RATE = 0.25;
-// Bisakah browser memberi kabar setiap kali sebuah gambar tampil? (Lihat renderLoop di app.js.)
-const hasFrameCallback = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
 
 // Nomor frame (boleh pecahan) untuk sebuah tahap swing, 0 sampai 3.
 export function frameAtStep(phases, step) {
@@ -37,8 +36,8 @@ export function stepAtFrame(phases, frame) {
 
 // Bagian gambar yang ditampilkan, supaya pemain mengisi kotak dan kedua pemain terlihat
 // hampir sama besar. Hasilnya dalam satuan "tinggi video": { left, top, width, height }.
-// `room` = tinggi kotak dibanding badan pemainnya. (Dipakai juga oleh positions-view.js, untuk
-// memotong gambar kecil delapan posisi swing.)
+// `room` = tinggi kotak dibanding badan pemainnya. (Dipakai juga oleh positions-view.js dan
+// evidence.js, untuk memotong gambar delapan posisi dan foto momennya.)
 export function playerWindow(poses, phases, aspect, { shape = STAGE_ASPECT, room = 1.4 } = {}) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let i = phases.address; i <= phases.finish; i++) {
@@ -63,8 +62,17 @@ export function playerWindow(poses, phases, aspect, { shape = STAGE_ASPECT, room
   return { left: place((x0 + x1) / 2, width, aspect), top: place((y0 + y1) / 2, height, 1), width, height };
 }
 
+// Titik-titik tubuh di dalam jendela itu: 0 sampai 1 dari lebar dan tinggi jendelanya.
+export const poseInWindow = (pose, win, aspect) => pose && pose.map((p) => p && ({
+  ...p, x: (p.x * aspect - win.left) / win.width, y: (p.y - win.top) / win.height,
+}));
+
 // Video yang bisa dibandingkan: sudah selesai dan keempat fasenya ketemu.
 export const comparable = (videos) => videos.filter((v) => v.state === "selesai" && v.phases);
+
+// Tulisan di pilihan videonya: "Video 1 · 50". Nama yang sudah panjang ("Video 1 · Swing 2") tanpa skornya:
+// di HP angkanya terpotong, jadi 50 terbaca 5.
+export const choiceText = ({ label, score }) => (score && !label.includes("·") ? `${label} · ${score.total}` : label);
 
 // Buka layar perbandingan di dalam `root`. `tools` = { sampleTime, frameAt, poseAt, drawSkeleton }
 // dari app.js. Hasilnya sebuah fungsi untuk menutupnya (melepas video dari memori).
@@ -81,7 +89,7 @@ export function showCompare(root, videos, tools) {
     <div class="phases">${NAMES.map((name) => `<button type="button">${name}</button>`).join("")}</div>
     <div class="controls">
       <button type="button" class="compare-play">Putar lambat</button>
-      <button type="button" class="compare-mirror" aria-pressed="false">Cerminkan kanan</button>
+      <button type="button" class="compare-mirror" aria-pressed="false">Cerminkan video kanan</button>
     </div>
     <div class="compare-table"></div>`;
   const stagesEl = root.querySelector(".compare-stages");
@@ -100,21 +108,21 @@ export function showCompare(root, videos, tools) {
     column.innerHTML = `
       <select aria-label="Video ${side ? "kanan" : "kiri"}"></select>
       <div class="compare-stage"><div class="compare-inner">
-        <video playsinline muted preload="auto"></video><canvas></canvas>
-      </div></div>`;
+        <video playsinline muted preload="metadata"></video><canvas></canvas>
+      </div><canvas width="${STAGE_PIXELS}" height="${STAGE_PIXELS / STAGE_ASPECT}"></canvas></div>`;
     const select = column.querySelector("select");
     const video = column.querySelector("video");
-    const canvas = column.querySelector("canvas");
-    // next    : tujuan lompatan berikutnya, kalau penggeser pindah lagi selagi videonya melompat
-    // resting : momen tempat videonya diam sesudah melompat; null kalau sejak itu diputar
+    const [copy, canvas] = column.querySelectorAll("canvas"); // salinan gambarnya (lihat landing.js), dan kerangkanya
+    // window  : bagian videonya yang terlihat di kotak (lihat playerWindow)
     // shown   : waktu gambar yang sedang tampil
+    // landing : memutar, menjeda, dan melompat, dan tahu gambar mana yang tampil (lihat landing.js)
+    // refused : browser menolak memutarnya tanpa ketukan
     const s = {
       column, select, video, canvas, inner: column.querySelector(".compare-inner"),
-      entry: null, next: null, resting: null, shown: 0,
+      entry: null, window: null, shown: 0,
     };
-    choices.forEach((entry, i) => {
-      select.append(new Option(entry.score ? `${entry.label} · ${entry.score.total}` : entry.label, i));
-    });
+    s.landing = checkLanding(video, copy, (time) => draw(s, time));
+    choices.forEach((entry, i) => select.append(new Option(choiceText(entry), i)));
     select.addEventListener("change", () => {
       const other = 1 - side;
       const previous = chosen[side];
@@ -123,49 +131,36 @@ export function showCompare(root, videos, tools) {
       if (chosen[other] === chosen[side]) chosen[other] = previous;
       loadAll();
     });
-    video.addEventListener("play", () => { s.resting = null; });
-    video.addEventListener("seeked", () => {
-      draw(s, video.currentTime);
-      // Penggeser sudah pindah lagi selagi video melompat? Susul ke posisi terbarunya.
-      if (s.next !== null) { const time = s.next; s.next = null; video.currentTime = time; }
+    // Dalam mode daya rendah iPhone tidak mau memutarnya (lihat openVideo di player.js), dan baru memuat
+    // gambarnya sesudah sebuah lompatan. Jadi jangan menunggu gambarnya dulu.
+    video.addEventListener("loadedmetadata", () => {
+      if (s.landing.playing) video.currentTime = timeOf(s); // nanti dijeda, lihat loadAll
+      else seekSide(s);
     });
-    // Kerangkanya mengikuti gambar yang benar-benar tampil, bukan jam videonya (lihat renderLoop
-    // di app.js).
-    if (hasFrameCallback) {
-      const newPicture = (now, picture) => {
-        if (closed) return;
-        draw(s, tools.sampleTime(picture.mediaTime * SAMPLES_PER_SECOND));
-        video.requestVideoFrameCallback(newPicture);
-      };
-      video.requestVideoFrameCallback(newPicture);
-    }
-    video.addEventListener("loadeddata", () => seekSide(s));
     video.addEventListener("error", () => {
       if (closed || !s.entry) return;
-      notice.textContent = `${s.entry.label} tidak bisa dibuka lagi. Tekan Kembali, lalu "Mulai lagi".`;
+      notice.textContent = `${s.entry.label} tidak bisa dibuka lagi. Ketuk "Kembali ke hasil", lalu "Mulai lagi".`;
       notice.hidden = false;
     });
     return s;
   }
 
   const step = () => Number(slider.value) / 100;
-  const timeOf = (s) => tools.sampleTime(frameAtStep(s.entry.phases, step()));
+  // Selalu tepat ke frame yang dibaca AI, supaya kerangkanya persis di badan (sama seperti garis waktunya
+  // pemutar).
+  const timeOf = (s) => tools.sampleTime(Math.round(frameAtStep(s.entry.phases, step())));
 
-  // Gambari kerangka untuk gambar yang tampil di waktu `time`. Kalau videonya sudah diam di tujuan
-  // lompatannya, waktu persis tujuan itu yang dipakai.
+  // Gambari kerangka untuk gambar yang tampil di waktu `time`. Kanvasnya sebesar kotaknya, bukan sebesar
+  // seluruh video: kalau pemainnya kecil, videonya diperbesar jauh, dan kanvas sebesar itu memakai puluhan MB.
   function draw(s, time) {
-    const landed = s.resting !== null && s.video.paused && !s.video.seeking && s.next === null;
-    s.shown = landed ? s.resting : time;
-    if (s.entry) tools.drawSkeleton(tools.poseAt(s.entry.drawn, s.shown), s.canvas, STAGE_PIXELS);
+    s.shown = time;
+    if (!s.entry) return;
+    tools.drawSkeleton(poseInWindow(tools.poseAt(s.entry.drawn, time), s.window, s.entry.aspect), s.canvas);
   }
 
-  // Lompat ke tahap yang ditunjuk penggeser. Selama lompatan sebelumnya belum selesai,
-  // cukup ingat tujuan terakhirnya, supaya HP tidak kewalahan saat penggeser digeser cepat.
-  function seekSide(s, time = timeOf(s)) {
-    if (s.video.readyState < 1) return; // nanti dipanggil lagi oleh "loadeddata"
-    s.resting = s.video.paused ? time : null;
-    if (s.video.seeking) s.next = time;
-    else s.video.currentTime = time;
+  // Lompat ke tahap yang ditunjuk penggeser. Belum dimuat? Nanti "loadedmetadata" yang melompat.
+  function seekSide(s) {
+    if (s.video.readyState > 0) s.landing.goTo(timeOf(s));
   }
 
   function moveTo(value) {
@@ -191,21 +186,21 @@ export function showCompare(root, videos, tools) {
       s.select.value = choices.indexOf(chosen[side]);
       if (s.entry === chosen[side]) return;
       s.entry = chosen[side];
-      s.next = null;
+      s.landing.leave();
       s.shown = 0; // waktu dari video sebelumnya tidak berlaku lagi
       const { poses, phases, aspect } = s.entry;
-      const w = playerWindow(poses, phases, aspect);
+      const w = s.window = playerWindow(poses, phases, aspect);
       Object.assign(s.inner.style, {
         width: `${(aspect / w.width) * 100}%`,
         height: `${(1 / w.height) * 100}%`,
         left: `${(-w.left / w.width) * 100}%`,
         top: `${(-w.top / w.height) * 100}%`,
       });
-      s.canvas.width = Math.round(STAGE_PIXELS * (aspect / w.width));
-      s.canvas.height = Math.round(s.canvas.width / aspect);
+      tools.drawSkeleton(null, s.canvas); // kerangka video sebelumnya
       s.video.src = s.entry.url;
       // Di iPhone, gambar baru muncul setelah video diputar sebentar.
-      s.video.play().then(() => { if (!playing) { s.video.pause(); seekSide(s); } }).catch(() => {});
+      s.video.play().then(() => { if (!playing) seekSide(s); })
+        .catch((err) => { s.refused = err.name === "NotAllowedError"; });
     });
     fillTable();
     markPhase();
@@ -215,14 +210,19 @@ export function showCompare(root, videos, tools) {
   // Keduanya mulai bersama dari Address dengan kecepatan yang sama. Jadi swing yang
   // temponya lebih cepat memang sampai di Finish lebih dulu.
   async function play() {
+    // Dalam mode daya rendah iPhone hanya mau memutar video langsung dari sebuah ketukan, dan di bawah ini
+    // keduanya masih harus melompat dulu. Jadi izinnya diminta sekarang; moveTo menjedanya lagi.
+    for (const s of sides) if (s.refused) s.video.play().catch(() => {});
     moveTo(0);
     playing = true;
     playButton.textContent = "Jeda";
     for (const s of sides) s.video.playbackRate = PLAY_RATE;
-    await Promise.all(sides.map(untilReady));
+    // Tunggu sampai keduanya di Address (paling lama 2 detik), supaya mulainya bersamaan.
+    for (let ms = 0; ms < 2000 && playing && !closed && !sides.every((s) => s.landing.arrived); ms += 10) await wait(10);
     if (!playing || closed) return;
+    for (const s of sides) s.shown = 0; // gambar dari sebelum diputar tidak dihitung lagi
     try {
-      await Promise.all(sides.map((s) => s.video.play()));
+      await Promise.all(sides.map((s) => s.landing.play()));
     } catch (err) {
       stop();
       return;
@@ -235,8 +235,7 @@ export function showCompare(root, videos, tools) {
     let running = false;
     for (const s of sides) {
       const end = tools.sampleTime(s.entry.phases.finish);
-      if (!hasFrameCallback && !s.video.paused) draw(s, s.video.currentTime);
-      if ((s.shown >= end && !s.video.seeking) || s.video.ended) s.video.pause();
+      if (s.shown >= end || s.video.ended) s.video.pause();
       // Dijeda oleh browser, misalnya karena pindah aplikasi: berhenti, supaya tombolnya tidak
       // terus bertuliskan "Jeda".
       else if (s.video.paused) return stop();
@@ -253,24 +252,7 @@ export function showCompare(root, videos, tools) {
   function stop() {
     playing = false;
     playButton.textContent = "Putar lambat";
-    for (const s of sides) s.video.pause();
-  }
-
-  // Tombol Jeda: kedua video berhenti tepat di gambar yang terakhir digambari kerangkanya
-  // (lihat juga tombol Jeda di app.js).
-  function pause() {
-    const moving = sides.filter((s) => !s.video.paused);
-    stop();
-    for (const s of moving) seekSide(s, s.shown);
-  }
-
-  // Tunggu sampai lompatan ke Address selesai (paling lama 2 detik).
-  function untilReady(s) {
-    if (!s.video.seeking) return Promise.resolve();
-    return new Promise((resolve) => {
-      s.video.addEventListener("seeked", resolve, { once: true });
-      setTimeout(resolve, 2000);
-    });
+    for (const s of sides) if (s.landing.playing) s.video.pause();
   }
 
   // ---------- Tabel nilai ----------
@@ -278,41 +260,52 @@ export function showCompare(root, videos, tools) {
     const [a, b] = chosen;
     table.innerHTML = "";
     const add = (tag, className, text, parent = table) => {
-      const el = document.createElement(tag);
-      el.className = className;
-      el.textContent = text;
+      const el = make(tag, className, text);
       parent.append(el);
       return el;
     };
-    const shared = a.score && b.score ? sharedMetrics(a.score.metrics, b.score.metrics) : [];
+    // (Lengan yang tampak lurus dari samping tidak ada di daftar ukurannya, lihat looksFine di history.js.)
+    const all = ({ metrics, unlisted = [] }) => [...metrics, ...unlisted];
+    const shared = a.score && b.score ? sharedMetrics(all(a.score), all(b.score)) : [];
     if (a.detected.angle !== b.detected.angle) {
       add("p", "notes", "Sudut kamera kedua video berbeda, jadi posisi badannya tidak bisa dibandingkan persis.");
     }
     if (!shared.length) {
-      add("p", "hint", "Tidak ada ukuran yang sama untuk dibandingkan.");
+      add("p", "hint", "Tidak ada penilaian yang sama untuk dibandingkan.");
       return;
     }
-    const head = add("div", "compare-row compare-head", "");
-    add("span", "", a.label, head);
-    add("span", "", "Nilai", head);
-    add("span", "", b.label, head);
-    // Beda paling besar di atas.
-    shared.sort((p, q) => Math.abs(q.delta) - Math.abs(p.delta));
-    for (const m of shared) {
-      const row = add("div", "compare-row", "");
-      // Angka yang lebih baik ditebalkan, tapi hanya kalau bedanya cukup berarti.
-      const clear = Math.abs(m.delta) >= SMALL_METRIC_CHANGE;
-      add("b", clear && m.delta < 0 ? "better" : "", m.before, row);
-      add("span", "", m.name, row);
-      add("b", clear && m.delta > 0 ? "better" : "", m.after, row);
+    // Beda paling besar di atas. Yang dilihat angka yang TERTULIS, bukan `depth`: dua kesalahan yang
+    // sangat parah sama-sama tertulis 0, jadi di tabel ini tidak ada bedanya.
+    const gap = (m) => m.after - m.before;
+    shared.sort((p, q) => Math.abs(gap(q)) - Math.abs(gap(p)));
+    const list = (metrics, parent) => {
+      const head = add("div", "compare-row compare-head", "", parent);
+      for (const text of [a.label, "Nilai", b.label]) add("span", "", text, head);
+      for (const m of metrics) {
+        const row = add("div", "compare-row", "", parent);
+        // Angka yang lebih baik ditebalkan, tapi hanya kalau bedanya cukup berarti.
+        add("b", gap(m) <= -SMALL_METRIC_CHANGE ? "better" : "", m.before, row);
+        add("span", "", m.title, row);
+        add("b", gap(m) >= SMALL_METRIC_CHANGE ? "better" : "", m.after, row);
+      }
+    };
+    // Yang perlu dibaca hanya yang jelas berbeda. Sisanya dilipat: "100 dan 100" delapan kali bukan jawaban.
+    const near = (m) => Math.abs(gap(m)) < SMALL_METRIC_CHANGE;
+    const clear = shared.filter((m) => !near(m)), same = shared.filter(near);
+    if (clear.length) list(clear, table);
+    if (same.length) {
+      const fold = add("details", "why", "");
+      add("summary", "", clear.length ? `${same.length} hal lain kurang lebih sama` : `${same.length} hal yang bisa dibandingkan: hampir sama`, fold);
+      list(same, fold);
     }
-    add("p", "hint", `Lingkaran hijau = jelas lebih baik (beda ${SMALL_METRIC_CHANGE} atau lebih). Beda yang lebih kecil bisa berasal dari ketelitian pengukuran.`);
+    add("p", "hint", (table.querySelector(".better") ? "Lingkaran hijau = jelas lebih baik. " : "") +
+      `Beda di bawah ${SMALL_METRIC_CHANGE} poin belum tentu berarti.`);
   }
 
   slider.value = 100; // mulai dari Top: momen yang paling enak dibandingkan
   slider.addEventListener("input", () => moveTo(slider.value));
   phaseButtons.forEach((button, i) => button.addEventListener("click", () => moveTo(i * 100)));
-  playButton.addEventListener("click", () => (playing ? pause() : play()));
+  playButton.addEventListener("click", () => (playing ? stop() : play()));
   // Untuk membandingkan pegolf kidal dengan pegolf kanan.
   mirrorButton.addEventListener("click", () => {
     const on = sides[1].column.classList.toggle("mirrored");
@@ -326,8 +319,11 @@ export function showCompare(root, videos, tools) {
     stop();
     for (const s of sides) {
       s.entry = null;
+      // Lepaskan videonya dari memori HP. Memori kanvasnya baru dilepas Safari kalau ukurannya dinolkan.
+      s.landing.close();
       s.video.removeAttribute("src");
-      s.video.load(); // lepaskan videonya dari memori HP
+      s.video.load();
+      s.canvas.width = 0;
     }
     root.innerHTML = "";
   };

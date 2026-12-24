@@ -2,36 +2,38 @@
 // Tidak ada yang memengaruhi hasil analisis: kalau semua fungsi di sini dikosongkan,
 // aplikasi tetap menghitung hal yang sama.
 //   - countUp    : angka skor (dan cincinnya) naik dari 0 sampai nilainya
-//   - confetti   : kertas warna-warni saat skornya bagus atau jadi yang terbaik
+//   - confetti   : kertas warna-warni saat ada yang pantas dirayakan: skor terbaik, bola masuk, pemenang
 //   - rotateTips : kalimat yang berganti-ganti selama menunggu analisis
+// Pengguna yang meminta "kurangi gerakan" di pengaturan HP-nya (calmMotion) tidak diberi animasi.
+import { calmMotion } from "./util.js?v=36";
 
-// Pengguna yang meminta "kurangi gerakan" di pengaturan HP-nya tidak diberi animasi.
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const COUNT_MS = 1200; // selama ini angkanya naik
+const TIP_MS = 4500;   // selama ini satu kalimat tampil
 
 // Cincin skor terisi pelan-pelan sambil angkanya naik. `ring` = elemen .ring (lihat
 // style.css): besar isinya diatur lewat --p, angkanya ada di <span> di dalamnya.
-export function countUp(ring, target, duration = 1200) {
+export function countUp(ring, target) {
   const label = ring.querySelector("span");
   const show = (value) => {
     ring.style.setProperty("--p", value);
     label.textContent = Math.round(value);
   };
   // Halaman sedang tidak terlihat: browser menunda animasi, jadi langsung tampilkan hasilnya.
-  if (calm() || document.hidden) {
+  if (calmMotion.matches || document.hidden) {
     show(target);
     return;
   }
   const start = performance.now();
   const step = (now) => {
     if (!ring.isConnected) return; // cincinnya sudah diganti yang baru: berhenti
-    const k = Math.min(1, Math.max(0, (now - start) / duration));
+    const k = Math.min(1, Math.max(0, (now - start) / COUNT_MS));
     show(target * (1 - (1 - k) ** 3)); // cepat di awal, melambat menjelang akhir
     if (k < 1) requestAnimationFrame(step);
   };
   show(0);
   requestAnimationFrame(step);
   // Pengaman: apa pun yang terjadi dengan animasinya, angka akhirnya harus benar.
-  setTimeout(() => show(target), duration + 500);
+  setTimeout(() => show(target), COUNT_MS + 500);
 }
 
 // Kertas warna-warni: ditembakkan dari kiri-bawah dan kanan-bawah layar, lalu jatuh.
@@ -40,7 +42,7 @@ const CONFETTI_COLORS = ["#e9b858", "#b98329", "#2f7d57", "#1f4d3a", "#8fd3b0", 
 const CONFETTI_SECONDS = 2.8;
 
 export function confetti() {
-  if (calm() || document.hidden) return;
+  if (calmMotion.matches || document.hidden) return;
   const canvas = document.createElement("canvas");
   canvas.className = "confetti";
   canvas.setAttribute("aria-hidden", "true");
@@ -74,6 +76,10 @@ export function confetti() {
     });
   }
 
+  const finish = () => {
+    canvas.width = 0; // Safari baru melepas memorinya (4 MB) kalau ukurannya dinolkan
+    canvas.remove();
+  };
   const start = performance.now();
   let last = start;
   const frame = (now) => {
@@ -101,16 +107,15 @@ export function confetti() {
       pen.restore();
     }
     if (age < CONFETTI_SECONDS) requestAnimationFrame(frame);
-    else canvas.remove();
+    else finish();
   };
   requestAnimationFrame(frame);
   // Pengaman: kanvasnya pasti dibuang walaupun animasinya terhenti di tengah.
-  setTimeout(() => canvas.remove(), (CONFETTI_SECONDS + 2) * 1000);
+  setTimeout(finish, (CONFETTI_SECONDS + 2) * 1000);
 }
 
-// Tampilkan kalimat-kalimat `tips` bergantian di elemen `el`, satu setiap `every` milidetik.
-// Hasilnya sebuah fungsi: panggil untuk berhenti.
-export function rotateTips(el, tips, every = 4500) {
+// Tampilkan kalimat-kalimat `tips` bergantian di elemen `el`. Hasilnya sebuah fungsi: panggil untuk berhenti.
+export function rotateTips(el, tips) {
   let next = 0;
   const show = () => {
     el.textContent = tips[next % tips.length];
@@ -121,6 +126,6 @@ export function rotateTips(el, tips, every = 4500) {
     el.classList.add("swap");
   };
   show();
-  const timer = setInterval(show, every);
+  const timer = setInterval(show, TIP_MS);
   return () => clearInterval(timer);
 }

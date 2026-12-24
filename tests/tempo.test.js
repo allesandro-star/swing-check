@@ -2,8 +2,10 @@
 
 export default async function run(h, fresh) {
   const { test, expectEqual, expectNear } = h;
-  const { readTempo, tempoFault, tempoLine, IDEAL_TEMPO, ZERO_TEMPO } = await import("../tempo.js" + fresh);
+  const { readTempo, tempoFault, tempoLine, tempoWord, IDEAL_TEMPO, ZERO_TEMPO } = await import("../tempo.js" + fresh);
   const { tempoCard } = await import("../tempo-view.js" + fresh);
+  const { scoreSwing } = await import("../score.js" + fresh);
+  const { findSwingPhases } = await import("../phases.js" + fresh);
   const { getDrill } = await import("../drills.js" + fresh);
   const { num } = await import("../util.js" + fresh);
   const FPS = 30;
@@ -59,8 +61,43 @@ export default async function run(h, fresh) {
       const fault = tempoFault(t);
       expectEqual("nama", fault.short, short);
       if (!getDrill(fault.drill, "kiri")) throw new Error(`latihan "${fault.drill}" tidak ada`);
-      expectEqual("kartunya memakai saran yang sama", tempoLine(t, false), fault.tip);
+      // Apa yang terjadi dulu (why), baru apa yang harus dilakukan (tip).
+      expectEqual("kalimat di kartunya", tempoLine(t, false), `${fault.why} ${fault.tip}`);
     }
+  });
+
+  test("Tempo: daftar penilaian dan kartunya mengatakan hal yang sama", () => {
+    // Swing sungguhan (orang-orangan) dengan backswing 12 frame, dan yang jedanya 20 frame.
+    for (const [path, name] of [[h.swingPath(1, 12), "Backswing terburu-buru"], [h.swingPath(1, 30, 20), "Jeda di Top terlalu lama"]]) {
+      const poses = h.sideFigure(path);
+      const { metrics, tempo } = scoreSwing(poses, findSwingPhases(poses), { angle: "samping" }, 1);
+      const metric = metrics.find((m) => m.name.startsWith("Tempo")), fault = tempoFault(tempo);
+      expectEqual("nama di daftarnya", metric.title, name);
+      expectEqual("penjelasannya", metric.explain, fault.why);
+      expectEqual("sarannya", metric.tip, fault.tip);
+      expectEqual("di kartunya", tempoLine(tempo, false), `${metric.explain} ${metric.tip}`);
+    }
+  });
+
+  test("Tempo: yang nilainya sudah bagus tidak disebut perlu diubah di daftar penilaian", () => {
+    // Tempo di batas wajar bernilai 85 sampai 99. Kartunya bilang "Masih wajar, tetapi di batas", dan
+    // daftarnya memberi tanda centang. Dulu penjelasan di daftarnya bilang sebaliknya ("Itu yang perlu
+    // diubah, bukan backswing-mu"). Sekarang keduanya memakai kalimat yang sama, juga kalau temponya ideal.
+    const edge = [h.swingPath(1, 20, 6, 12), h.swingPath(1, 22, 12, 7), h.swingPath(1, 34, 0, 7)];
+    const seen = [];
+    for (const [path, start] of [...edge.map((path) => [path, "Masih wajar, tetapi di batas"]), [h.swingPath(), "Pas."]]) {
+      for (const handed of ["kanan", "kidal"]) {
+        const poses = h.sideFigure(path, { handed });
+        const { metrics, tempo } = scoreSwing(poses, findSwingPhases(poses), { angle: "samping" }, 1);
+        const metric = metrics.find((m) => m.name.startsWith("Tempo"));
+        const between = metric.score >= 85 && metric.score < 100;
+        if (between !== edge.includes(path)) throw new Error(`contohnya bukan tempo di batas: ${metric.score}`);
+        expectEqual(`penjelasannya, pegolf ${handed}, nilai ${metric.score}`, metric.explain, tempoLine(tempo, true));
+        if (!metric.explain.startsWith(start)) throw new Error(`nilainya ${metric.score}, kalimatnya: "${metric.explain}"`);
+        seen.push(metric.score);
+      }
+    }
+    return `nilai ${[...new Set(seen)].join(", ")}`;
   });
 
   // Semua kemungkinan yang masuk akal: naik 0,2–1,8 detik, jeda 0–0,8, turun 0,1–0,6.
@@ -72,13 +109,17 @@ export default async function run(h, fresh) {
           const t = make(up, pause, down);
           if (scoreOf(t) >= 85) continue; // sudah bagus: tidak ada saran yang tampil
           const where = `naik ${h.round(up)}, jeda ${h.round(pause)}, turun ${h.round(down)}`;
-          const { tip } = tempoFault(t), high = t.ratio > IDEAL_TEMPO[1];
+          // Angkanya ada di penjelasannya (why); sarannya (tip) harus tentang bagian yang sama.
+          const { why, tip } = tempoFault(t), high = t.ratio > IDEAL_TEMPO[1];
           const honest = {
-            jeda: () => high && t.pause >= 0.15 && (t.up + 0.1) / t.down <= IDEAL_TEMPO[1],
-            backswing: () => (high ? t.back > 1 : t.back < 0.7) && tip.includes(num(t.back, 2)),
-            downswing: () => (high ? t.down < 0.23 : t.down > 0.33) && tip.includes(num(t.down, 2)),
+            jeda: () => high && t.pause >= 0.15 && (t.up + 0.1) / t.down <= IDEAL_TEMPO[1] &&
+              why.includes(`${num(t.pause, 2)} detik`) && tip.includes("di Top"),
+            backswing: () => (high ? t.back > 1 : t.back < 0.7) &&
+              why.includes("Backswing-mu") && why.includes(`${num(t.back, 2)} detik`) && tip.includes("ke atas"),
+            downswing: () => (high ? t.down < 0.23 : t.down > 0.33) &&
+              why.includes("Downswing-mu") && why.includes(`${num(t.down, 2)} detik`) && tip.includes("turun"),
           }[t.cause];
-          if (!honest || !honest()) throw new Error(`${where}: "${t.cause}" tidak cocok (${tip})`);
+          if (!honest || !honest()) throw new Error(`${where}: "${t.cause}" tidak cocok (${why} ${tip})`);
           const kind = `${high ? "besar" : "kecil"}-${t.cause}`;
           seen[kind] = (seen[kind] || 0) + 1;
         }
@@ -94,10 +135,27 @@ export default async function run(h, fresh) {
     const edge = make(0.78, 0.22, 0.234);
     expectEqual("nilainya", scoreOf(edge), 100);
     expectEqual("di batas", tempoLine(edge, true),
-      "Masih wajar, tapi di batas atas: jedanya cukup lama (0,22 detik). Kalau lebih singkat, temponya masuk daerah ideal.");
+      "Masih wajar, tetapi di batas atas: jedanya cukup lama (0,22 detik). Kalau lebih singkat, temponya masuk daerah ideal.");
     const slow = make(3.2, 0.5, 1, true);
     expectEqual("penyebab di slow-motion", slow.cause, null);
     if (/\d/.test(tempoLine(slow, true))) throw new Error("ada angka di kalimat slow-motion");
+  });
+
+  test("Tempo: judul yang terlipat berkata sama dengan kalimat di dalamnya", () => {
+    // Video 3 (4,3 : 1) nilainya 100. Judulnya dulu "pas", padahal isinya "Masih wajar, tetapi di batas atas".
+    const starts = { pas: "Pas. ", wajar: "Masih wajar, " }, seen = {};
+    for (let up = 0.2; up <= 1.8; up += 0.05) {
+      for (let down = 0.1; down <= 0.6; down += 0.02) {
+        const t = make(up, 0.1, down), good = scoreOf(t) >= 85, word = tempoWord(t, good);
+        if (good && !tempoLine(t, good).startsWith(starts[word])) {
+          throw new Error(`${num(t.ratio)} : 1: judulnya "${word}", isinya "${tempoLine(t, good)}"`);
+        }
+        if (!good) expectEqual(`${num(t.ratio)} : 1, perlu dilatih`, word, "");
+        seen[word || "tanpa kata"] = true;
+      }
+    }
+    expectEqual("semuanya muncul", Object.keys(seen).sort().join(), "pas,tanpa kata,wajar");
+    expectEqual("slow-motion hanya perkiraan", tempoWord(make(0.7, 0.1, 0.25, true), true), "");
   });
 
   // ---------- Kartunya ----------
@@ -179,11 +237,48 @@ export default async function run(h, fresh) {
     expectEqual("video lain", root.classList.contains("running"), false);
   });
 
+  test("Kartu tempo: irama idealnya bisa langsung didengar, juga iramanya sendiri, dan berhenti bersama kartunya", () => {
+    const { AudioContext } = window;
+    window.AudioContext = undefined; // tidak ada yang berbunyi selama tes
+    try {
+      const { card, find } = makeCard();
+      const words = (box) => box.querySelector(".beat-start").textContent;
+      const state = () => {
+        const box = find(".beat");
+        return box ? `${box.querySelector(".active").textContent}: ${words(box)}` : find(".see-button").textContent;
+      };
+      const ask = "▶ Dengar irama idealnya", rest = "▶ Mulai 10 ayunan";
+      card.show(shown(make(0.6, 0.2, 0.25)), PHASES, "good", "kanan");
+      expectEqual("sebelum diketuk", state(), ask);
+      find(".see-button").click();
+      expectEqual("langsung berjalan", state(), "Penuh: ■ Berhenti");
+      [...find(".beat-speeds").children].at(-1).click();
+      expectEqual("iramanya sendiri, tanpa menekan mulai lagi", state(), "Kamu: ■ Berhenti");
+      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange")); // HP-nya dikunci
+      delete document.hidden;
+      expectEqual("HP-nya dikunci", state(), `Kamu: ${rest}`);
+      for (const [name, leave] of [["swing lain", () => card.show(shown(make(0.7, 0, 0.25)), PHASES, "good", "kanan")], ["disembunyikan", () => card.hide()]]) {
+        find(".see-button")?.click();
+        const box = find(".beat");
+        if (words(box) === rest) box.querySelector(".beat-start").click();
+        expectEqual(`${name}: tadinya berjalan`, words(box), "■ Berhenti");
+        leave();
+        expectEqual(name, `${state()} ${words(box)}`, `${ask} ${rest}`);
+      }
+      card.show(shown(make(2.4, 0.8, 1, true)), PHASES, "good"); // lamanya bukan lama yang sebenarnya
+      expectEqual("slow-motion: tidak ditawarkan", find(".see-button").hidden, true);
+    } finally {
+      delete document.hidden;
+      window.AudioContext = AudioContext;
+    }
+  });
+
   test("Kartu tempo: di video slow-motion tidak ada detik yang ditulis", () => {
     const { root, card, parts, picked } = makeCard();
     card.show(shown(make(2.4, 0.8, 1, true)), PHASES, "good");
     expectEqual("tulisan", parts.map((p) => p.textContent).join(" | "), "Naik | Jeda di Top | Turun");
-    if (/\d detik/.test(root.querySelector(".tempo-line").textContent)) throw new Error("ada detik di kalimatnya");
+    if (/\d\s*detik/.test(root.querySelector(".tempo-line").textContent)) throw new Error("ada detik di kalimatnya");
     // Temponya hanya perkiraan, jadi angkanya tidak diberi warna bagus atau jelek.
     expectEqual("warna angkanya", root.querySelector(".tempo-ratio").className.trim(), "tempo-ratio");
     parts[1].click();

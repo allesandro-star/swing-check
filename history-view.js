@@ -2,12 +2,19 @@
 // riwayat. Penyimpanan dan perhitungannya ada di history.js.
 
 import {
-  loadHistory, deleteSession, importHistory, toText, compareWithPrevious,
-  sessionGrade, sessionFocus, SMALL_CHANGE, sameScoring, scoringOf, isCurrentScoring, viewOf,
-} from "./history.js?v=34";
+  loadHistory, isDamaged, loadHanded, deleteSession, importHistory, attachPhoto, toText, compareWithPrevious,
+  sessionGrade, sessionFocus, looksFine, SMALL_CHANGE, sameScoring, isCurrentScoring, shareVideo, viewOf,
+} from "./history.js?v=36";
+import { faultList } from "./score.js?v=36";
+import { goalTitle } from "./names.js?v=36";
+import { dayOf, importPlan, loadPlan } from "./practice.js?v=36";
+import { scoreClass } from "./score-view.js?v=36";
+import { isInstalled } from "./offline.js?v=36";
+import { smallPhoto } from "./small-photo.js?v=36";
+import { pictureRow } from "./verdict-view.js?v=36";
+import { askTwice, handOver, make, scrolling } from "./util.js?v=36";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
-const SURE_MS = 4000;      // berapa lama "Ketuk lagi untuk menghapus" berlaku (milidetik)
 
 const dateText = (iso, options = { day: "numeric", month: "short", year: "numeric" }) =>
   new Date(iso).toLocaleDateString("id-ID", options);
@@ -17,33 +24,53 @@ const dateFor = (iso, other) =>
   dateText(iso) === dateText(other) ? `sesi pukul ${timeText(iso)}` : dateText(iso);
 const shortDate = (iso) => dateText(iso, { day: "numeric", month: "short" });
 
-// Buat satu elemen. Teks selalu lewat textContent, supaya isi file cadangan tidak pernah
-// dijalankan sebagai kode.
-function make(tag, className = "", text = "") {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text !== "") el.textContent = text;
-  return el;
-}
-
-// Baca riwayat. Kalau browser melarang penyimpanan (mode privat tertentu): null.
+// Baca riwayat. Hasilnya { sessions, trouble }: `trouble` = kabar kalau riwayatnya tidak bisa dibaca (`short`
+// untuk baris di layar awal, `full` untuk layar riwayat), dan `sessions` = null kalau browser melarang penyimpanan.
+const FORBIDDEN = {
+  short: "tidak bisa dicatat",
+  full: "Browser ini tidak mengizinkan penyimpanan (mungkin mode privat), jadi riwayat tidak bisa dicatat.",
+};
+const DAMAGED = { short: "tidak terbaca", full: "Riwayat di HP ini rusak dan tidak terbaca. Kalau punya cadangan, pulihkan di sini." };
 function readHistory() {
   try {
-    return loadHistory(localStorage);
+    const sessions = loadHistory(localStorage);
+    return { sessions, trouble: !sessions.length && isDamaged(localStorage) ? DAMAGED : null };
   } catch (err) {
-    return null;
+    return { sessions: null, trouble: FORBIDDEN };
   }
 }
 
-// ---------- Kartu di layar awal ----------
+// ---------- Di layar awal ----------
+// Baris "Riwayat" (`row`), dan kartu "Skor terakhir" (`card`; tersembunyi selama belum ada sesi).
 // Hasilnya jumlah sesi yang tercatat.
-export function fillHistoryCard(button) {
-  const sessions = readHistory() || [];
-  const last = sessions[sessions.length - 1];
-  button.querySelector(".history-card-text").textContent = last
-    ? `${sessions.length} sesi · terakhir ${shortDate(last.date)}, skor ${last.total}`
-    : "Belum ada sesi. Hasil analisis akan tercatat di sini.";
-  return sessions.length;
+export function fillHistoryCard(row, card) {
+  const { sessions, trouble } = readHistory();
+  const count = sessions?.length ?? 0, last = sessions?.[count - 1];
+  row.querySelector(".history-card-text").textContent = count ? `${count} sesi` : trouble?.short ?? "";
+  card.hidden = !last;
+  if (last) fillScore(card, last.total, shortDate(last.date));
+  return count;
+}
+
+// Cincin kecil dengan skornya, dan satu baris di sebelahnya. `total` null = tanpa skor, jadi tanpa cincin.
+export function fillScore(card, total, words) {
+  const ring = card.firstElementChild;
+  ring.hidden = total === null;
+  ring.className = `ring ${scoreClass(total)}`;
+  ring.style.setProperty("--p", total);
+  ring.firstElementChild.textContent = total;
+  card.querySelector(".history-card-text").textContent = words;
+}
+
+// Susulkan foto kecil dari kekurangan yang pertama ke sesi yang baru dicatat. Dikerjakan di belakang:
+// layar hasil tidak menunggunya, dan tanpa foto pun catatannya lengkap.
+export async function keepPhoto(session, { entry, metric }) {
+  const image = await smallPhoto(entry, metric);
+  try {
+    if (image) attachPhoto(localStorage, session.id, { name: metric.name, title: metric.title, image });
+  } catch (err) {
+    // Penyimpanannya penuh atau dilarang.
+  }
 }
 
 // ---------- Kotak "Dibanding sesi lalu" di layar hasil ----------
@@ -53,12 +80,9 @@ export function comparisonBox(result) {
   // Video yang dulu dinilai dengan cara lama: jelaskan kenapa skornya sekarang berbeda.
   const rescored = result.replaced && !sameScoring(result.replaced, result.session);
   if (rescored) {
-    const change = scoringOf(result.replaced) < 3
-      ? "Cara menilai sekarang lebih ketat dan memeriksa lebih banyak hal"
-      : "Batas ideal temponya sudah diperbarui";
     box.append(make("p", "compare-note",
-      `Video ini dulu tercatat dengan skor ${result.replaced.total}. ${change}, ` +
-      "jadi catatannya diganti dengan skor baru ini."));
+      `Video ini dulu tercatat dengan skor ${result.replaced.total}. Sekarang lebih banyak hal yang ` +
+      "dinilai dan cara menghitung skornya berubah, jadi catatannya diganti dengan skor baru ini."));
     if (!compared) return box;
   }
   if (!compared) {
@@ -70,24 +94,36 @@ export function comparisonBox(result) {
         : "Tersimpan di Riwayat. Sesi berikutnya akan dibandingkan dengan yang ini."));
     return box;
   }
-  box.append(make("div", "focus-title", `Dibanding ${dateFor(compared.previous.date, result.session.date)}`));
+  box.append(make("div", "compare-title", `Dibanding ${dateFor(compared.previous.date, result.session.date)}`));
   const difference = compared.after - compared.before;
   const line = make("p", "compare-line");
   line.append(make("b", "", `${compared.before} → ${compared.after}`));
-  line.append(make("span", "", ` ${verdict(difference)} pada ${compared.shared} ukuran yang sama`));
+  line.append(make("span", "", ` ${verdict(difference)} pada ${compared.shared} penilaian yang sama`));
   box.append(line);
 
   const list = make("ul", "changes");
   for (const c of compared.changes.slice(0, 3)) {
     const item = make("li");
     item.append(make("span", `change-mark ${c.delta > 0 ? "good" : "bad"}`, c.delta > 0 ? "▲" : "▼"));
-    item.append(make("span", "change-name", c.name));
-    item.append(make("span", "change-score", `${c.before} → ${c.after}`));
+    item.append(make("span", "change-name", c.title));
+    // Kesalahan yang sangat parah bernilai 0 di kedua sesi: "0 → 0" tidak mengatakan apa-apa, jadi di
+    // sana cukup katanya.
+    item.append(make("span", "change-score", c.before !== c.after ? `${c.before} → ${c.after}` : c.delta > 0 ? "lebih baik" : "lebih buruk"));
     list.append(item);
   }
-  if (compared.changes.length) box.append(list);
+  // Kotak ini hanya membandingkan dua sesi. Apakah pegolfnya sudah berubah, itu urusan uji ulang
+  // (practice.js), yang batasnya lain: jadi di sini tidak ada kata "pasti" atau "membaik".
+  box.append(compared.changes.length ? list : make("p", "compare-note", Math.abs(difference) < SMALL_CHANGE
+    ? "Tidak ada penilaian yang berubah banyak."
+    : "Selisihnya dari beberapa perubahan kecil."));
   if (result.repeated && !rescored) box.append(make("p", "compare-note", "Video ini sudah pernah dicatat. Catatannya diperbarui."));
   return box;
+}
+
+// Kemajuannya dalam beberapa kata, untuk ringkasan di baris yang terlipat.
+export function progressWords(result) {
+  const compared = compareWithPrevious(result.sessions, result.session);
+  return compared ? verdict(compared.after - compared.before) : "tersimpan";
 }
 
 function verdict(difference) {
@@ -98,15 +134,14 @@ function verdict(difference) {
 // ---------- Layar Riwayat ----------
 let message = ""; // kabar singkat setelah memulihkan cadangan
 
-export function showHistory(root) {
-  const sessions = readHistory();
-  root.innerHTML = "";
-  if (!sessions) {
-    root.append(make("p", "notes", "Browser ini tidak mengizinkan penyimpanan (mungkin mode privat), jadi riwayat tidak bisa dicatat."));
-    return;
-  }
-  if (message) {
-    const note = make("p", "notes", message);
+// `onPick` = pengguna mau memilih video. Tombolnya hanya ada selama riwayatnya masih kosong.
+export function showHistory(root, onPick) {
+  const again = () => showHistory(root, onPick); // sesudah sesi dihapus atau cadangan dipulihkan
+  const { sessions, trouble } = readHistory();
+  root.replaceChildren(...(trouble ? [make("p", "notes", trouble.full)] : []));
+  if (!sessions) return;
+  const note = message && make("p", "notes", message);
+  if (note) {
     note.setAttribute("role", "status");
     root.append(note);
     message = "";
@@ -117,75 +152,94 @@ export function showHistory(root) {
   const old = sessions.length - current.length;
   if (sessions.length) {
     root.append(chartBox(current) || make("p", "hint",
-      `Grafik muncul setelah ada dua sesi dari sudut kamera yang sama${old ? ", dinilai dengan cara baru" : ""}.`));
+      `Grafik muncul sesudah ada dua sesi dari sudut kamera yang sama${old ? ", dinilai dengan cara baru" : ""}.`));
   }
   if (old) {
     root.append(make("p", "hint",
       `${old} sesi bertanda "cara lama" dinilai sebelum cara menilai diperbarui, ` +
       "jadi skornya tidak sebanding dan tidak ikut di grafik."));
   }
-  if (!sessions.length) {
-    root.append(make("p", "history-empty", "Belum ada sesi. Analisis satu video swing, lalu hasilnya tercatat di sini secara otomatis."));
+  if (!sessions.length && !trouble) {
+    const pick = make("button", "primary-button", "Pilih video swing");
+    pick.type = "button";
+    pick.addEventListener("click", onPick);
+    root.append(make("p", "history-empty", "Belum ada sesi. Hasil videomu otomatis tercatat di sini."), pick);
   }
 
   const list = make("ul", "score-list");
-  for (const session of [...sessions].reverse()) list.append(sessionRow(session, sessions, root));
-  root.append(list, backupBox(sessions, root));
+  for (const session of [...sessions].reverse()) list.append(sessionRow(session, sessions, again));
+  root.append(list, backupBox(sessions, again));
+  // Tombol yang baru diketuk ada di bawah daftar yang panjang. Kabarnya di atas, jadi halamannya ikut ke sana.
+  if (note) note.scrollIntoView({ behavior: scrolling(), block: "center" });
 }
 
 // Satu sesi: satu baris; ketuk untuk melihat nilai setiap ukuran.
-function sessionRow(session, sessions, root) {
+function sessionRow(session, sessions, again) {
   const item = make("li");
-  const details = make("details", "metric compact session");
+  const details = make("details", "metric session");
   const summary = make("summary");
   summary.append(make("span", "session-score", session.total));
   const text = make("span", "session-text");
   text.append(make("b", "", dateText(session.date)));
   const marks = isCurrentScoring(session) ? [] : ["cara lama"];
-  text.append(make("small", "", [timeText(session.date), ...session.angles, ...marks].join(" · ")));
-  summary.append(text, make("span", "compact-value", sessionGrade(session)));
+  text.append(make("small", "", [timeText(session.date), viewOf(session), ...marks].join(" · ")));
+  summary.append(text, make("span", "metric-value", sessionGrade(session)));
 
   const body = make("div", "session-body");
   const compared = compareWithPrevious(sessions, session);
   if (compared) {
-    body.append(make("p", "", `Dibanding ${dateFor(compared.previous.date, session.date)}: ${compared.before} → ${compared.after} pada ${compared.shared} ukuran yang sama.`));
+    // Tanpa angkanya: skor dari penilaian yang sama saja bisa lain daripada yang di daftar. 89 lalu 96 di sana
+    // adalah "98 → 96" di sini, dan itu tampak seperti turun.
+    body.append(make("p", "", `Dibanding ${dateFor(compared.previous.date, session.date)}: ${verdict(compared.after - compared.before)} pada ${compared.shared} penilaian yang sama.`));
   }
-  const focus = sessionFocus(session);
-  body.append(make("p", "", focus.length ? `Fokus latihan: ${focus.join(", ")}` : "Tidak ada kesalahan besar."));
+  // Kesalahan yang difoto namanya sudah ada di bawah fotonya.
+  const focus = sessionFocus(session), others = focus.filter((title) => title !== session.photo?.title);
+  if (!focus.length) body.append(make("p", "", "Tidak ada kesalahan besar."));
+  else if (others.length) {
+    const more = faultList(session.metrics).filter(({ wrong }) => wrong).length - focus.length; // tanpa nama di sini
+    const names = more ? [...others, `dan ${more} lagi`] : others;
+    body.append(make("p", "", `Perlu dilatih${others.length < focus.length ? " juga" : ""}: ${names.join(", ")}`));
+  }
   const table = make("ul", "changes");
-  for (const m of [...session.metrics].sort((a, b) => a.score - b.score)) {
+  for (const m of session.metrics.filter((one) => !looksFine(one)).sort((a, b) => a.score - b.score)) {
     const row = make("li");
-    row.append(make("span", "change-name", m.name), make("span", "change-score", m.score));
+    row.append(make("span", "change-name", goalTitle(m.name)), make("span", "change-score", m.score));
     table.append(row);
   }
-  body.append(table, deleteButton(session, root));
+  body.append(table, deleteButton(session, again));
   details.append(summary, body);
+  // Fotonya baru dipasang saat sesinya dibuka, supaya daftar yang panjang tetap ringan.
+  details.addEventListener("toggle", () => {
+    const pictures = sessionPictures(sessions, session);
+    if (pictures) body.prepend(pictures);
+  }, { once: true });
   item.append(details);
   return item;
 }
 
+// Foto kekurangan utama sebuah sesi. Pernah difoto juga di sesi lain sebelumnya? Yang terakhir
+// dijejerkan di sampingnya, asal videonya lain: kalau sama, itu foto yang sama. Hasilnya null kalau sesi
+// ini tidak berfoto.
+function sessionPictures(sessions, session) {
+  if (!session.photo) return null;
+  const same = (s) => s.date < session.date && s.photo?.name === session.photo.name && viewOf(s) === viewOf(session) &&
+    !shareVideo(s, session);
+  const before = [...sessions].reverse().find(same);
+  return pictureRow([before, session].filter(Boolean).map(({ date, photo }) =>
+    ({ heading: shortDate(date), value: photo.title, image: photo.image })));
+}
+
 // Hapus perlu dua ketukan, supaya tidak terhapus karena salah pencet.
-function deleteButton(session, root) {
+function deleteButton(session, again) {
   const button = make("button", "link-button danger", "Hapus sesi ini");
   button.type = "button";
-  button.addEventListener("click", () => {
-    if (!button.classList.contains("sure")) {
-      button.classList.add("sure");
-      button.textContent = "Ketuk lagi untuk menghapus";
-      // Tidak jadi? Setelah beberapa detik tombolnya kembali seperti semula, supaya ketukan
-      // yang tidak sengaja nanti tidak langsung menghapus.
-      setTimeout(() => {
-        button.classList.remove("sure");
-        button.textContent = "Hapus sesi ini";
-      }, SURE_MS);
-      return;
-    }
+  askTwice(button, "Ketuk lagi untuk menghapus", () => {
     try {
       deleteSession(localStorage, session.id);
     } catch (err) {
       message = "Sesi tidak bisa dihapus: penyimpanan browser menolak.";
     }
-    showHistory(root);
+    again();
   });
   return button;
 }
@@ -193,37 +247,36 @@ function deleteButton(session, root) {
 // Serahkan file cadangan ke pengguna. Di aplikasi yang terpasang di layar utama iPhone
 // tidak ada tempat unduhan seperti di Safari, jadi di sana kita buka menu Bagikan
 // (pilih "Simpan ke File").
-async function saveBackup(text) {
-  const file = new File([text], `swing-check-riwayat-${new Date().toISOString().slice(0, 10)}.json`,
-    { type: "application/json" });
-  if (matchMedia("(display-mode: standalone)").matches && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] });
-      return;
-    } catch (err) {
-      if (err.name === "AbortError") return; // pengguna menutup menunya
-      // Menu Bagikan gagal dibuka: pakai cara unduh biasa di bawah.
-    }
-  }
-  const url = URL.createObjectURL(file);
-  const link = make("a");
-  link.href = url;
-  link.download = file.name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+function saveBackup(text) {
+  const file = new File([text], `swing-check-riwayat-${dayOf(new Date())}.json`, { type: "application/json" });
+  handOver(file, isInstalled());
 }
 
-// Unduh dan pulihkan cadangan.
-function backupBox(sessions, root) {
-  const box = make("div", "backup");
-  box.append(make("p", "hint",
-    "Riwayat hanya ada di browser ini dan bisa hilang kalau data browser dihapus atau aplikasi lama tidak dibuka. Simpan cadangan sesekali."));
-  const buttons = make("div", "backup-buttons");
-
-  const download = make("button", "", "Unduh cadangan");
-  download.type = "button";
-  download.disabled = !sessions.length;
-  download.addEventListener("click", () => saveBackup(toText(sessions)));
+// Cadangan yang sungguhan paling besar beberapa megabita. File sebesar video (salah pilih) tidak dibaca:
+// memori HP bisa habis.
+const MOST_BYTES = 20e6;
+// Unduh dan pulihkan cadangan. Pilihan kanan atau kidal ikut, dan rencana latihannya (practice.js) juga; ini
+// kabarnya, menurut importPlan.
+const PLAN_NEWS = {
+  pulih: " Latihanmu ikut dipulihkan.",
+  "sudah ada": " Latihan yang sedang berjalan di sini tetap dipakai.",
+  penuh: " Latihanmu tidak ikut: penyimpanan browsernya penuh.",
+  "": "",
+};
+function backupBox(sessions, again) {
+  const box = make("div", "backup"), buttons = make("div", "backup-buttons");
+  // Belum ada yang bisa hilang? Maka tidak ada yang perlu diperingatkan atau diunduh.
+  if (sessions.length || loadPlan(localStorage)) {
+    box.append(make("p", "hint",
+      "Riwayat dan latihanmu hanya ada di browser ini, dan bisa hilang kalau datanya dihapus atau aplikasinya lama tidak dibuka. Simpan cadangan sesekali; fotonya ikut."));
+    const download = make("button", "", "Unduh cadangan");
+    download.type = "button";
+    // Isinya dibaca saat tombolnya ditekan: sejak layar ini digambar, sesi atau fotonya bisa sudah bertambah
+    // (di jendela browser yang lain).
+    download.addEventListener("click", () =>
+      saveBackup(toText(loadHistory(localStorage), loadPlan(localStorage), loadHanded(localStorage))));
+    buttons.append(download);
+  }
 
   const restore = make("label", "", "Pulihkan cadangan");
   const input = make("input");
@@ -234,16 +287,18 @@ function backupBox(sessions, root) {
     const file = input.files[0];
     if (!file) return;
     try {
-      const added = importHistory(localStorage, await file.text());
-      if (added === null) message = "File itu bukan cadangan Swing Check.";
+      const text = file.size > MOST_BYTES ? "" : await file.text();
+      const added = importHistory(localStorage, text);
+      if (added === null) message = "File itu rusak, atau bukan cadangan Swing Check.";
       else message = added ? `${added} sesi dipulihkan.` : "Semua sesi di cadangan itu sudah ada.";
+      if (added !== null) message += PLAN_NEWS[importPlan(localStorage, text)];
     } catch (err) {
       message = "Cadangan tidak bisa dipulihkan: file tidak terbaca atau penyimpanan penuh.";
     }
-    showHistory(root);
+    again();
   });
   restore.append(input);
-  buttons.append(download, restore);
+  buttons.append(restore);
   box.append(buttons);
   return box;
 }
@@ -263,6 +318,8 @@ function chartBox(sessions) {
 
   const box = make("div", "chart");
   const tabs = make("div", "chart-views");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "Sudut kamera di grafik");
   const show = (index) => {
     [...tabs.children].forEach((tab, i) => {
       tab.classList.toggle("active", i === index);
@@ -292,16 +349,16 @@ function svg(tag, attributes, text) {
 
 function chart(sessions) {
   const width = 340, height = 150;
-  const left = 28, right = 14, top = 12, bottom = 24;
+  const left = 36, right = 14, top = 12, bottom = 28;
   // Skala mulai dari 50, atau lebih rendah kalau ada skor di bawah itu.
   const low = Math.min(50, Math.floor(Math.min(...sessions.map((s) => s.total)) / 10) * 10);
   const x = (i) => left + (i / (sessions.length - 1)) * (width - left - right);
   const y = (score) => top + ((100 - score) / (100 - low)) * (height - top - bottom);
 
   const caption = make("div", "chart-caption");
-  caption.setAttribute("aria-live", "polite");
+  // Bagi pembaca layar grafiknya sebuah penggeser: geser untuk membaca sesi yang lain.
   const picture = svg("svg", {
-    viewBox: `0 0 ${width} ${height}`, tabindex: 0, role: "img",
+    viewBox: `0 0 ${width} ${height}`, tabindex: 0, role: "slider", "aria-valuemin": 1, "aria-valuemax": sessions.length,
     "aria-label": `Grafik skor ${sessions.length} sesi terakhir, dari ${sessions[0].total} ke ${sessions[sessions.length - 1].total}`,
   });
   for (const score of [low, (low + 100) / 2, 100]) {
@@ -313,6 +370,10 @@ function chart(sessions) {
     shortDate(sessions[sessions.length - 1].date)));
   const cursor = svg("line", { class: "cursor", y1: top, y2: height - bottom });
   picture.append(cursor);
+  // Pita goyangan pengukuran di sekitar sesi yang dipilih: skor lain di dalam pita ini belum tentu
+  // benar-benar lebih baik atau lebih buruk.
+  const band = svg("rect", { class: "band", x: left, width: width - left - right });
+  picture.append(band);
   const points = sessions.map((s, i) => `${x(i)},${y(s.total)}`).join(" ");
   // Warna lembut di bawah garis: dari garis turun sampai dasar grafik.
   picture.append(svg("polygon", { class: "area", points: `${x(0)},${height - bottom} ${points} ${x(sessions.length - 1)},${height - bottom}` }));
@@ -335,8 +396,14 @@ function chart(sessions) {
     const s = sessions[selected];
     cursor.setAttribute("x1", x(selected));
     cursor.setAttribute("x2", x(selected));
+    const above = y(Math.min(100, s.total + SMALL_CHANGE - 1)), below = y(Math.max(low, s.total - SMALL_CHANGE + 1));
+    band.setAttribute("y", above);
+    band.setAttribute("height", below - above);
     dots.forEach((dot, j) => dot.setAttribute("r", j === selected ? 6 : 4));
-    caption.replaceChildren(make("b", "", s.total), make("span", "", `${sessionGrade(s)} · ${dateText(s.date)}, ${timeText(s.date)}`));
+    const about = `${sessionGrade(s)} · ${dateText(s.date)}, ${timeText(s.date)}`;
+    caption.replaceChildren(make("b", "", s.total), make("span", "", about));
+    picture.setAttribute("aria-valuenow", selected + 1);
+    picture.setAttribute("aria-valuetext", `${s.total}, ${about}`);
   };
   const pick = (event) => {
     const area = picture.getBoundingClientRect();
@@ -346,11 +413,11 @@ function chart(sessions) {
   picture.addEventListener("pointerdown", pick);
   picture.addEventListener("pointermove", pick);
   picture.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowLeft") select(selected - 1);
-    else if (event.key === "ArrowRight") select(selected + 1);
-    else return;
+    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+    if (!step) return;
+    select(selected + step);
     event.preventDefault();
   });
   select(sessions.length - 1);
-  return [caption, picture];
+  return [caption, picture, make("p", "chart-note", "Skor di dalam pita kurang lebih sama.")];
 }
