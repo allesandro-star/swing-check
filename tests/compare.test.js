@@ -332,7 +332,7 @@ export default async function run(h, fresh) {
     const knees = { name: "Tekukan lutut saat Address", title: "x", score: 90 };
     const bent = { total: 71, metrics: [arm(0), knees], unlisted: [] }, straight = { total: 96, metrics: [knees], unlisted: [arm(100)] };
     for (const [what, videos, expected] of [
-      ["satu menekuk", [bent, straight], "0 Lengan lurus saat Top 100* | 90 Lutut saat Address 90"],
+      ["satu menekuk", [bent, straight], "0 Lengan tidak terlalu menekuk saat Top 100* | 90 Lutut saat Address 90"],
       ["dua-duanya tampak lurus", [straight, straight], "90 Lutut saat Address 90"],
     ]) {
       const { table, close } = openCompare(videos);

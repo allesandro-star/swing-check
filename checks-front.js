@@ -1,24 +1,40 @@
-// PEMERIKSAAN DARI DEPAN DAN BELAKANG: kaki, kepala, geser pinggul, badan condong ke target, bahu
-// saat Impact, putaran badan, dan berat badan saat Finish. Yang memakai kepala hanya dari DEPAN.
+// PEMERIKSAAN DARI DEPAN DAN BELAKANG: lebar kaki, kepala, badan condong ke target, bahu saat Impact, putaran badan,
+// dan berat badan saat Finish. Yang memakai kepala hanya dari DEPAN. Pinggulnya ada di checks-hips.js, dan ayunan
+// naiknya (punggung, lengan, dada, dan tangan) di checks-backswing.js.
 // `swing` = semua yang sudah dihitung score.js tentang satu ayunan (lihat scoreSwing di sana).
 import {
   num, NOSE, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP, L_ANKLE, R_ANKLE,
-} from "./util.js?v=36";
-import { GOOD_SCORE, mid, dist, rangeScore, sideLean, stillFacing, targetSide } from "./measure.js?v=36";
-import { line, ring, dot, band, wedge, label } from "./guide-shapes.js?v=36";
+} from "./util.js?v=38";
+import { GOOD_SCORE, WORK_SCORE, mid, dist, rangeScore, sideLean, stillFacing, targetSide, beyond } from "./measure.js?v=38";
+import { line, ring, dot, band, wedge, label } from "./guide-shapes.js?v=38";
+import { backswingChecks } from "./checks-backswing.js?v=38";
+import { hipChecks } from "./checks-hips.js?v=38";
 
 // Batas lebar kaki saat Address, dibanding lebar bahu: [ideal dari, ideal sampai, nilai 0 di, nilai 0 di].
 // Dipakai juga oleh Cermin AI (mirror.js).
 export const ADDRESS_STANCE = [0.8, 1.6, 0.5, 2.4];
 
+// BATAS GERAK KEPALA, dalam panjang badan yang tampak (kira-kira 36 cm).
+// Saat Top, + = ke arah target: [ideal dari, ideal sampai, nilai 0 di, nilai 0 di]. Kepala pemain tur bergeser 1 sampai
+// 8 cm menjauhi target (Sportsbox AI, driver), jadi baru di atas 9 cm yang dianggap terlalu jauh.
+const HEAD_AT_TOP = [-0.24, 0.09, -0.42, 0.4];
+// Naiknya kepala, [ideal sampai, nilai 0 di]. Saat Top lebih longgar: kepala yang menoleh terbaca 2 sampai 3 cm
+// terlalu tinggi, karena AI menaruh telinganya di pelipis (dibandingkan dengan titik yang ditandai di gambarnya).
+const RISE_AT_TOP = [0.1, 0.28];
+const RISE_AT_IMPACT = [0.04, 0.17];
+const AHEAD_AT_IMPACT = [0.09, 0.36]; // majunya kepala ke arah target saat Impact, juga dalam tinggi badan atas
+// Di sekitar Impact titik bahunya terbaca kira-kira tiga perempat frame terlambat (dibandingkan dengan titik di
+// gambar delapan ayunan), sedangkan bahunya bertambah miring 4° sampai 7° di setiap frame.
+const SHOULDERS_LATE = 0.7;
+
 export function frontChecks(swing) {
   const {
-    poses, phases, timing, view, at, address, top, impact, finish, torso, shoulderWidth, cm, moved,
+    poses, phases, timing, view, at, address, top, impact, finish, torso, shoulderWidth, phone, cm, moved,
   } = swing;
-  const { P, along, upright, beside } = swing.draw;
+  const { P, along, upright, widthShapes, beside } = swing.draw;
   const metrics = [];
 
-  const toTarget = targetSide(address, top, torso); // +1 = target di kanan gambar
+  const toTarget = targetSide(swing); // +1 = target di kanan gambar
   const handsT = mid(top[L_WRIST], top[R_WRIST]);
 
   // Kaki yang terpotong tepi bawah video letaknya hanya ditebak oleh AI. Jarak dari tebakan tidak dinilai.
@@ -74,6 +90,8 @@ export function frontChecks(swing) {
     },
   });
 
+  if (view === "depan") metrics.push(...backswingChecks(swing, toTarget));
+
   // TITIK TENGAH KEPALA (hanya dari depan): tengah kedua telinga, kalau keduanya terlihat
   // jelas di ketiga momen; kalau tidak, hidung. Telinga lebih tepat daripada hidung: hidung
   // ikut bergerak kalau kepala menoleh atau menunduk, titik tengah telinga hampir tidak.
@@ -115,27 +133,25 @@ export function frontChecks(swing) {
     moved(rise * torso, "kepala naik kira-kira #", "kepala turun kira-kira #", "kepala tetap setinggi saat Address");
 
   if (view === "depan") {
-    // Positif = kepala bergeser KE ARAH target saat backswing (reverse pivot).
-    // Negatif = menjauhi target. Sedikit menjauhi target masih wajar.
-    const headT = headOf(top);
-    const head = ((headT.x - headA.x) * toTarget) / shoulderWidth;
+    // Positif = kepala bergeser KE ARAH target saat backswing (reverse pivot). Negatif = menjauhi target, dan itu
+    // sampai batasnya wajar.
+    const [backFrom, backTo, zeroBack, zeroOn] = HEAD_AT_TOP.map((part) => part * torso);
+    const headT = headOf(top), head = (headT.x - headA.x) * toTarget;
+    const pivots = head > backTo;
     // Angkanya di samping kepala, di sisi target (lihat heightGuide).
-    const place = beside(
-      Math.min(headA.x, headT.x) - shoulderWidth * 0.3, Math.max(headA.x, headT.x) + shoulderWidth * 0.3, headA.y, toTarget
-    );
+    const place = beside(Math.min(headA.x, headT.x) - torso * 0.3, Math.max(headA.x, headT.x) + torso * 0.3, headA.y, toTarget);
     metrics.push({
       name: "Kepala saat backswing",
-      short: head > 0.1 ? "Reverse pivot" : "Kepala sway",
+      short: pivots ? "Reverse pivot" : "Kepala sway",
       value: moved(
-        head * shoulderWidth, "bergeser kira-kira # ke arah target", "bergeser kira-kira # menjauhi target",
-        "hampir tidak bergeser"
+        head, "bergeser kira-kira # ke arah target", "bergeser kira-kira # menjauhi target", "hampir tidak bergeser"
       ),
-      ideal: `paling banyak ${cm(0.25 * shoulderWidth)} menjauhi target, atau ${cm(0.1 * shoulderWidth)} ke arahnya`,
-      score: rangeScore(head, -0.25, 0.1, -0.7, 0.45),
+      ideal: `paling banyak ${cm(backFrom)} menjauhi target, atau ${cm(backTo)} ke arahnya`,
+      score: rangeScore(head, backFrom, backTo, zeroBack, zeroOn),
       phase: "top",
-      fault: head > 0.1 ? "reverse-pivot" : "kepala-sway",
-      drill: head > 0.1 ? "reverse-pivot" : "kepala-sway",
-      tip: head > 0.1
+      fault: pivots ? "reverse-pivot" : "kepala-sway",
+      drill: pivots ? "reverse-pivot" : "kepala-sway",
+      tip: pivots
         ? "Saat naik, putar badan di atas kaki {belakang}, dengan dada menjauhi target."
         : "Putar badan di tempat. Jangan menggesernya ke samping.",
       explain: "Kepala yang hampir diam saat backswing memudahkan badan kembali ke posisi yang sama saat Impact.",
@@ -148,14 +164,14 @@ export function frontChecks(swing) {
         ],
         shapes: [
           band(
-            P({ x: headA.x - toTarget * shoulderWidth * 0.25, y: headA.y - shoulderWidth * 0.5 }),
-            P({ x: headA.x + toTarget * shoulderWidth * 0.1, y: headA.y + shoulderWidth * 0.5 })
+            P({ x: headA.x + toTarget * backFrom, y: headA.y - torso * 0.5 }),
+            P({ x: headA.x + toTarget * backTo, y: headA.y + torso * 0.5 })
           ),
-          ring(P(headA), shoulderWidth * 0.3, "ref"),
-          ring(P(headT), shoulderWidth * 0.3, "now"),
+          ring(P(headA), torso * 0.3, "ref"),
+          ring(P(headT), torso * 0.3, "now"),
           line(P(headA), P(headT), "now"),
           dot(P(headT), "now"),
-          label(place.c, cm(head * shoulderWidth), place.side, { c: P({ x: headT.x, y: headA.y - shoulderWidth * 0.5 }), side: [0, -1] }),
+          label(place.c, cm(head), place.side, { c: P({ x: headT.x, y: headA.y - torso * 0.5 }), side: [0, -1] }),
         ],
       },
     });
@@ -163,21 +179,19 @@ export function frontChecks(swing) {
     // BADAN BERDIRI SAAT TOP (loss of posture). Dari depan, bungkuk badan tidak terlihat
     // langsung, tetapi akibatnya terlihat: kalau badan berdiri, kepala naik. Pemain yang
     // baik menjaga tinggi kepalanya sampai Top (sering malah sedikit turun).
-    // Satuannya panjang badan saat Address (bahu ke pinggul, di gambar). Kepala yang naik
-    // 5% kira-kira naik 2 cm.
     const standTop = (headA.y - headT.y) / torso; // + = naik
     metrics.push({
       name: "Tinggi badan terjaga saat Top",
       short: "Badan berdiri saat Top",
       value: heightText(standTop),
-      ideal: `hampir tidak naik (paling banyak ${cm(0.05 * torso)})`,
-      score: rangeScore(standTop, -1, 0.05, -1, 0.2),
+      ideal: `hampir tidak naik (paling banyak ${cm(RISE_AT_TOP[0] * torso)})`,
+      score: rangeScore(standTop, -1, RISE_AT_TOP[0], -1, RISE_AT_TOP[1]),
       phase: "top",
       fault: "badan-berdiri",
       drill: "badan-berdiri",
       tip: "Jaga bungkukmu sampai Top sambil berputar di tempat. Lutut {belakang} boleh sedikit lebih lurus, asal tidak terkunci.",
       explain: "Kalau badan naik saat backswing, kamu harus menurunkannya lagi tepat saat memukul.",
-      guide: heightGuide(phases.top, headT, standTop, 0.05, "kepala saat Top"),
+      guide: heightGuide(phases.top, headT, standTop, RISE_AT_TOP[0], "kepala saat Top"),
     });
   }
 
@@ -237,80 +251,43 @@ export function frontChecks(swing) {
     },
   });
 
-  const hipSway = ((hipTop.x - hipA0.x) * -toTarget) / shoulderWidth; // + = menjauhi target
-  metrics.push({
-    name: "Pinggul tidak bergeser ke belakang saat backswing",
-    short: "Sway pinggul",
-    value: moved(
-      hipSway * shoulderWidth, "bergeser kira-kira # menjauhi target", "bergeser kira-kira # ke arah target",
-      "tidak bergeser"
-    ),
-    ideal: `paling banyak ${cm(0.15 * shoulderWidth)} menjauhi target`,
-    score: rangeScore(hipSway, -9, 0.15, -9, 0.5),
-    phase: "top",
-    fault: "sway",
-    drill: "sway",
-    tip: "Putar pinggul, jangan digeser. Bayangkan dinding di sisi luar kaki {belakang}: jangan menekannya.",
-    explain: "Pinggul yang bergeser harus kembali tepat waktu. Lebih mudah kalau pinggulnya hanya berputar.",
-    guide: {
-      at: phases.top,
-      legend: [
-        ["ref", "posisi pinggul saat Address"],
-        ["now", "pinggul saat Top"],
-        ["ideal", "pinggul sebaiknya tetap di sini"],
-      ],
-      shapes: [
-        // Ke arah target selalu aman, jadi daerahnya dilebarkan sampai memuat titik pinggul.
-        band(
-          P({ x: hipA0.x + toTarget * shoulderWidth * Math.max(0.3, 0.1 - hipSway), y: hipA0.y - shoulderWidth * 0.6 }),
-          P({ x: hipA0.x - toTarget * shoulderWidth * 0.15, y: hipA0.y + shoulderWidth * 0.6 })
-        ),
-        upright(hipA0.x, hipA0.y, shoulderWidth * 0.6, shoulderWidth * 0.6, "ref"),
-        line(P({ x: hipA0.x, y: hipTop.y }), P(hipTop), "now"),
-        dot(P(hipTop), "now"),
-        label(
-          P({ x: hipA0.x, y: hipA0.y + shoulderWidth * 0.6 }),
-          moved(hipSway * shoulderWidth, "bergeser #", "bergeser #", "tidak bergeser"), [0, 1]
-        ),
-      ],
-    },
-  });
-
   if (view === "depan") {
     // KEPALA NAIK SAAT IMPACT. Pemain tur memukul bola dengan dada sedikit LEBIH RENDAH
     // daripada saat Address (data Sportsbox AI: dada turun ±5 cm di tengah downswing, lalu
     // naik lagi ±2,5 cm saat melewati bola). Kepala yang naik berarti badan sudah berdiri
-    // sebelum bola terpukul. Batasnya sedikit di atas nol karena titik kepala sedikit goyang.
+    // sebelum bola terpukul. Batasnya sedikit di atas nol karena titik kepala meleset kira-kira 1 cm.
     const headI = headOf(impact);
     const riseImpact = (headA.y - headI.y) / torso; // + = naik
     metrics.push({
       name: "Kepala tidak naik saat Impact",
       short: "Kepala naik saat Impact",
       value: heightText(riseImpact),
-      ideal: `hampir tidak naik (paling banyak ${cm(0.03 * torso)})`,
-      score: rangeScore(riseImpact, -1, 0.03, -1, 0.15),
+      ideal: `hampir tidak naik (paling banyak ${cm(RISE_AT_IMPACT[0] * torso)})`,
+      score: rangeScore(riseImpact, -1, RISE_AT_IMPACT[0], -1, RISE_AT_IMPACT[1]),
       phase: "impact",
       fault: "kepala-naik",
       drill: "kepala-naik",
       tip: "Jaga bungkukmu sampai bola terpukul, sambil dada terus berputar ke target.",
       explain: "Kalau kepala naik, bahu dan tangan ikut terangkat dari bola.",
-      guide: heightGuide(phases.impact, headI, riseImpact, 0.03, "kepala saat Impact"),
+      guide: heightGuide(phases.impact, headI, riseImpact, RISE_AT_IMPACT[0], "kepala saat Impact"),
     });
 
     // KEPALA MAJU KE TARGET SAAT IMPACT. Data Sportsbox AI: saat Impact dada pemain tur kembali ke
-    // sekitar tempatnya saat Address, sedangkan pinggulnya sudah maju ±12 cm. Batas 15% lebar
-    // bahu, dan 0 di 50%. Tiga model AI membaca Video 4 hampir sama (8%, 10%, 11%).
-    const ahead = ((headI.x - headA.x) * toTarget) / shoulderWidth; // + = ke arah target
+    // sekitar tempatnya saat Address, sedangkan pinggulnya sudah maju ±12 cm. Kepalanya malah sering di
+    // belakang tempat itu, dan itu bukan kesalahan. Yang salah hanya kepala yang MAJU, lebih dari kira-kira 3 cm.
+    // Tetapi yang mundur lebih dari 7 cm juga tidak dipuji: sebagian dari mereka tertinggal di belakang bolanya.
+    const ahead = ((headI.x - headA.x) * toTarget) / torso; // + = ke arah target
     const tall = torso * 0.55; // setengah tinggi daerah hijau
     metrics.push({
       name: "Kepala tidak maju ke target saat Impact",
       short: "Kepala maju saat Impact",
       value: moved(
-        ahead * shoulderWidth, "bergeser kira-kira # ke arah target", "bergeser kira-kira # menjauhi target",
+        ahead * torso, "bergeser kira-kira # ke arah target", "bergeser kira-kira # menjauhi target",
         "hampir tidak bergeser"
       ),
-      ideal: `paling banyak ${cm(0.15 * shoulderWidth)} ke arah target`,
-      score: rangeScore(ahead, -9, 0.15, -9, 0.5),
+      ideal: `paling banyak ${cm(AHEAD_AT_IMPACT[0] * torso)} ke arah target`,
+      score: rangeScore(ahead, -9, AHEAD_AT_IMPACT[0], -9, AHEAD_AT_IMPACT[1]),
+      onlyWrong: ahead < -0.19,
       phase: "impact",
       fault: "kepala-maju",
       drill: "kepala-maju",
@@ -326,14 +303,14 @@ export function frontChecks(swing) {
         shapes: [
           // Menjauhi target selalu aman, jadi daerahnya dilebarkan sampai memuat titik kepala.
           band(
-            P({ x: headA.x + toTarget * shoulderWidth * 0.15, y: headA.y - tall }),
-            P({ x: headA.x - toTarget * shoulderWidth * Math.max(0.35, 0.05 - ahead), y: headA.y + tall })
+            P({ x: headA.x + toTarget * torso * AHEAD_AT_IMPACT[0], y: headA.y - tall }),
+            P({ x: headA.x - toTarget * torso * Math.max(0.35, 0.05 - ahead), y: headA.y + tall })
           ),
           upright(headA.x, headA.y, tall, tall, "ref"),
           line(P({ x: headA.x, y: headI.y }), P(headI), "now"),
           dot(P(headI), "now"),
           label(
-            P({ x: headA.x, y: headA.y - tall }), moved(ahead * shoulderWidth, "maju #", "mundur #", "di tempat"),
+            P({ x: headA.x, y: headA.y - tall }), moved(ahead * torso, "maju #", "mundur #", "di tempat"),
             [0, -1], beside(headA.x - shoulderWidth * 0.4, headA.x + shoulderWidth * 0.4, headA.y, toTarget)
           ),
         ],
@@ -362,12 +339,13 @@ export function frontChecks(swing) {
     Math.abs(pose[trailShoulder].x - pose[leadShoulder].x)
   ) * 180) / Math.PI;
   const tiltA = shoulderTilt(address);
-  // Di sekitar Impact bahunya bertambah miring kira-kira 8° di SETIAP frame, jadi diambil tepat di
-  // waktu Impact yang boleh pecahan (di antara dua frame).
-  const from = Math.floor(timing.impact);
+  // Diambil tepat di waktu Impact, yang boleh pecahan (di antara dua frame), ditambah keterlambatan bacaannya.
+  const hit = timing.impact + SHOULDERS_LATE, from = Math.floor(hit);
   const [before, next] = [at(from) || impact, at(from + 1) || impact];
-  const tiltI = shoulderTilt(before) + (shoulderTilt(next) - shoulderTilt(before)) * (timing.impact - from);
-  const bend = tiltI - tiltA;
+  const tiltI = shoulderTilt(before) + (shoulderTilt(next) - shoulderTilt(before)) * (hit - from);
+  // HP yang bergeser menjauhi target melihat bahu yang sama lebih rata: kira-kira 1° untuk setiap 3° letaknya.
+  const flatter = Math.round(0.3 * beyond(-phone));
+  const bend = tiltI - tiltA + flatter;
   const tooMuch = bend > 40;
   // Bukti kedua kalau miringnya kurang (paling banyak sepertiga nilainya): punggung yang makin condong
   // menjauhi target sejak Address. Angka itu hampir tidak berubah dari frame ke frame, jadi nilainya
@@ -386,11 +364,13 @@ export function frontChecks(swing) {
     x: pivot.x - toTarget * reach * Math.cos((deg * Math.PI) / 180),
     y: pivot.y + reach * Math.sin((deg * Math.PI) / 180),
   });
+  // Bahu depan yang lebih rendah miring ke arah target. "Miring -10°" tidak berarti apa-apa untuk seorang pegolf.
+  const slope = (deg) => `${Math.abs(Math.round(deg))}°${Math.round(deg) < 0 ? " ke arah target" : ""}`;
   metrics.push({
     name: "Bahu belakang lebih rendah saat Impact",
     short: tooMuch ? "Badan terlalu miring saat Impact" : "Bahu rata saat Impact",
-    value: `miring ${Math.round(tiltI)}° (saat Address ${Math.round(tiltA)}°)`,
-    ideal: `${Math.round(tiltA) + 12}°–${Math.round(tiltA) + 40}°`,
+    value: `miring ${slope(tiltI)} (saat Address ${slope(tiltA)})`,
+    ideal: `${Math.round(tiltA) + 12 - flatter}°–${Math.round(tiltA) + 40 - flatter}°`,
     score: leanShare === 0 ? bendScore : Math.max(0, bendScore) * (1 - leanShare) + Math.max(0, leanScore) * leanShare,
     phase: "impact",
     fault: tooMuch ? "badan-miring" : "bahu-rata",
@@ -406,127 +386,64 @@ export function frontChecks(swing) {
       legend: [
         ["ref", "kemiringan bahu saat Address"],
         ["now", "garis bahumu saat Impact"],
-        ["ideal", "kemiringan yang ideal: bertambah 12° sampai 40° dari saat Address"],
+        ["ideal", `kemiringan yang ideal: bertambah ${12 - flatter}° sampai ${40 - flatter}° dari saat Address`],
       ],
       shapes: [
-        wedge(P(pivot), P(shoulderLine(tiltA)), P(shoulderLine(tiltA + 30)), 12, 40, reach),
+        wedge(P(pivot), P(shoulderLine(tiltA)), P(shoulderLine(tiltA + 30)), 12 - flatter, 40 - flatter, reach),
         line(P(pivot), P(shoulderLine(tiltA)), "ref"),
         // Digambar dengan kemiringan yang sama dengan angkanya.
         line(P(pivot), P(shoulderLine(tiltI)), "now"),
         dot(P(pivot), "now"),
         dot(P(shoulderLine(tiltI)), "now"),
         // Di luar bahu belakang, menjauhi badan.
-        label(P(shoulderLine(tiltI)), `${Math.round(tiltI)}°`, [-toTarget, 0.4]),
+        label(P(shoulderLine(tiltI)), `${Math.abs(Math.round(tiltI))}°`, [-toTarget, 0.4]),
       ],
     },
   });
 
-  // PINGGUL SAAT IMPACT. Pemain yang baik menggeser pinggul sedikit ke arah target sebelum
-  // memukul. Data pemain tur: pinggul bergeser ±4 cm (GOLFTEC) sampai ±13 cm (Sportsbox AI)
-  // dari posisi Address, kira-kira 10%–35% lebar bahu. Kurang dari itu: berat badan
-  // tertinggal di kaki belakang. Lebih dari itu, atau sampai pinggul depan melewati kaki
-  // depan: hip slide. TPI menyebut slide sebagai gerak menyamping bagian bawah badan yang
-  // berlebihan ke arah target saat downswing.
-  // Yang diukur adalah sendi pinggul DEPAN (sisi target), atau tengah kedua pinggul kalau itu bergeser
-  // lebih jauh. Pinggul yang terbuka membawa sendi depannya mundur beberapa cm, dan makin mundur kalau
-  // HP-nya berdiri di sisi kaki belakang. Dengan sendi depan saja, pemain yang pinggulnya maju 6 cm
-  // bisa terbaca 1 cm, lalu dituduh meninggalkan berat badannya di belakang.
-  //   Batas jauhnya: 40% lebar bahu, atau lebih dekat lagi kalau sendi pinggul depan sudah sampai di
-  // atas pergelangan kaki depan sebelum itu. Jadi pemain dengan kaki yang rapat lebih cepat dianggap
-  // "slide". Tetapi tidak lebih dekat dari 25% (kira-kira 9 cm): sejauh itu pemain tur pun rata-rata
-  // bergeser, juga dengan kaki yang rapat untuk wedge.
-  // Sisi depan ditentukan dari posisi di gambar (seperti bahu di atas).
-  const leadHipId = (address[L_HIP].x - address[R_HIP].x) * toTarget > 0 ? L_HIP : R_HIP;
-  const leadAnkleId = (address[L_ANKLE].x - address[R_ANKLE].x) * toTarget > 0 ? L_ANKLE : R_ANKLE;
-  const shiftOf = (from, to) => ((to.x - from.x) * toTarget) / shoulderWidth;
-  const jointShift = shiftOf(address[leadHipId], impact[leadHipId]);
-  const hipI = mid(impact[L_HIP], impact[R_HIP]);
-  const byJoint = jointShift >= shiftOf(hipA0, hipI);
-  const [hipStart, hipNow] = byJoint ? [address[leadHipId], impact[leadHipId]] : [hipA0, hipI];
-  const shift = shiftOf(hipStart, hipNow);
-  const part = byJoint ? "pinggul {depan}" : "tengah pinggul";
-  const foot = address[leadAnkleId];
-  const footSeen = (foot.visibility ?? 1) >= 0.5;
-  // Seberapa jauh pinggul depan bisa bergeser sebelum sampai di atas kaki depan.
-  const room = footSeen ? shiftOf(address[leadHipId], foot) : null;
-  const far = room === null ? 0.4 : Math.max(0.25, Math.min(0.4, room));
-  const pastFoot = room !== null && jointShift > Math.max(room, far);
-  const hangsBack = shift < 0.1;
-  const reachUp = shoulderWidth * 0.6; // tinggi daerah hijau di atas dan di bawah pinggul
-  metrics.push({
-    name: "Pinggul bergeser ke arah target saat Impact",
-    short: hangsBack ? "Berat badan tertinggal" : "Pinggul terlalu bergeser",
-    value: moved(shift * shoulderWidth, "bergeser kira-kira #", "bergeser kira-kira # menjauhi target", "tidak bergeser") +
-      (pastFoot ? ", sampai melewati kaki {depan}" : ""),
-    ideal: `${cm(0.1 * shoulderWidth).replace(" cm", "")}–${cm(far * shoulderWidth)}` +
-      ` (ke arah target${far === room ? ", paling jauh di atas kaki {depan}" : ""})`,
-    score: rangeScore(shift, 0.1, far, -0.3, far + 0.3),
-    phase: "impact",
-    fault: hangsBack ? "berat-tertinggal" : "pinggul-geser",
-    drill: hangsBack ? "berat-tertinggal" : "pinggul-geser",
-    tip: hangsBack
-      ? "Mulai turun dengan menggeser pinggul sedikit ke target, supaya berat badan sampai ke kaki {depan}."
-      : "Geser pinggul sedikit saja ke target, lalu langsung putar sampai perut menghadap target.",
-    explain: "Pinggul sebaiknya bergeser sedikit ke target sambil berputar.",
-    guide: {
-      at: phases.impact,
-      legend: [
-        ["ref", `${part} saat Address` + (footSeen ? ", dan garis tegak di atas kaki {depan}" : "")],
-        ["now", `${part} saat Impact`],
-        ["ideal", `${part} sebaiknya sampai di sini`],
-      ],
-      shapes: [
-        band(
-          P({ x: hipStart.x + toTarget * shoulderWidth * 0.1, y: hipStart.y - reachUp }),
-          P({ x: hipStart.x + toTarget * shoulderWidth * far, y: hipStart.y + reachUp })
-        ),
-        upright(hipStart.x, hipStart.y, reachUp, reachUp, "ref"),
-        ...(footSeen ? [line(P({ x: foot.x, y: hipStart.y - reachUp }), P(foot), "ref")] : []),
-        line(P({ x: hipStart.x, y: hipNow.y }), P(hipNow), "now"),
-        dot(P(hipNow), "now"),
-        label(
-          P({ x: hipStart.x, y: hipStart.y + reachUp }),
-          moved(shift * shoulderWidth, "bergeser #", "mundur #", "tidak bergeser"), [0, 1]
-        ),
-      ],
-    },
-  });
+  metrics.push(...hipChecks(swing, toTarget));
 
   // Badan yang terlalu miring karena pinggulnya meluncur ke target tidak tertolong dengan memindahkan
   // berat badan lebih jauh lagi ke depan. Yang dilatih pinggulnya.
-  const [shoulders, hips] = metrics.slice(-2);
-  if (tooMuch && !hangsBack && hips.score < GOOD_SCORE) Object.assign(shoulders, { drill: hips.drill, tip: hips.tip });
+  const named = (name) => metrics.find((metric) => metric.name === name);
+  const shoulders = named("Bahu belakang lebih rendah saat Impact"), hips = named("Pinggul bergeser ke arah target saat Impact");
+  if (tooMuch && hips.fault === "pinggul-geser" && hips.score < GOOD_SCORE) {
+    Object.assign(shoulders, { drill: hips.drill, tip: hips.tip });
+  }
 
   // Videonya habis selagi tangannya masih berayun: Finish-nya tidak terekam, jadi tidak dinilai.
   if (phases.finished === false) return metrics;
 
   // PUTARAN BADAN SAMPAI FINISH. Bahu dan pinggul yang menghadap target tampak sempit dari depan.
-  // Yang dilihat saat putarannya paling jauh, dari Finish sampai setengah detik sesudahnya. Hanya
-  // untuk ayunan penuh: di setengah ayunan badan memang berhenti lebih awal.
+  // Yang dilihat saat putarannya paling jauh, dari Finish sampai setengah detik sesudahnya. Di ayunan
+  // pendek badan berhenti sedikit lebih awal, jadi batasnya lebih longgar.
   const fullSwing = neckTop.y - handsT.y > torso * 0.3;
-  if (view === "depan" && fullSwing) {
-    const last = phases.finish + 15;
+  if (view === "depan") {
+    const last = phases.finish + 15; // sampai sini harus terekam supaya putaran yang belum penuh bisa dinilai
     const later = [];
-    for (let i = phases.finish; i <= last; i += 3) {
+    // Dilihat 5 frame lebih jauh lagi: selagi stiknya masih berayun ke punggung, bahu yang jauh sering salah letak.
+    for (let i = phases.finish; i <= last + 5; i += 3) {
       const pose = at(i);
       if (pose) later.push(pose);
     }
     const open = stillFacing(later, address); // 1 = masih menghadap kamera, 0 = menghadap target
-    const through = open <= 0.3, nearly = open <= 0.465; // hampir = nilainya masih 70 ke atas
+    const [enough, none] = fullSwing ? [0.3, 0.85] : [0.45, 1], turned = rangeScore(open, -9, enough, -9, none);
+    const through = open <= 0.3, nearly = Math.round(turned) >= WORK_SCORE;
     // Videonya habis, atau pemainnya tidak terbaca lagi, sebelum setengah detik itu lewat? Badannya
     // mungkin masih berputar, jadi putaran yang belum penuh tidak bisa disalahkan.
     const seenAll = Boolean(poses[last]);
     // Tumit belakang yang masih menempel menahan putarannya.
-    const [frontAnkle, backAnkle] = leadAnkleId === L_ANKLE ? [L_ANKLE, R_ANKLE] : [R_ANKLE, L_ANKLE];
+    const [frontAnkle, backAnkle] = (address[L_ANKLE].x - address[R_ANKLE].x) * toTarget > 0
+      ? [L_ANKLE, R_ANKLE] : [R_ANKLE, L_ANKLE];
     const heel = (pose) => pose[frontAnkle].y - pose[backAnkle].y;
     const heelDown = (heel(later[later.length - 1]) - heel(address)) / torso < 0.06;
-    if (through || seenAll) metrics.push({
+    if (open <= enough || seenAll) metrics.push({
       name: "Badan berputar penuh sampai Finish",
       short: "Putaran berhenti sebelum Finish",
       value: through ? "menghadap target" : nearly ? "hampir menghadap target"
-        : open <= 0.6 ? "masih setengah menghadap kamera" : "masih menghadap kamera",
-      ideal: "dada dan pinggul menghadap target",
-      score: rangeScore(open, -9, 0.3, -9, 0.85),
+        : open <= 0.75 ? "masih setengah menghadap kamera" : "masih menghadap kamera", // 0,75 = kira-kira 40° berputar
+      ideal: `dada dan pinggul ${fullSwing ? "" : "hampir "}menghadap target`,
+      score: turned,
       phase: "finish",
       fault: "putaran-berhenti",
       drill: "putaran-berhenti",
@@ -540,16 +457,9 @@ export function frontChecks(swing) {
           ["now", "lebar yang terlihat saat Finish: makin sempit, makin jauh badanmu berputar"],
         ],
         shapes: [
-          ...[[L_SHOULDER, R_SHOULDER], [L_HIP, R_HIP]].flatMap(([left, right]) => {
-            const middle = mid(finish[left], finish[right]);
-            const wide = Math.abs(address[left].x - address[right].x) / 2;
-            return [
-              line(P({ x: middle.x - wide, y: middle.y }), P({ x: middle.x + wide, y: middle.y }), "ref"),
-              line(P(finish[left]), P(finish[right]), "now"),
-              dot(P(finish[left]), "now"),
-              dot(P(finish[right]), "now"),
-            ];
-          }),
+          ...[[L_SHOULDER, R_SHOULDER], [L_HIP, R_HIP]].flatMap(([left, right]) => widthShapes(
+            finish[left], finish[right], Math.abs(address[left].x - address[right].x), null, torso * 0.12, torso * 0.12
+          )),
           label(
             P(mid(finish[L_HIP], finish[R_HIP])), through ? "berputar penuh" : nearly ? "hampir penuh" : "belum penuh", [0, 1]
           ),
@@ -562,13 +472,15 @@ export function frontChecks(swing) {
     (finish[L_ANKLE].x - finish[R_ANKLE].x) * toTarget > 0 ? finish[L_ANKLE] : finish[R_ANKLE];
   if (!sees(leadAnkle)) return metrics;
   const hipF = mid(finish[L_HIP], finish[R_HIP]);
-  const overLead = Math.abs(hipF.x - leadAnkle.x) / shoulderWidth;
+  // Hanya yang masih di BELAKANG kaki depan. Pinggul yang sudah melewatinya tidak tertinggal.
+  const aside = Math.max(0, (leadAnkle.x - hipF.x) * toTarget);
   metrics.push({
     name: "Berat badan di kaki depan saat Finish",
     short: "Finish di kaki belakang",
-    value: `pinggul kira-kira ${cm(overLead * shoulderWidth)} dari kaki {depan}`,
+    // Tidak pernah "kira-kira 0 cm dari kaki kanan": begitu tidak ada orang yang berbicara.
+    value: moved(aside, "pinggul kira-kira # dari kaki {depan}", "", "pinggul tepat di atas kaki {depan}"),
     ideal: `paling banyak ${cm(0.3 * shoulderWidth)}`,
-    score: rangeScore(overLead, 0, 0.3, 0, 1),
+    score: rangeScore(aside / shoulderWidth, 0, 0.3, 0, 1),
     phase: "finish",
     fault: "finish-belakang",
     drill: "finish-depan",
@@ -589,7 +501,7 @@ export function frontChecks(swing) {
         upright(leadAnkle.x, leadAnkle.y, leadAnkle.y - hipF.y + shoulderWidth * 0.4, 0, "ref"),
         line(P({ x: leadAnkle.x, y: hipF.y }), P(hipF), "now"),
         dot(P(hipF), "now"),
-        label(P({ x: leadAnkle.x, y: hipF.y - shoulderWidth * 0.4 }), cm(overLead * shoulderWidth), [0, -1]),
+        label(P({ x: leadAnkle.x, y: hipF.y - shoulderWidth * 0.4 }), moved(aside, "#", "", "pas"), [0, -1]),
       ],
     },
   });

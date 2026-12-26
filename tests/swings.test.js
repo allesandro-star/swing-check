@@ -4,7 +4,7 @@
 export default async function run(h, fresh) {
   const { test, expectNear, expectEqual, hold, swingPath, expected, ADDRESS } = h;
   const {
-    MOST_SWINGS, strikeFrames, placesToRead, joinPlaces, hearImpact, realSwings, chooseSwings, splitSwings, nameEntries,
+    MOST_SWINGS, strikeFrames, placesToRead, isAllThere, joinPlaces, hearImpact, realSwings, chooseSwings, splitSwings, nameEntries,
     realCuts, dropStrangers, personChanges, joinReadings, untangle, findSwings,
   } = await import("../swings.js" + fresh);
   const { bridgeMisses } = await import("../phases.js" + fresh);
@@ -29,6 +29,17 @@ export default async function run(h, fresh) {
     expectEqual("tanpa bunyi: dibaca semua", show(placesToRead([], 1500)), "0-1499");
     expectEqual("terlalu ramai: dibaca semua", show(placesToRead(Array.from({ length: 30 }, (_, i) => i * 300), 9000)), "0-8999");
     expectEqual("disatukan", show(joinPlaces([{ from: 50, to: 60 }, { from: 0, to: 20 }, { from: 21, to: 30 }])), "0-30, 50-60");
+  });
+
+  test("Bunyi bola: seluruh videonya tetap dibaca kalau di sekitar bunyinya swing-nya tidak lengkap", () => {
+    const swing = (impact, more) => ({ timing: { impact }, started: true, sceneStart: 210, ...more });
+    const enough = (swings, slow = 1) => isAllThere({ slow, swings }, [300]);
+    expectEqual("ada di sana", enough([swing(301)]), true);
+    expectEqual("tidak ada swing", enough([]), false);
+    expectEqual("swing lain, jauh dari bunyinya", enough([swing(400)]), false);
+    expectEqual("diperlambat", enough([swing(301)], 4), false);
+    expectEqual("awal ayunannya tidak ada di bagian itu", enough([swing(301, { started: false })]), false);
+    expectEqual("videonya sendiri mulai terlambat", enough([swing(301, { started: false, sceneStart: 0 })]), true);
   });
 
   const phases = {
@@ -120,6 +131,10 @@ export default async function run(h, fresh) {
     // di tempat yang sama, tetapi tangannya di bawah.
     const passing = player.map((_, i) => h.changePoints([player[0]], (p) => ({ ...p, x: p.x + (i - expected().top) * 0.01 }))[0]);
     expectEqual("orang yang lewat di depannya", joinReadings(player, passing), player);
+    // Di awal bacaan keduanya AI kadang menyangka pemainnya kecil sekali: badannya ciut di sekitar perutnya.
+    const shrink = (pose) => h.changePoints([pose], (p) => ({ ...p, x: p.x * 0.2 + pose[23].x * 0.8, y: p.y * 0.2 + ((pose[11].y + pose[23].y) / 2) * 0.8 }))[0];
+    const late = player.map((pose, i) => (i < 40 || i > 100 ? undefined : i < 50 ? shrink(pose) : pose));
+    expectNear("badan yang ciut", joinReadings(player, late)[45][23].y, player[45][23].y, 1e-9);
     const missed = player.map((pose, i) => (i === 50 ? null : pose));
     expectEqual("frame yang kosong tetap kosong", joinReadings(missed, secondReading(player, 0.06, 40, 100))[50], null);
   });
@@ -173,9 +188,52 @@ export default async function run(h, fresh) {
     }
   });
 
+  test("Tahap kasar: downswing yang tampak terlalu lama tetap ketemu, dan tahap rapat yang memutuskan", () => {
+    // Dari 1 dari 3 frame Top bisa terbaca terlalu awal: turunnya tampak 17 sampai 20 frame, padahal batasnya 15.
+    for (const down of [17, 20]) {
+      const poses = h.sideFigure([...swingPath(), ...swingPath(1, 30, 3, down), ...swingPath()]);
+      const count = (slack) => findSwings(poses, [], 1, slack).swings.length;
+      expectEqual(`turun ${down} frame: tahap rapat, lalu tahap kasar`, `${count(0)}, ${count(6)}`, "2, 3");
+    }
+    // Yang jauh lebih lama tetap bukan swing biasa: itu video yang diperlambat.
+    for (const slow of [4, 8]) expectEqual(`diperlambat ${slow} kali`, findSwings(h.sideFigure(swingPath(slow)), [], 1, 6).slow, slow);
+  });
+
+  test("Slow-motion: berapa kali diperlambat juga tepat untuk yang mengayun pelan dan yang cepat", () => {
+    // Pelan: turun 15 frame, seperti pegolf yang tangannya merayap dulu di Top. Cepat: seperti pemain tur.
+    for (const [back, down] of [[30, 15], [21, 7]]) {
+      for (const slow of [4, 8]) {
+        const got = findSwings(h.sideFigure(swingPath(slow, back, 1, down)));
+        expectEqual(`naik ${back}, turun ${down}`, `${got.slow} kali, ${got.swings.length} swing`, `${slow} kali, 1 swing`);
+      }
+    }
+  });
+
+  test("Slow-motion: gerakan kecil sesudahnya tidak menutupi swing yang diperlambat, dan chip tetap chip", () => {
+    const { TOP, FINISH, move, easeIn, easeOut } = h;
+    const part = (p, size) => ({ x: ADDRESS.x + (p.x - ADDRESS.x) * size, y: ADDRESS.y + (p.y - ADDRESS.y) * size });
+    const chip = (size) => [...hold(ADDRESS, 30), ...move(ADDRESS, part(TOP, size), 30), ...hold(part(TOP, size), 3),
+      ...move(part(TOP, size), ADDRESS, 9, easeIn), ...move(ADDRESS, part(FINISH, size), 10, easeOut), ...hold(part(FINISH, size), 45)];
+    const both = findSwings(h.sideFigure([...swingPath(4), ...move(FINISH, ADDRESS, 160), ...chip(0.35)]));
+    expectEqual("yang diperlambat", `${both.slow} kali, ${both.swings.length} swing`, "4 kali, 1 swing");
+    expectNear("Impact", both.swings[0].impact, expected(4).impact, 6);
+    const small = findSwings(h.sideFigure(chip(0.35)));
+    expectEqual("chip saja", `${small.slow} kali, ${small.swings.length} swing`, "1 kali, 1 swing");
+  });
+
   test("Slow-motion: pemain yang hanya berdiri bukan swing", () => {
     const got = findSwings(h.sideFigure(hold(ADDRESS, 400)));
     expectEqual("banyaknya", got.swings.length, 0);
+  });
+
+  test("Slow-motion: gerakan latihan yang pelan bukan swing yang diperlambat", () => {
+    // Naik 4 detik, turun 1,2 detik, lalu berhenti di bola. Dipercepat 4 kali itu tepat seperti backswing dan downswing.
+    const { TOP, move, easeIn } = h;
+    for (const pause of [20, 60, 200]) {
+      const once = [...move(ADDRESS, TOP, 120), ...hold(TOP, 12), ...move(TOP, ADDRESS, 36, easeIn), ...hold(ADDRESS, pause)];
+      const { slow, swings } = findSwings(h.sideFigure([...hold(ADDRESS, 60), ...once, ...hold(ADDRESS, 60)]));
+      expectEqual(`berhenti ${pause} frame di bola: banyaknya, diperlambat`, `${swings.length}, ${slow}`, "0, 1");
+    }
   });
 
   // Sesudah swing pemain menurunkan stiknya, membungkuk, atau berjalan. Itu bukan swing.

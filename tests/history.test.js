@@ -6,8 +6,8 @@ export default async function run(h, fresh) {
   const H = await import("../history.js" + fresh);
   const { scoreSwing, combineScores, mergeMetrics, focusList, SCORING_VERSION } = await import("../score.js" + fresh);
   const { findSwingPhases } = await import("../phases.js" + fresh);
-  const { NAMED_FAULTS, faultTitle } = await import("../names.js" + fresh);
-  const { fillHistoryCard, showHistory, comparisonBox, progressWords } = await import("../history-view.js" + fresh);
+  const { NAMED_FAULTS, NAMED_GOALS, faultTitle } = await import("../names.js" + fresh);
+  const { fillHistoryRow, readHistory, showHistory, comparisonBox, isNewWay, progressWords } = await import("../history-view.js" + fresh);
 
   // Tiruan localStorage.
   const fakeStorage = () => {
@@ -250,6 +250,17 @@ export default async function run(h, fresh) {
     expectEqual("dua kali dari samping", line(arm(1, 1, 1), arm(2, 1)), "84 → 84");
   });
 
+  test("Riwayat: pinggul yang tertinggal lalu beres naik sebanyak skornya, tidak lebih", () => {
+    // Dari depan, pinggul yang tertinggal dihitung setengah (setengahnya lagi di "Pinggul memimpin saat turun"), yang
+    // sudah pindah penuh. Potongannya 0,2 × 85 × ½ = 9 → 84. Dengan rata-rata bobotnya dulu 13,5 → 78.
+    const hips = (n, score, fault, weight) => H.makeSession([
+      video(n, [metric("Pinggul", score, { fault, weight }), metric("B", 100), metric("C", 100)])], 85, day(n));
+    const behind = (n) => hips(n, 0, "berat-tertinggal", 0.5), moved = (n) => hips(n, 100, "pinggul-geser", 1);
+    const line = ({ before, after }) => `${before} → ${after}`;
+    expectEqual("lalu beres", line(compare([behind(1), moved(2)])), "84 → 100");
+    expectEqual("lalu tertinggal lagi", line(compare([moved(1), behind(2)])), "100 → 84");
+  });
+
   test("Riwayat: satu ukuran baru disebut berubah mulai dari 25, naik maupun turun", () => {
     // Dua rekaman dari swing yang mirip bisa berbeda sampai belasan angka, jadi selisih kecil bukan kabar.
     const listed = (dulu, kini) => compare(pair(dulu, kini)).changes.map((c) => `${c.title} ${c.delta}`).join() || "-";
@@ -363,6 +374,19 @@ export default async function run(h, fresh) {
     expectEqual("cara menilai sekarang", H.loadHistory(store)[0].scoring, again.scoring);
   });
 
+  test("Riwayat: hasil pertama sesudah cara menilainya diperbarui mengatakannya, yang berikutnya tidak lagi", () => {
+    const three = (score) => ({ A: score, B: score, C: score });
+    const old = { ...session(1, three(90), 81), scoring: SCORING_VERSION - 1 }, now = session(2, three(40), 52), next = session(3, three(90), 90);
+    const says = (result) => `${progressWords(result)}, ${isNewWay(result) ? "dikatakan" : "diam"}`;
+    expectEqual("video baru, riwayatnya masih cara lama", says({ sessions: [old, now], session: now }), "cara menilai baru, dikatakan");
+    expectEqual("video yang sama dinilai lagi", says({ sessions: [now], session: now, replaced: old, repeated: true }), "cara menilai baru, dikatakan");
+    expectEqual("sudah ada pembandingnya", says({ sessions: [old, now, next], session: next }).replace(/\d+/, "#"), "naik #, diam");
+    expectEqual("belum punya riwayat", says({ sessions: [now], session: now }), "tersimpan, diam");
+    // Skornya sama? Lalu tidak ada yang perlu dijelaskan.
+    const same = { sessions: [now], session: now, replaced: { ...old, total: 52 }, repeated: true };
+    expectEqual("skornya tidak berubah", comparisonBox(same).textContent, "Video ini sudah pernah dicatat. Catatannya diperbarui.");
+  });
+
   test("Riwayat: hanya sesi yang dinilai dengan cara sekarang yang dibandingkan", () => {
     // Dulu sesi cara 3 yang temponya bagus dianggap sama dengan cara 4. Cara 5 mengubah cara
     // menghitung skornya sendiri, jadi tidak ada lagi sesi lama yang sebanding.
@@ -420,6 +444,9 @@ export default async function run(h, fresh) {
         OLD[i].metrics.map((m) => `${m.short}=${m.score}`).join("; "));
       expectEqual(`cara sekarang (${what})`, H.isCurrentScoring(s), false);
     });
+    // Kesalahannya dicari dari nama yang dulu. "Postur Address" tidak menyebut arahnya: tidak ditebak.
+    expectEqual("kesalahannya", read.map((s) => s.metrics.map((m) => m.fault ?? "?").join()).join(" | "),
+      "backswing-buru,overswing,?,kepala-sway,bahu-rata,finish-belakang | kepala-bergerak,?,bahu-datar,early-extension");
     // Kata dan fokusnya seperti yang dulu dilihat pengguna: 85 ke atas "Sangat baik", 50 ke atas "Cukup".
     expectEqual("kata", read.map(H.sessionGrade).join(), "Cukup,Sangat baik");
     expectEqual("fokus dari depan", H.sessionFocus(read[0]).join(), "Kepala sway,Overswing");
@@ -445,9 +472,26 @@ export default async function run(h, fresh) {
     const store = fakeStorage();
     // Namanya sendiri berbunyi kebalikan dari kesalahannya: "Perlu dilatih: Pinggul bergeser ke arah target".
     const slide = metric("Pinggul bergeser ke arah target saat Impact", 9, { title: "Pinggul bergeser terlalu jauh", fault: "pinggul-geser" });
-    H.recordSession(store, H.makeSession([video(1, [slide, metric("B", 100)])], 70, day(1)));
+    const forward = metric("Pinggul tidak maju ke bola", 35, { title: "Pinggul maju ke arah bola", fault: "early-extension" });
+    H.recordSession(store, H.makeSession([video(1, [slide, forward, metric("B", 100)])], 70, day(1)));
     store.data[KEY] = oldTab(store.data[KEY]);
-    expectEqual("yang perlu dilatih", H.sessionFocus(H.loadHistory(store)[0]).join(), "Pinggul bergeser terlalu jauh");
+    const [kept] = H.loadHistory(store);
+    expectEqual("yang perlu dilatih", H.sessionFocus(kept).join(), "Pinggul bergeser terlalu jauh,Pinggul maju ke arah bola");
+    expectEqual("dan kesalahannya, supaya latihannya bisa dimulai", kept.metrics.map((m) => m.fault).join(), "pinggul-geser,early-extension,");
+
+    // Begitu juga semua nama lain yang bisa tampil di kartu, untuk pegolf kanan dan kidal. Beberapa ukuran punya nama sendiri.
+    const own = {
+      "Pinggul tidak maju ke bola": "early-extension", "Pinggul memimpin saat turun": "berat-tertinggal",
+      "Lengan depan lurus saat Takeaway": "lengan-menekuk", "Lengan depan lurus saat setengah backswing": "lengan-menekuk",
+    };
+    expectEqual("ukuran dengan nama sendiri", NAMED_GOALS.filter((name) => faultTitle({ name, short: "" }, "kiri").title).sort().join(),
+      Object.keys(own).sort().join());
+    const all = [...NAMED_FAULTS.map((fault) => ({ name: "A", fault })), ...Object.entries(own).map(([name, fault]) => ({ name, fault }))];
+    const lost = all.flatMap((m) => ["kiri", "kanan"].map((lead) => ({ ...m, title: faultTitle(m, lead).title }))).filter((m) => {
+      const [read] = H.readSessions(oldTab(H.toText([H.makeSession([video(1, [metric(m.name, 40, m)])], 70, day(1))])));
+      return read.metrics[0].fault !== m.fault;
+    });
+    expectEqual("tidak dikenali lagi", lost.map((m) => m.title).join(), "");
   });
 
   // Buka layar Riwayat dengan isi `text`, tanpa menyentuh riwayat asli di browser ini: selama layarnya
@@ -456,7 +500,7 @@ export default async function run(h, fresh) {
     const root = document.createElement("div"), read = Storage.prototype.getItem;
     Storage.prototype.getItem = (key) => (key === KEY ? text : null);
     try {
-      showHistory(root);
+      showHistory(root, ["Rekam swing", () => {}]);
     } finally {
       Storage.prototype.getItem = read;
     }
@@ -524,13 +568,47 @@ export default async function run(h, fresh) {
     if (!empty.textContent.includes("Belum ada sesi")) throw new Error("layar kosong tidak menjelaskan apa-apa");
     // Dulu di sini peringatan bahwa riwayatnya bisa hilang, dan tombol unduh yang tidak bisa ditekan. Yang
     // memindahkan riwayatnya ke aplikasi yang terpasang tetap harus menemukan "Pulihkan cadangan".
-    expectEqual("tombolnya (kosong)", texts(empty, ".primary-button, .backup-buttons > *").join(), "Pilih video swing,Pulihkan cadangan");
+    expectEqual("tombolnya (kosong)", texts(empty, ".primary-button, .backup-buttons > *").join(), "Rekam swing,Pulihkan cadangan");
     expectEqual("peringatan (kosong)", texts(empty, ".hint").join(), "");
     expectEqual("tombolnya (ada sesi)", texts(old, ".primary-button, .backup-buttons > *").join(), "Unduh cadangan,Pulihkan cadangan");
   });
 
+  // Baris "Riwayat" di layar awal.
+  const newRow = () => Object.assign(document.createElement("button"), { innerHTML: '<svg></svg><b>Riwayat</b><span class="history-card-text"></span>' });
+  test("Baris Riwayat: garisnya dari skor-skor yang terakhir, hanya dari sudut yang sama", () => {
+    const row = newRow(), at = (label, total, n) => H.makeSession([video(n, [metric("A", total)], label)], total, day(n));
+    const heights = (sessions) => {
+      fillHistoryRow(row, sessions, null);
+      const [...dots] = row.querySelectorAll("circle"), next = dots.pop();
+      expectEqual("titik kosongnya setinggi swing yang terakhir", `${next.classList} ${next.getAttribute("cy")}`, `next ${dots.at(-1).getAttribute("cy")}`);
+      if (dots.concat(next).some((dot, i, all) => Number(dot.getAttribute("cx")) <= Number(all[i - 1]?.getAttribute("cx")))) throw new Error("titiknya tidak dari kiri ke kanan");
+      return dots.map((dot) => Number(dot.getAttribute("cy")));
+    };
+    const side = "Samping kanan", [low, high, middle] = heights([at(side, 60, 1), at("Depan", 10, 2), at(side, 80, 3), at(side, 70, 4)]);
+    if (!(high < middle && middle < low)) throw new Error(`naik-turunnya salah: ${low} ${high} ${middle}`); // di gambar, 0 ada di atas
+    expectEqual("jumlah sesinya", row.lastChild.textContent, "4 sesi");
+    expectEqual("satu sesi", heights([at(side, 60, 1)]).length, 1);
+    const many = heights(Array.from({ length: 9 }, (_, n) => at(side, n % 2 ? 0 : 100, n + 1)));
+    expectEqual("sembilan sesi", many.length, 5);
+    if (many.some((y) => y < 4 || y > 40)) throw new Error(`keluar dari gambarnya: ${many}`);
+    fillHistoryRow(row, [], null);
+    expectEqual("tanpa riwayat", row.hidden, true);
+  });
+
+  test("Riwayat: \"naik\" hanya kalau perubahannya jelas, dari sudut yang sama", () => {
+    const at = (label, score, total, n) => H.makeSession(
+      [video(n, ["A", "B", "C", "D", "E", "F"].map((name) => metric(name, score)), label)], total, day(n));
+    const side = "Samping kanan", change = (...sessions) => H.realChange(sessions, sessions.at(-1));
+    expectEqual("sesi pertama", change(at(side, 50, 50, 1)), 0);
+    if (!(change(at(side, 40, 50, 1), at(side, 95, 95, 2)) >= 9)) throw new Error("naik jauh tidak dikatakan");
+    if (!(change(at(side, 95, 95, 1), at(side, 40, 50, 2)) <= -9)) throw new Error("turun jauh tidak dikatakan");
+    expectEqual("hampir sama", change(at(side, 80, 80, 1), at(side, 81, 81, 2)), 0);
+    expectEqual("dari sudut lain", change(at("Depan", 40, 50, 1), at(side, 95, 95, 2)), 0);
+    expectEqual("angka di kartunya malah turun", change(at(side, 40, 99, 1), at(side, 95, 95, 2)), 0);
+  });
+
   test("Layar Riwayat: riwayat yang rusak atau dilarang dikatakan, tidak disebut \"belum ada sesi\"", () => {
-    const card = Object.assign(document.createElement("button"), { innerHTML: '<span class="history-card-text"></span>' });
+    const row = newRow();
     const read = Storage.prototype.getItem;
     const cases = {
       "tidak terbaca": () => "{rusak",
@@ -540,12 +618,14 @@ export default async function run(h, fresh) {
       const root = document.createElement("div");
       Storage.prototype.getItem = (key) => (key === KEY ? answer() : null);
       try {
-        fillHistoryCard(card, document.createElement("button"));
-        showHistory(root);
+        const { sessions, trouble } = readHistory();
+        fillHistoryRow(row, sessions, trouble);
+        showHistory(root, ["Rekam swing", () => {}]);
       } finally {
         Storage.prototype.getItem = read;
       }
-      for (const place of [card, root]) {
+      expectEqual(`barisnya tampil, tanpa garis kosong (${words})`, `${row.hidden} ${row.firstChild.hasAttribute("hidden")}`, "false true");
+      for (const place of [row, root]) {
         has(place, words);
         if (place.textContent.includes("Belum ada sesi")) throw new Error(`masih berbunyi: ${place.textContent}`);
       }
@@ -584,6 +664,10 @@ export default async function run(h, fresh) {
     // Sesi yang dinilai dengan cara lama tetap memakai kata yang dulu terbaca.
     const old = [100, 85, 84, 70, 69, 50, 49, 0].map((total) => H.sessionGrade({ scoring: 1, total, metrics: [] }));
     expectEqual("cara lama", old.join(), "Sangat baik,Sangat baik,Baik,Baik,Cukup,Cukup,Perlu latihan,Perlu latihan");
+    // Cara 5 sudah memakai kata yang sekarang: "Sangat baik" hanya tanpa kesalahan yang perlu dilatih.
+    const six = Object.fromEntries(["A", "B", "C", "D", "E", "F"].map((name) => [name, 100]));
+    const five = [six, { ...six, F: 60 }, { A: 100 }].map((scores) => H.sessionGrade({ ...session(1, scores, 95), scoring: 5 }));
+    expectEqual("cara 5", five.join(), "Sangat baik,Baik,Baru sebagian");
     return shown.grade;
   });
 
@@ -639,8 +723,8 @@ export default async function run(h, fresh) {
       const { before: old, after: now, changes } = compare([before, after]);
       return `${old} → ${now}: ${changes.map((c) => `${c.title} ${c.before} → ${c.after}`).join() || "-"}`;
     };
-    expectEqual("dilatih", line(saved(1, bent), saved(2, straight)), "71 → 96: Lengan lurus saat Top 0 → 100");
-    expectEqual("kambuh", line(saved(3, straight), saved(4, bent)), "96 → 71: Lengan lurus saat Top 100 → 0");
+    expectEqual("dilatih", line(saved(1, bent), saved(2, straight)), "71 → 96: Lengan tidak terlalu menekuk saat Top 0 → 100");
+    expectEqual("kambuh", line(saved(3, straight), saved(4, bent)), "96 → 71: Lengan tidak terlalu menekuk saat Top 100 → 0");
     expectEqual("tetap lurus", line(saved(5, straight), saved(6, straight)), "96 → 96: -");
     // Tampak lurus dari samping belum tentu lurus. Jadi tidak pernah ditampilkan, dan tidak membantah video depan.
     expectEqual("menekuk dari depan", line(saved(7, bentFront, straight), saved(8, straight)).split(": ")[1], "-");

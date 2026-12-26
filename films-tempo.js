@@ -1,7 +1,7 @@
 // FILM LATIHAN untuk TEMPO. Cara menulisnya dijelaskan di drill-moves.js. Langkah-langkah latihannya ada
 // di drills.js, dan filmnya harus memperlihatkan persis langkah itu.
 
-import { swing } from "./drill-moves.js?v=36";
+import { swing } from "./drill-moves.js?v=38";
 
 const BEAT = 0.54; // detik antara dua hitungan, sedikit lebih cepat daripada di film "tempo-cepat"
 

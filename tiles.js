@@ -4,9 +4,9 @@
 // Gambarnya hidup, tetapi bergiliran: hanya satu yang bergerak dalam satu waktu, lalu diam sebentar. Tiga
 // gambar yang bergerak bersamaan berebut perhatian dengan tombol utamanya. Baru diunduh sesudah halamannya
 // tampil, karena letaknya di bawah.
-import { SWING } from "./hero-data.js?v=36";
-import { golferPainter } from "./golfer.js?v=36";
-import { SERIF, calmMotion, clamp, mix, ease } from "./util.js?v=36";
+import { SWING } from "./hero-data.js?v=38";
+import { golferPainter } from "./golfer.js?v=38";
+import { SERIF, calmMotion, clamp, mix, ease } from "./util.js?v=38";
 
 const W = 336, H = 288;      // ukuran gambarnya, dalam piksel kanvas (di layar kira-kira sepertiganya)
 const PAUSE = 1.1;           // diam sebelum giliran berikutnya (detik)

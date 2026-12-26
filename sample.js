@@ -1,28 +1,26 @@
 // CONTOH HASIL: supaya orang bisa melihat isi hasilnya sebelum punya video sendiri.
 //
 // Pegolfnya DIGAMBAR (golfer.js), bukan orang sungguhan. Gerakannya dari data animasi halaman
-// depan (hero-data.js), lalu sengaja diberi satu kesalahan: saat turun, pinggulnya maju ke arah
-// bola dan badannya ikut berdiri (early extension). Sesudah itu semuanya sungguhan: titik tubuhnya
-// dinilai oleh kode yang sama dengan video pengguna, jadi skor, foto, dan latihannya tidak dikarang.
+// depan (hero-data.js), lalu sengaja diberi satu kesalahan (sample-fault.js). Sesudah itu semuanya
+// sungguhan: titik tubuhnya dinilai oleh kode yang sama dengan video pengguna, jadi skor, foto, dan
+// latihannya tidak dikarang.
 //
 // VIDEONYA ada dua: contoh.mp4 (kidal, seperti pegolf di halaman depan) dan contoh-kanan.mp4
 // (cerminannya). Isinya gambar-gambar dari sampleArtist di bawah. Kalau gerakan atau gambarnya
 // diubah, kedua video itu harus dibuat ulang; tests/sample.test.js memeriksa apakah masih cocok.
-import { SWING } from "./hero-data.js?v=36";
-import { SPACE } from "./hero-depth.js?v=36";
-import { golferPainter } from "./golfer.js?v=36";
-import { findSwingPhases } from "./phases.js?v=36";
-import { swingPositions } from "./positions.js?v=36";
-import { detectCameraAngle } from "./angle.js?v=36";
-import { photographer } from "./positions-view.js?v=36";
-import { photoWindow, takePhoto } from "./evidence.js?v=36";
-import { readOutline } from "./outline.js?v=36";
-import { POINTS } from "./space.js?v=36";
-import { SAMPLES_PER_SECOND, unmirror, ease } from "./util.js?v=36";
+import { SWING } from "./hero-data.js?v=38";
+import { SPACE } from "./hero-depth.js?v=38";
+import { standUp, wrongAt } from "./sample-fault.js?v=38";
+import { golferPainter } from "./golfer.js?v=38";
+import { findSwingPhases } from "./phases.js?v=38";
+import { swingPositions } from "./positions.js?v=38";
+import { detectCameraAngle } from "./angle.js?v=38";
+import { photographer } from "./positions-view.js?v=38";
+import { photoWindow, takePhoto } from "./evidence.js?v=38";
+import { readOutline } from "./outline.js?v=38";
+import { POINTS } from "./space.js?v=38";
+import { SAMPLES_PER_SECOND, unmirror } from "./util.js?v=38";
 
-// ---- Kesalahannya, saat Impact ----
-const HIPS_FORWARD = 0.28; // pinggul maju ke arah bola, bagian dari panjang badan
-const STAND_UP = 0.24;     // badan berdiri, dalam radian (0,24 = ±14°)
 // ---- Videonya ----
 const HOLD_START = 33;    // diam di Address, dalam frame analisis (30 = 1 detik)
 const HOLD_END = 66;      // diam di Finish
@@ -40,31 +38,7 @@ const rowOf = (i) => Math.max(0, Math.min(SWING.frames.length - 1, (i - HOLD_STA
 const X = Object.fromEntries(SWING.points.map((name, n) => [name, n * 2])); // letak x di satu baris; y sesudahnya
 
 // Gerakan halaman depan dengan kesalahannya. Bentuknya sama dengan SWING.
-const SAMPLE = { ...SWING, frames: SWING.frames.map(withFault) };
-
-function withFault(original, t) {
-  // 0 sampai Top, penuh saat Impact, hilang lagi menjelang Finish.
-  const { top, impact, finish } = SWING.phases;
-  const wrong = ease((t - top) / (impact - top - 1)) * (1 - ease((t - impact - 4) / (finish - impact - 6)));
-  if (!wrong) return original;
-  const row = [...original];
-  const forward = -HIPS_FORWARD * SWING.unit * wrong; // bolanya ada di kiri gambar
-  const turn = STAND_UP * wrong;
-  const hipX = (row[X.hipL] + row[X.hipR]) / 2, hipY = (row[X.hipL + 1] + row[X.hipR + 1]) / 2;
-  // Badan berputar pada pinggulnya. `share` = seberapa banyak titik ini ikut.
-  const lift = (names, share) => {
-    for (const name of names) {
-      const x = row[X[name]] - hipX, y = row[X[name] + 1] - hipY;
-      row[X[name]] += (x * Math.cos(turn) - y * Math.sin(turn) - x + forward) * share;
-      row[X[name] + 1] += (x * Math.sin(turn) + y * Math.cos(turn) - y) * share;
-    }
-  };
-  lift(["nose", "earL", "earR", "shL", "shR"], 1);
-  lift(["elL", "elR"], 0.45); // tangannya tetap di stik, jadi sikunya hanya ikut sebagian
-  for (const name of ["hipL", "hipR"]) row[X[name]] += forward;
-  for (const name of ["knL", "knR"]) row[X[name]] += forward * 0.35;
-  return row;
-}
+const SAMPLE = { ...SWING, frames: SWING.frames.map((row, t) => standUp([...row], wrongAt(t))) };
 
 // Pelukis untuk sebuah kanvas: pegolfnya mengisi kotak FRAME, dicerminkan kalau `mirror`.
 function painterFor(canvas, mirror) {
@@ -138,7 +112,7 @@ const otherSide = (name) => name.replace(/[LR]$/, (side) => (side === "L" ? "R" 
 // Videonya disimpan utuh di memori lalu dibuka seperti video pilihan pengguna, supaya pemutarnya bisa
 // melompat ke setiap momen tanpa menunggu internet.
 export async function loadSample(mirror, moments) {
-  const address = new URL(mirror ? "contoh-kanan.mp4?v=36" : "contoh.mp4?v=36", import.meta.url);
+  const address = new URL(mirror ? "contoh-kanan.mp4?v=38" : "contoh.mp4?v=38", import.meta.url);
   const [response, found] = await Promise.all([fetch(address), readSample(mirror, moments)]);
   if (!response.ok) throw new Error(`Video contoh tidak bisa diambil (${response.status}).`);
   return { file: new Blob([await response.arrayBuffer()], { type: "video/mp4" }), found };
@@ -168,9 +142,14 @@ export function readSample(mirror, moments) {
   const photos = {};
   for (const frame of moments(found)) { show(frame); photos[frame] = takePhoto(canvas, large, aspect); }
   canvas.width = 0; // Safari baru melepas memorinya kalau ukurannya dinolkan
+  const [x, y] = SWING.ball, across = (x + FRAME.left) / FRAME.width;
 
   return {
     ...found, drawn: poses, positions, pictures, photos, photoWindow: large, cuts: [],
+    // Di videomu letak bolanya hanya kira-kira (ballPlace di share-light.js). Di sini ia digambar, jadi pasti.
+    ball: { x: mirror ? 1 - across : across, y: (y + FRAME.top) / FRAME.height },
+    // Untuk foto yang bergerak (replay.js) tidak perlu ada gambar jadi: setiap framenya bisa dilukis saat itu juga.
+    film: { window: { left: 0, top: 0, width: aspect, height: 1 }, easel: (canvas) => sampleArtist(canvas, mirror) },
     space: poses.map((pose, i) => sampleSpace(pose, i, mirror)),
     duration: SAMPLE_FRAMES / SAMPLES_PER_SECOND, seconds: 0,
   };

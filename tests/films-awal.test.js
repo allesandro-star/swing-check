@@ -15,7 +15,8 @@ export default async function run(h, fresh) {
 
   const NAMES = [
     "postur-bungkuk", "lutut-lurus", "lutut-tekuk", "jarak-bola", "kaki-rapat", "kaki-lebar", "tempo-lambat", "overswing",
-    "bahu-curam", "lutut-belakang", "tangan-dalam", "reverse-pivot", "kepala-sway", "condong-target",
+    "bahu-curam", "lutut-belakang", "tangan-dalam", "reverse-pivot", "kepala-sway", "condong-target", "punggung-address",
+    "punggung-target", "pinggul-ke-target",
   ];
   const scenesOf = (name) => prepareFilm(FILMS[name]).scenes;
   // Kunci-kunci sebuah adegan yang memakai pose `pose`. (Di film yang sudah disiapkan, nama posenya
@@ -68,7 +69,7 @@ export default async function run(h, fresh) {
         }
       });
     }
-    expectEqual("adegan dengan ayunan", swings, 6);
+    expectEqual("adegan dengan ayunan", swings, 7);
   });
 
   // ---------- ADDRESS ----------
@@ -116,7 +117,43 @@ export default async function run(h, fresh) {
     }
   });
 
+  test("Film punggung-address: kepala stiknya sampai di dekat paha depan, dan badannya tetap miring sesudah stiknya dipegang", () => {
+    const [start, tilted, held] = [1, 2, 3].map((step) => atStep("punggung-address", step).points);
+    const lean = ({ hip, neck }) => neck[0] - hip[0]; // kurang dari 0 = menjauhi target
+    expectNear("awalnya tegak", lean(start), 0, 0.01);
+    expectBetween("miringnya sedikit saja", lean(tilted), -0.17, -0.08);
+    expectNear("miringnya sesudah stiknya dipegang", lean(held), lean(tilted), 0.02);
+    expectBetween("bahu belakangnya lebih rendah", held.shLead[1] - held.shTrail[1], 0.05, 0.2);
+    const [before, after] = [start, tilted].map(({ clubHead, knLead }) => knLead[0] - R.knee - clubHead[0]);
+    expectBetween("jarak kepala stik ke kaki depannya", after, 0.05, before * 0.6);
+    expectNear("lalu stiknya di tempat bola", far(held.clubHead, held.ball), 0, 0.1);
+    const hips = momentsOf(scenesOf("punggung-address")[0]).map(({ points }) => Math.abs(points.hip[0]));
+    expectBetween("pinggulnya bergeser", Math.max(...hips), 0, 0.02);
+  });
+
   // ---------- BACKSWING ----------
+  test("Film punggung-target: punggungnya menghadap target dengan kepala di lingkarannya, lalu sejauh itu juga dengan stik", () => {
+    expectEqual("panahnya saat Address", hasGold(atStep("punggung-target", 1)), false);
+    for (const step of [2, 3, 4]) {
+      const moment = atStep("punggung-target", step);
+      expectBetween(`langkah ${step}: putaran bahunya`, moment.pose.shoulders[0], 80, 100);
+      expectEqual(`langkah ${step}: panahnya terlihat`, hasGold(moment), true);
+    }
+    const middle = figurePoints(POSES.address).head[0];
+    const away = momentsOf(scenesOf("punggung-target")[0]).map(({ points }) => Math.abs(points.head[0] - middle));
+    expectBetween("kepalanya paling jauh dari tempatnya", Math.max(...away), 0, 0.07); // sela di dalam lingkarannya
+  });
+
+  // Tasnya sendiri dites di films.test.js: tersentuh hanya waktu turun.
+  test("Film pinggul-ke-target: pinggulnya tidak pernah mendekati tasnya waktu naik, dan mendahului dadanya waktu turun", () => {
+    const [scene] = scenesOf("pinggul-ke-target"), [top] = keysAt("pinggul-ke-target", 0, "top"), hipAt = ({ points }) => points.hipLead[0];
+    const start = hipAt(momentAt(scene, 0)), nearest = Math.max(...momentsOf(scene).filter(({ seconds }) => seconds <= top.until).map(hipAt));
+    expectBetween("paling dekat ke tasnya waktu naik", nearest - start, 0, 0.005);
+    const touching = atStep("pinggul-ke-target", 3);
+    expectBetween("pinggulnya waktu menyentuh", hipAt(touching) - start, 0.15, 0.25);
+    expectBetween("dadanya waktu itu masih berputar", touching.pose.shoulders[0], 70, 92);
+  });
+
   test("Film tempo-lambat: stiknya tidak pernah berhenti di tengah, dan TIGA tepat di Top", () => {
     for (const scene of scenesOf("tempo-lambat")) {
       const moments = momentsOf(scene), start = scene.keys.find((key) => key.at > scene.from), finish = scene.keys[scene.keys.length - 1];

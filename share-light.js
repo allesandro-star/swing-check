@@ -1,14 +1,15 @@
 // CAHAYA DI JALUR TANGAN: hitungannya. Tidak ada yang digambar di sini (yang menggambar: share-card.js),
 // jadi semuanya bisa dites.
 //   bodyEdge   : garis tepi badannya di fotonya
+//   ballPlace  : kira-kira di mana bolanya
 //   cardWindow : bagian mana dari videonya yang masuk ke kartu
 //   lightDots  : jalur tangan sebagai titik-titik berjarak sama, lengkap dengan kecepatannya
 //   findBall   : di mana bolanya, untuk percikan apinya
 import {
   L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE, mix,
-} from "./util.js?v=36";
-import { mid, poseNear } from "./measure.js?v=36";
-import { cameraShift } from "./trace.js?v=36";
+} from "./util.js?v=38";
+import { mid, poseNear } from "./measure.js?v=38";
+import { cameraShift } from "./trace.js?v=38";
 
 export const CARD_WIDTH = 1080; // lebar kartu dalam piksel; semua ukuran di file-file share-* memakainya
 const bell = (d, width) => Math.exp(-(d * d) / (2 * width * width)); // bobot: yang dekat paling berat
@@ -26,9 +27,11 @@ const BALL_FRONT = 1.1; // dari depan: sejauh ini bola tampak di bawah pergelang
 const SHARPEST = 2.6;   // foto diperbesar paling banyak sekian kali piksel videonya; lebih dari itu buram
 export const EDGE = 150; // piksel: selebar ini tepi fotonya memudar, kalau fotonya tidak sampai ke pinggir kartu
 
-// Di mana kira-kira bolanya di frame `frame`? Cukup untuk memastikan tempatnya ikut terpotong. Hasilnya
-// { x, y }, x sudah dikali aspect. null kalau badannya tidak terbaca saat Address.
-function ballPlace({ drawn, phases, aspect, camera, detected }, frame, path) {
+// Di mana kira-kira bolanya di frame `frame`? Cukup untuk memastikan tempatnya ikut terpotong, dan untuk kilat yang
+// lembut di sana. Hasilnya { x, y }, x sudah dikali aspect. null kalau badannya tidak terbaca saat Address.
+// `ball` = letaknya sudah pasti: hanya di contohnya (sample.js).
+export function ballPlace({ ball, drawn, phases, aspect, camera, detected }, frame, path) {
+  if (ball) return { x: ball.x * aspect, y: ball.y };
   const pose = poseNear(drawn, phases.address, aspect);
   if (!pose) return null;
   const shift = cameraShift(camera, frame, phases.address);
@@ -77,6 +80,9 @@ function boxOf(entry, frame, path, ball) {
 export function cardWindow(entry, frame, path, area, { ball = null, height = 0 } = {}) {
   const { aspect } = entry;
   const box = boxOf(entry, frame, path, ball);
+  // Kakinya terpotong tepi videonya? Yang tidak ada di gambarnya tidak bisa diperlihatkan. Maka gambarnya sendiri yang
+  // sampai ke bawah, tanpa pita gelap di bawahnya.
+  if (height) box.bottom = Math.min(box.bottom, 1);
   const tall = (area.bottom - (height ? area.top : area.bare)) / (box.bottom - box.top);
   let scale = Math.min(tall, (CARD_WIDTH - 2 * area.side) / (box.right - box.left));
   // Lebih bagus kalau fotonya memenuhi lebar kartunya, selama pegolfnya tetap muat dari atas ke bawah.

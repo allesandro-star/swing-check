@@ -4,29 +4,32 @@
 //
 // Pembagian tugasnya:
 //   story.js        memilih dan mengurutkan apa yang diceritakan
-//   evidence.js     foto momennya, dan garis bantu di atasnya
+//   replay-view.js  foto swing-nya yang bergerak, dengan garis bantunya, untuk tab "Di videomu"
 //   faults-view.js  isi tab "Kenapa"
 //   drill-view.js   isi tab "Latihan"; tombol ke layar latihannya dari practice-view.js
 //   story-view.js   kartunya sendiri: garis kemajuan, judul, tab, dan tombol (file ini)
-import { drawEvidence, poseBetween, shiftAt, windowAt, PHOTO_SHAPE } from "./evidence.js?v=36";
-import { reasonPanel } from "./faults-view.js?v=36";
-import { drillPanel } from "./drill-view.js?v=36";
-import { getFault } from "./faults.js?v=36";
-import { getDrill } from "./drills.js?v=36";
-import { pageFor } from "./story.js?v=36";
-import { verdictOf, whenOf } from "./score-view.js?v=36";
-import { drawSkeleton } from "./skeleton.js?v=36";
-import { calmMotion, scrolling, make, keepUnits } from "./util.js?v=36";
+import { replayPhoto } from "./replay-view.js?v=38";
+import { reasonPanel } from "./faults-view.js?v=38";
+import { drillPanel } from "./drill-view.js?v=38";
+import { getFault } from "./faults.js?v=38";
+import { getDrill } from "./drills.js?v=38";
+import { pageFor, severity } from "./story.js?v=38";
+import { whenOf } from "./score-view.js?v=38";
+import { scrolling, make, keepUnits } from "./util.js?v=38";
 
-// Foto Address dan foto momennya bergantian: berapa lama masing-masing tampil (milidetik).
-const ADDRESS_MS = 1300;
-const MOMENT_MS = 3200;
-const CANVAS_WIDTH = 780; // lebar kanvas garis bantu di atas foto (piksel)
-const SWIPE = 60;         // jari harus bergeser sejauh ini ke samping untuk pindah halaman
+const SWIPE = 60; // jari harus bergeser sejauh ini ke samping untuk pindah halaman (piksel)
+const PRAISE = 6; // sebanyak ini yang bagus langsung terbaca; sisanya di balik satu tombol
 
 const TABS = [["bukti", "Di videomu"], ["kenapa", "Kenapa"], ["latihan", "Latihan"]];
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
+const words = (text) => text.split(" ").length;
+// Batasnya saja, dengan angkanya: "hampir tidak naik (paling banyak 2 cm)" → "paling banyak 2 cm". Arah jalur
+// tangannya sudah disebut judulnya: "paling banyak 4 cm lebih ke dalam" → "paling banyak 4 cm".
+const limitOf = (ideal) => {
+  const [, outside, inside] = ideal.match(/^(.*?)(?: \((.*)\))?$/);
+  return (inside && !/\d/.test(outside) ? inside : outside).replace(/ lebih ke (dalam|luar)$/, "");
+};
 
 function button(className, text, onClick) {
   const element = make("button", className, text);
@@ -35,21 +38,38 @@ function button(className, text, onClick) {
   return element;
 }
 
+// Mengamati garis yang `height` piksel di atas tepi bawah layar: tell(true) = `element` sudah naik melewatinya.
+function watchLine(height, element, tell) {
+  const watcher = new IntersectionObserver((changes) => {
+    const { isIntersecting, boundingClientRect } = changes.at(-1);
+    tell(isIntersecting || boundingClientRect.top < 0);
+  }, { rootMargin: `0px 0px -${height}px 0px` });
+  watcher.observe(element);
+  return watcher;
+}
+
 // Buat kartunya di dalam `root`. `onWatch(entry, metric)` dipanggil saat pengguna mau melihat
 // sebuah penilaian di videonya. `practiceButton(item)` membuat tombol untuk melatih sebuah
-// kekurangan ("" = tidak bisa dilatih). Hasilnya beberapa fungsi untuk result-view.js:
-//   show(items, strengths, test) : isi kartunya (dari storyItems dan storyStrengths), lalu tampilkan.
-//                                  `test` = halaman hasil uji ulang (receive di practice-view.js), atau null
+// kekurangan ("" = tidak bisa dilatih). `onPage(page)` = halaman ini yang sekarang terbuka: { after } = skornya kalau
+// kekurangan di sana beres (kosong = bukan kekurangan). Hasilnya beberapa fungsi untuk result-view.js:
+//   show(items, strengths, test, hold) : isi kartunya (dari storyItems dan storyStrengths), lalu tampilkan.
+//                                  `test` = halaman hasil uji ulang (receive di practice-view.js), atau null.
+//                                  `hold` = foto pertamanya diam dulu, masih tanpa angkanya, sampai play()
+//   play()                       : foto yang masih diam itu mulai bergerak
 //   hide()                       : kosongkan dan sembunyikan
+//   leave()                      : layarnya ditutup. Fotonya dilepas dari memori, sampai refresh()
 //   open(metric)                 : buka cara memperbaiki sebuah kekurangan. Hasilnya false kalau tidak ada.
 //   refresh()                    : gambar ulang halaman yang sedang tampil: latihannya bisa sudah berubah
-export function storyCard(root, { onWatch, practiceButton }) {
+export function storyCard(root, { onWatch, practiceButton, onPage = () => {} }) {
   let pages = [];    // { test } kalau ada, semua kekurangan, lalu { strengths } sebagai halaman terakhir
   let index = 0;     // halaman yang sedang tampil
   let tab = "bukti";
-  let timer = 0;     // pergantian foto Address dan foto momennya
+  let photo = null;  // foto yang sedang tampil di tab "Di videomu" (replay-view.js)
+  let held = false;  // foto berikutnya diam dulu, sampai play()
+  let watchers = []; // mengamati tombol yang menempel di bawah layar (lihat stick)
 
-  function show(items, strengths, test = null) {
+  function show(items, strengths, test = null, hold = false) {
+    held = hold;
     pages = [...(test ? [{ test }] : []), ...items, ...(strengths.length ? [{ strengths }] : [])];
     index = 0;
     tab = "bukti";
@@ -58,12 +78,19 @@ export function storyCard(root, { onWatch, practiceButton }) {
     else hide();
   }
 
-  // Isi kartunya akan diganti: pergantian fotonya berhenti, dan kanvas garis bantunya dilepas. Kanvas
-  // yang ukurannya dinolkan langsung melepas memorinya (5,6 MB per kartu). Tanpa itu Safari menunggu
-  // sampai sempat membereskannya, dan sementara itu tab yang diketuk berkali-kali menumpuk 70 MB.
+  // Isi kartunya akan diganti, atau layarnya ditutup: fotonya berhenti, dan langsung dilepas dari memori. Tanpa
+  // itu Safari menunggu sampai sempat membereskannya, dan tab yang diketuk berkali-kali menumpuk 70 MB.
   function leave() {
-    clearTimeout(timer);
-    for (const canvas of root.querySelectorAll(".story-layer canvas")) canvas.width = 0;
+    photo?.stop();
+    photo = null;
+    watchers.forEach((watcher) => watcher.disconnect());
+    watchers = [];
+    root.classList.remove("photo-behind");
+  }
+
+  function play() {
+    held = false;
+    photo?.play();
   }
 
   function hide() {
@@ -77,6 +104,7 @@ export function storyCard(root, { onWatch, practiceButton }) {
     if (!pages.length) return;
     index = (page + pages.length) % pages.length;
     tab = on;
+    held = false;
     draw();
     if (scroll) root.scrollIntoView({ behavior: scrolling(), block: "start" });
     // Tombol yang ditekan sudah diganti: keyboard dan pembaca layar melanjutkan dari kartunya.
@@ -104,6 +132,7 @@ export function storyCard(root, { onWatch, practiceButton }) {
     if (pages[index].test) drawTest(pages[index].test);
     else if (pages[index].strengths) drawStrengths(pages[index].strengths);
     else drawFault(pages[index]);
+    onPage(pages[index]);
   }
 
   const faults = () => pages.filter((page) => page.metric);
@@ -188,7 +217,31 @@ export function storyCard(root, { onWatch, practiceButton }) {
     const arrow = make("i", "", "→");
     arrow.setAttribute("aria-hidden", "true");
     next.append(arrow);
-    return next;
+    return drill ? stick(next) : [next];
+  }
+
+  // Tombol ke latihannya langkah terpenting di halaman ini, tetapi tempatnya jauh di bawah fotonya. Jadi ia menempel di
+  // tepi bawah layar sampai tempatnya sendiri terlihat (style.css). Selama menempel, yang lewat di belakangnya menjadi
+  // gelap (stuck). Dan selama fotonya belum seluruhnya di atasnya (photo-behind), tombol "Address | Top" di tepi bawah
+  // fotonya belum tampil: tertutup separuh, ia tampak rusak.
+  function stick(button) {
+    const dock = make("div", "story-dock"), end = make("i"); // `end` = tempatnya sendiri
+    const afterPhoto = root.querySelector(".story-photo + *"); // tidak ada di tab "Kenapa"
+    dock.append(button);
+    root.classList.toggle("photo-behind", Boolean(afterPhoto));
+    let lines = [];
+    // Tingginya baru diketahui sesudah ia tampil, dan bisa berubah kalau HP-nya diputar.
+    const measure = new ResizeObserver(() => {
+      const tall = dock.offsetHeight > window.innerHeight / 4; // hurufnya sangat besar: jangan menempel
+      const under = parseFloat(getComputedStyle(dock).bottom); // dari tepi bawah layar
+      dock.classList.toggle("tall", tall);
+      lines.forEach((line) => line.disconnect());
+      lines = [watchLine(under, end, (passed) => dock.classList.toggle("stuck", !passed))];
+      if (afterPhoto) lines.push(watchLine(under + dock.offsetHeight, afterPhoto, (passed) => root.classList.toggle("photo-behind", !passed && !tall)));
+    });
+    measure.observe(dock);
+    watchers = [measure, { disconnect: () => lines.forEach((line) => line.disconnect()) }];
+    return [dock, end];
   }
 
   function fill(page) {
@@ -201,8 +254,8 @@ export function storyCard(root, { onWatch, practiceButton }) {
     panel.setAttribute("aria-label", TABS.find(([name]) => name === tab)[1]); // untuk pembaca layar
     panel.replaceChildren(...{ bukti: evidence, kenapa: reason, latihan: practice }[tab](page));
     calmNext(panel);
-    panel.nextElementSibling?.remove(); // tombol di bawahnya tergantung tabnya
-    if (pages.length > 1) root.append(nextButton());
+    while (panel.nextSibling) panel.nextSibling.remove(); // tombol di bawahnya tergantung tabnya
+    if (pages.length > 1) root.append(...nextButton());
     // Mainkan lagi animasi munculnya (kelasnya harus dilepas dulu, baru dipasang).
     panel.classList.remove("in");
     void panel.offsetWidth;
@@ -217,16 +270,27 @@ export function storyCard(root, { onWatch, practiceButton }) {
     const line = make("div", "story-line");
     line.append(make("span", "story-eyebrow", "Pertahankan"));
     const list = make("ul", "story-good");
-    for (const { entry, metric } of strengths) {
+    const add = (one) => {
       const item = make("li");
-      item.append(button("", metric.title, () => onWatch(entry, metric)));
+      item.append(one);
       list.append(item);
+    };
+    // Dari depan bisa ada lima belas: daftar sepanjang itu tidak dibaca. Satu atau dua saja tidak disembunyikan.
+    const praise = strengths.map(({ entry, metric }) => button("", metric.title, () => onWatch(entry, metric)));
+    const others = praise.length > PRAISE + 2 ? praise.splice(PRAISE) : [];
+    praise.forEach(add);
+    if (others.length) {
+      add(button("more", `${others.length} lainnya`, () => {
+        list.lastChild.remove();
+        others.forEach(add);
+        others[0].focus({ preventScroll: true }); // tombol yang ditekan sudah tidak ada
+      }));
     }
     root.append(line, make("h2", "story-name", `${strengths.length} hal sudah bagus`), list);
     // Sesudah semuanya dibaca, langkah berikutnya jelas: melatih kekurangan yang pertama.
     const [first] = faults(), start = first && practiceButton(first);
     if (start) root.append(make("p", "story-then", `Mulai dari yang pertama: ${first.metric.title}.`), start);
-    if (pages.length > 1) root.append(nextButton()); // kembali ke halaman yang pertama
+    if (pages.length > 1) root.append(...nextButton()); // kembali ke halaman yang pertama
   }
 
   // Hasil uji ulang: isinya sudah jadi (receive di practice-view.js), di sini hanya ditaruh di kartunya.
@@ -236,81 +300,28 @@ export function storyCard(root, { onWatch, practiceButton }) {
     line.append(make("span", "story-eyebrow", eyebrow));
     calmNext(content);
     root.append(line, make("h2", "story-name", title), content);
-    if (pages.length > 1) root.append(nextButton());
+    if (pages.length > 1) root.append(...nextButton());
   }
 
   // ---------- TAB 1: buktinya ----------
-  function evidence({ entry, metric }) {
-    const parts = [];
-    const photo = photos(entry, metric);
-    if (photo) parts.push(photo);
-    parts.push(make("p", "story-what", metric.explain));
-    const numbers = make("dl", "story-numbers");
-    for (const [name, text] of [["Kamu", metric.value], ["Ideal", metric.ideal]]) {
-      const box = make("div");
-      box.append(make("dt", "", name), make("dd", "", keepUnits(text)));
-      numbers.append(box);
-    }
-    parts.push(numbers, button("story-watch", "▶ Lihat di video", () => onWatch(entry, metric)));
-    return parts;
-  }
-
-  // Foto Address dan foto momennya, bertumpuk dan bergantian. null kalau fotonya tidak ada
-  // (kartunya tetap bisa dipakai tanpa foto).
-  function photos(entry, metric) {
-    const { guide } = metric;
-    const now = guide && entry.photos?.[guide.at];
-    if (!now) return null;
-    const address = entry.phases.address;
-    const before = guide.at !== address && entry.photos[address];
-    const box = make("figure", "story-photo moment"); // "moment" = foto momennya yang tampil
-    const layer = (picture, frame, onlyReference) => {
-      const holder = make("div", "story-layer");
-      const image = make("img");
-      image.alt = "";
-      image.src = picture;
-      const canvas = make("canvas");
-      canvas.width = CANVAS_WIDTH;
-      canvas.height = Math.round(CANVAS_WIDTH / PHOTO_SHAPE);
-      const to = shiftAt(entry.camera, frame);
-      drawEvidence(canvas, {
-        guide, pose: poseBetween(entry.poses, frame), win: windowAt(entry.photoWindow, to, entry.aspect),
-        aspect: entry.aspect, verdict: verdictOf(metric), drawSkeleton,
-        from: shiftAt(entry.camera, guide.at), to, onlyReference,
-      });
-      holder.append(image, canvas);
-      return holder;
-    };
-    if (before) box.append(layer(before, address, true));
-    box.append(layer(now, guide.at, false));
-    if (!before) return box;
-
-    // Tombol Address / momennya di tepi foto. Kalau ditekan, pergantian otomatisnya berhenti. Baru sejak
-    // itu pembaca layar diberi tahu foto mana yang tampil: selama bergantian sendiri itu hanya berisik.
-    const pick = (moment) => {
-      clearTimeout(timer);
-      flip(moment);
-      first.setAttribute("aria-pressed", !moment);
-      second.setAttribute("aria-pressed", moment);
-    };
-    const toggle = make("div", "story-toggle");
-    toggle.setAttribute("role", "group");
-    toggle.setAttribute("aria-label", "Pilih foto");
-    const first = button("", "Address", () => pick(false));
-    const second = button("active", capital(whenOf(metric).replace(/^saat /, "")), () => pick(true));
-    toggle.append(first, second);
-    box.append(toggle);
-    const flip = (moment) => {
-      box.classList.toggle("moment", moment);
-      first.classList.toggle("active", !moment);
-      second.classList.toggle("active", moment);
-    };
-    const loop = (moment) => {
-      flip(moment);
-      timer = setTimeout(() => { if (box.isConnected) loop(!moment); }, moment ? MOMENT_MS : ADDRESS_MS);
-    };
-    if (!calmMotion.matches) loop(true);
-    return box;
+  // Tepat di atas fotonya satu baris saja: angkanya, sependek di foto itu, dan batasnya. Lebih dari itu mendorong
+  // fotonya keluar dari layar HP. Kalimat lengkapnya di bawah fotonya, kalau memang bercerita lebih banyak.
+  // (Kartunya tetap bisa dipakai kalau fotonya tidak ada.)
+  function evidence({ entry, metric, parts = [] }) {
+    const { value, ideal, guide, explain } = metric;
+    const short = guide?.shapes.find(({ type }) => type === "label")?.text ?? value;
+    const numbers = make("p", "story-numbers");
+    numbers.append(make("b", "", keepUnits(short)), keepUnits(` · ideal ${limitOf(ideal)}`));
+    photo = replayPhoto({ entry, metric, hold: held });
+    return [
+      numbers, ...(photo ? [photo.element] : []),
+      make("p", "story-what", keepUnits(words(value) > words(short) + 1 ? `${capital(value)}. ${explain}` : explain)),
+      // Kesalahan LAIN yang ikut dibahas di halaman ini: pinggul yang bergeser terlalu jauh, di halaman pinggul yang
+      // kurang membuka. Poinnya sudah dihitung di "kalau beres", jadi namanya juga harus disebut.
+      ...parts.filter((part) => part.metric.fault !== metric.fault && severity(part.metric.score) === "bad")
+        .map((part) => make("p", "story-what", keepUnits(`Juga: ${part.metric.title}, ${part.metric.value}.`))),
+      button("story-watch", "▶ Lihat di video", () => onWatch(entry, metric)),
+    ];
   }
 
   // ---------- TAB 2: kenapa ----------
@@ -318,11 +329,21 @@ export function storyCard(root, { onWatch, practiceButton }) {
     const { lead } = entry.score;
     const fault = getFault(metric.fault, lead);
     if (!fault) return [make("p", "story-what", metric.explain)];
+    const seen = seenFaults();
     return reasonPanel(fault, {
-      view: entry.detected.angle, lead, metrics: judged,
-      found: faults().map((page) => page.metric.fault),
-      onJump: (name) => go(pages.findIndex((page) => page.metric?.fault === name), { scroll: true }),
+      view: entry.detected.angle, lead, metrics: judged, found: [...seen.keys()], onJump: (name) => seen.get(name)(),
     });
+  }
+
+  // Semua kesalahan yang terlihat di videonya: nama kesalahan → cara membukanya. Punya halaman sendiri? Maka halaman itu.
+  // Menumpang di halaman lain (dada yang kurang berputar, di "Ayunan naik terlalu pendek")? Maka garisnya di video.
+  function seenFaults() {
+    const seen = new Map();
+    for (const { parts } of faults()) {
+      for (const { entry, metric } of parts) seen.set(metric.fault, () => onWatch(entry, metric));
+    }
+    for (const page of faults()) seen.set(page.metric.fault, () => go(pages.indexOf(page), { scroll: true }));
+    return seen;
   }
 
   // ---------- TAB 3: latihan ----------
@@ -333,7 +354,7 @@ export function storyCard(root, { onWatch, practiceButton }) {
   }
 
   return {
-    show, hide,
+    show, play, hide, leave,
     refresh() {
       if (!pages.length) return;
       if (pages[0].test?.refresh() === false) { // ujinya sudah tidak berlaku (lihat storyPage di practice-view.js)

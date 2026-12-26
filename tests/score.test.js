@@ -1,5 +1,6 @@
 // Tes otomatis untuk penilaian swing: score.js, alat ukurnya (measure.js), dan pemeriksaannya
-// (checks-common.js, checks-side.js, checks-front.js).
+// (checks-common.js, checks-side.js, checks-front.js). Ayunan naik dan pinggul dari depan (checks-backswing.js dan
+// checks-hips.js) diuji lebih teliti di front.test.js.
 //
 // Sebagian besar memakai "orang-orangan" BUATAN: kerangka sederhana yang kita karang sendiri,
 // jadi kita tahu persis jawaban yang benar (pegolf kanan atau kidal, lutut lurus atau tidak,
@@ -16,8 +17,9 @@ export default async function run(h, fresh) {
   } = await import("../score.js" + fresh);
   const { detectHanded, sessionHanded, targetSide } = await import("../measure.js" + fresh);
   const { swingPositions } = await import("../positions.js" + fresh);
+  const { findSwings } = await import("../swings.js" + fresh);
   const { moveShapes } = await import("../util.js" + fresh);
-  const { test, expectNear, expectEqual, swingPath, sideFigure, frontFigure, changePoints, mirror, SIDE_TORSO } = h;
+  const { test, expectNear, expectEqual, swingPath, sideFigure, frontFigure, bendArm, changePoints, mirror, SIDE_TORSO } = h;
 
   // Nomor titik tubuh di MediaPipe (yang dipakai tes di file ini).
   const L_SHOULDER = 11, R_SHOULDER = 12, L_WRIST = 15, R_WRIST = 16, L_HIP = 23, R_HIP = 24, L_ANKLE = 27;
@@ -794,6 +796,19 @@ export default async function run(h, fresh) {
     return `tempo ${tempo.value}`;
   });
 
+  test("Slow-motion 2×: swing yang singkat lamanya masih wajar, tetapi pencari swing-nya sudah tahu", () => {
+    const poses = sideFigure(swingPath(2, 22, 1, 7)), phases = findSwingPhases(poses);
+    const slowed = (slow) => scoreSwing(poses, { ...phases, slow }, SIDE).slowMotion;
+    expectEqual("tidak diberi tahu, lalu diberi tahu", `${slowed()}, ${slowed(2)}`, "false, true");
+  });
+
+  test("Videonya habis selagi masih berayun: dikatakan bahwa Finish-nya tidak dinilai", () => {
+    const poses = sideFigure(swingPath()).slice(0, 76), phases = { ...h.expected(), finish: 75 };
+    const said = (finished) => scoreSwing(poses, { ...phases, finished }, { angle: "samping" }).notes.join(" ");
+    expectEqual("Finish-nya terekam", said(true), "");
+    if (!said(false).includes("Finish-nya tidak dinilai")) throw new Error(`catatannya: "${said(false)}"`);
+  });
+
   // Di video slow-motion Top bisa terbaca terlambat. Downswing-nya jadi terlihat singkat, tapi
   // seluruh swing-nya tetap lama. Tanpa patokan itu aplikasi mengira tangannya berhenti
   // beberapa detik di atas (ketahuan di potongan Video 3 yang diperlambat 4×).
@@ -874,20 +889,24 @@ export default async function run(h, fresh) {
 
   // ---------- Dari depan ----------
   // Orang-orangan dari depan (frontFigure di helper.js). Pilihan bawaannya meniru pemain yang
-  // baik: kaki 1,2× bahu, pinggul bergeser 20% bahu ke target saat Impact, bahu miring 8° saat
-  // Address dan 35° saat Impact, kepala setinggi semula, badan menghadap target saat Finish.
+  // baik: kaki 1,2× bahu, dada berputar 90° saat naik dengan lengan depan yang lurus, pinggul bergeser 20% bahu
+  // ke target saat Impact lalu terus membuka, bahu miring 8° saat Address dan 35° saat Impact, kepala setinggi
+  // semula, badan menghadap target saat Finish.
   test("Dari depan: swing buatan yang baik mendapat 100, tanpa masalah utama", () => {
     const score = front();
     expectEqual("kesalahan", faults(score).map((m) => `${m.title} ${m.score}`).join(", "), "");
     expectEqual("skor", score.total, 100);
     expectEqual("masalah utama", mainIssue(score.metrics), null);
     for (const name of [
+      "Punggung tidak condong ke target saat Address", "Lengan depan lurus saat Takeaway",
+      "Lengan depan lurus saat setengah backswing", "Pinggul tidak maju ke target saat naik",
+      "Dada berputar cukup saat naik", "Panjang ayunan naik",
       "Tinggi badan terjaga saat Top", "Badan atas tidak condong ke target saat Top",
-      "Kepala tidak naik saat Impact", "Kepala tidak maju ke target saat Impact",
+      "Pinggul memimpin saat turun", "Kepala tidak naik saat Impact", "Kepala tidak maju ke target saat Impact",
       "Bahu belakang lebih rendah saat Impact", "Pinggul bergeser ke arah target saat Impact",
-      "Badan berputar penuh sampai Finish",
+      "Pinggul terus membuka sesudah Impact", "Badan berputar penuh sampai Finish",
     ]) {
-      if (!named(score, name)) throw new Error(`"${name}" tidak dinilai`);
+      expectEqual(`"${name}"`, named(score, name)?.score, 100);
     }
     // Gerak kepala dari depan dinilai oleh ukuran-ukuran kepala di atas, bukan ukuran umum ini.
     if (named(score, "Kepala stabil (Address → Impact)")) throw new Error("kepala dinilai dua kali");
@@ -909,17 +928,27 @@ export default async function run(h, fresh) {
   const FRONT_FAULTS = [
     ["kaki-rapat", "Kaki terlalu rapat", { stance: 0.7 }],
     ["kaki-lebar", "Kaki terlalu lebar", { stance: 2.2, finish: 0.6 }],
+    ["condong-address", "Badan condong ke target saat Address", { spine: 12 }],
+    ["lengan-menekuk", "Lengan kanan menekuk saat Takeaway", { bend: 60 }],
+    // Pinggulnya sudah maju selagi naik, dan dari sana tetap mendorong saat turun.
+    ["pinggul-ke-target", "Pinggul maju ke target saat naik", { drift: 0.15, sway: -0.15, shift: 0.42, stance: 1.6, late: -3 }],
+    ["dada-kurang-putar", "Dada kurang berputar saat naik", { chest: 30 }],
+    ["naik-terlalu-jauh", "Ayunan naik terlalu jauh", { hands: 187 }],
+    ["naik-terlalu-pendek", "Ayunan naik terlalu pendek", { hands: 82 }],
     ["reverse-pivot", "Kepala bergeser ke target saat Top", { head: 0.3 }],
-    ["kepala-sway", "Kepala bergeser menjauhi target", { head: -0.5 }],
-    ["badan-berdiri", "Badan ikut berdiri saat Top", { stand: 0.16 }], // seperti video uji dari depan
+    ["kepala-sway", "Kepala bergeser menjauhi target", { head: -0.65 }],
+    ["badan-berdiri", "Badan ikut berdiri saat Top", { stand: 0.2 }],
     ["condong-target", "Badan condong ke target saat Top", { lean: 10 }],
     ["sway", "Pinggul bergeser menjauhi target", { sway: 0.4, lean: -14 }], // bahunya ikut bergeser
-    ["kepala-naik", "Kepala naik saat Impact", { lift: 0.1 }],
+    ["kepala-naik", "Kepala naik saat Impact", { lift: 0.13 }],
     ["kepala-maju", "Kepala maju ke target saat Impact", { ahead: 0.35 }],
-    ["bahu-rata", "Bahu rata saat Impact", { tilt: 6 }],               // seperti video uji dari depan
+    ["bahu-rata", "Bahu kurang miring saat Impact", { tilt: 6 }],
     ["badan-miring", "Badan terlalu miring saat Impact", { tilt: 80 }],
+    // Pinggulnya diam sampai setengah downswing, lalu masih sempat maju. Kalau tidak pernah maju, dua ukuran menemukannya.
+    ["berat-tertinggal", "Pinggul tidak memimpin saat turun", { drift: 0, late: 7 }],
+    ["berat-tertinggal", "Pinggul kurang maju ke target saat Impact", { shift: -0.1 }],
     ["pinggul-geser", "Pinggul bergeser terlalu jauh", { shift: 0.57, finish: 0.1 }],
-    ["berat-tertinggal", "Berat badan tertinggal saat Impact", { shift: -0.1 }],
+    ["pinggul-tertutup", "Pinggul kurang membuka sesudah Impact", { open: 0 }],
     ["putaran-berhenti", "Badan berhenti berputar sebelum Finish", { turn: 45 }],
     ["finish-belakang", "Berat badan tertinggal saat Finish", { finish: -0.6 }],
   ];
@@ -927,26 +956,20 @@ export default async function run(h, fresh) {
     test(`Dari depan: "${title}" terdeteksi, dan hanya itu`, () => {
       const score = front(options);
       const found = faults(score);
-      expectEqual("kesalahan", found.map((m) => `${m.fault}: ${m.title}`).join(", "), `${fault}: ${title}`);
-      const [m] = found;
-      expectEqual("masalah utama", mainIssue(score.metrics), m);
-      if (!(m.penalty > 0)) throw new Error("tidak memotong skor");
+      expectEqual("kesalahan", [...new Set(found.map((m) => m.fault))].join(", "), fault);
+      const main = mainIssue(score.metrics);
+      expectEqual("masalah utama", main.title, title);
+      if (!(main.penalty > 0)) throw new Error("tidak memotong skor");
       expectEqual("skor", score.total, expectedTotal(score.metrics));
-      return `${m.value} → nilai ${m.score}`;
+      return `${main.value} → nilai ${main.score}`;
     });
   }
 
-  // Kerangka yang sikunya ditekuk `bend` derajat (0 = lurus). `arm` = nomor [bahu, siku, tangan]. Orang-orangan
-  // dari depan kidal, jadi lengan depannya yang kanan.
-  const bendArm = (pose, bend, [shoulder, elbow, wrist] = [12, 14, 16]) => {
-    const a = pose[shoulder], b = pose[wrist], out = Math.tan((bend * Math.PI) / 360) / 2;
-    const next = pose.slice();
-    next[elbow] = { ...pose[elbow], x: (a.x + b.x) / 2 - (b.y - a.y) * out, y: (a.y + b.y) / 2 + (b.x - a.x) * out };
-    return next;
-  };
-  // Siku depan yang menekuk makin dalam sesudah frame `from` (71 = Impact), dan tetap terlipat sampai
-  // Finish. `bend` = tekukannya 6 frame kemudian, dalam derajat.
-  const foldLeadArm = (poses, bend, from = 71) => poses.map((pose, i) => bendArm(pose, bend * clamp((i - from) / 6)));
+  // Siku depan yang menekuk makin dalam sesudah frame `from`, dan tetap terlipat sampai Finish. `bend` = tekukannya
+  // `over` frame kemudian, dalam derajat.
+  const foldLeadArm = (poses, bend, from, over = 6) => poses.map((pose, i) => bendArm(pose, bend * clamp((i - from) / over)));
+  // Chicken wing: sikunya terlipat selagi melewati bola (Impact di frame 71). Yang dilihat dua frame pertama sesudahnya.
+  const chickenWing = (poses, bend) => foldLeadArm(poses, bend, 70, 2);
 
   bothHands("Dari depan: pinggul yang bergeser KE ARAH target saat Top tidak disebut menjauhinya", (rate) => {
     // Dulu nilainya mendadak 0 kalau bergesernya lebih dari selebar bahu: "Pinggul bergeser menjauhi target:
@@ -962,10 +985,10 @@ export default async function run(h, fresh) {
     // bernilai 100, sejauh apa pun. Dulu namanya menjanjikan lebih daripada yang diukur: "Kepala di tempat saat
     // Impact", "Pinggul di tempat sampai Top", dan "Badan tidak condong saat Top".
     for (const [move, name, want] of [
-      [{ ahead: -0.5 }, "Kepala tidak maju ke target saat Impact",
-        /^Kepala tidak maju ke target saat Impact: bergeser kira-kira 1\d cm menjauhi target$/],
+      [{ ahead: -0.25 }, "Kepala tidak maju ke target saat Impact",
+        /^Kepala tidak maju ke target saat Impact: bergeser kira-kira [56] cm menjauhi target$/],
       [{ sway: -0.5 }, "Pinggul tidak bergeser ke belakang saat backswing",
-        /^Pinggul tidak sway sampai Top: bergeser kira-kira 1\d cm ke arah target$/],
+        /^Pinggul tidak sway sampai Top: tidak menjauhi target$/],
       [{ lean: -20 }, "Badan atas tidak condong ke target saat Top",
         /^Badan tidak condong ke target saat Top: \d\d° lebih menjauhi target daripada saat Address$/],
     ]) {
@@ -975,14 +998,56 @@ export default async function run(h, fresh) {
     }
   });
 
+  bothHands("Dari depan: kepala yang mundur jauh saat Impact tidak disalahkan, tetapi juga tidak dipuji", (rate) => {
+    const NAME = "Kepala tidak maju ke target saat Impact";
+    const list = (ahead) => {
+      const { metrics, unlisted } = rate(frontFigure(swingPath(), { ahead }), FRONT);
+      return metrics.some((m) => m.name === NAME) ? "di daftarnya" : `diam, ${unlisted.find((m) => m.name === NAME)?.score}`;
+    };
+    // 7 cm = 0,19 panjang badan = 0,3 lebar bahu pegolf contohnya.
+    expectEqual("mundur 0,28, 0,33, dan 0,5 lebar bahu", [-0.28, -0.33, -0.5].map(list).join(" | "), "di daftarnya | diam, 100 | diam, 100");
+  });
+
+  bothHands("Dari depan: siku depan yang terbaca di wajah saat Top tidak disalahkan dan tidak dipuji", (rate) => {
+    const NAME = "Lengan depan lurus saat Top", poses = frontFigure(swingPath()), top = findSwingPhases(poses).top;
+    // Siku depannya (14) dipindah ke `far` panjang badan dari hidungnya, ke arah belakang. Tangannya tetap.
+    const said = (far, wrist) => {
+      const { metrics, unlisted } = rate(poses.map((pose, i) => (i < top - 9 || i > top + 3 ? pose : changePoints([pose], (p, id) => (
+        id === 14 ? { ...p, x: pose[0].x + far * h.FRONT_TORSO, y: pose[0].y } : id === 16 && wrist ? { ...p, ...wrist(pose) } : p))[0])), FRONT);
+      const listed = metrics.find((m) => m.name === NAME), quiet = unlisted.find((m) => m.name === NAME);
+      return listed ? `tampil ${listed.score}` : quiet ? `diam ${quiet.score}` : "tidak dinilai";
+    };
+    // Tangannya di garis lurus dari bahu lewat siku itu, atau kembali ke bahunya.
+    const straight = (far) => (pose) => ({ x: 2 * (pose[0].x + far * h.FRONT_TORSO) - pose[12].x, y: 2 * pose[0].y - pose[12].y });
+    const folded = (pose) => ({ x: pose[12].x + 0.01, y: pose[12].y });
+    expectEqual("lurus, sikunya di wajah lalu jauh darinya", [0.1, 0.5].map((far) => said(far, straight(far))).join(" | "), "diam 100 | tampil 100");
+    expectEqual("menekuk, sikunya di wajah lalu jauh darinya", [0.1, 0.5].map((far) => said(far, folded)).join(" | "), "tidak dinilai | tampil 0");
+  });
+
+  bothHands("Dari depan: pinggul yang sudah melewati kaki depan saat Finish bukan berat badan yang tertinggal", (rate) => {
+    const weight = (finish) => named(rate(frontFigure(swingPath(), { finish }), FRONT), "Berat badan di kaki depan saat Finish");
+    expectEqual("jauh melewatinya", `${weight(1.6).score}, ${weight(1.6).value.startsWith("pinggul tepat di atas kaki")}`, "100, true");
+    if (!(weight(-0.4).score < 70)) throw new Error(`yang tertinggal tidak ditemukan: ${weight(-0.4).score}`);
+  });
+
   test("Dari depan: siku depan yang cepat terlipat sesudah Impact (chicken wing) ditemukan", () => {
-    const arm = (bend) => analyzeFront(foldLeadArm(frontFigure(swingPath()), bend))
+    const arm = (bend) => analyzeFront(chickenWing(frontFigure(swingPath()), bend))
       .metrics.find((m) => m.name === "Lengan depan lurus setelah Impact");
     const straight = arm(0), folded = arm(90);
     expectEqual("lengan lurus", straight?.score, 100);
     if (!(folded?.score < 70)) throw new Error(`chicken wing tidak ditemukan: ${folded ? folded.score : "dilewati"}`);
     expectEqual("nama kesalahannya", folded.fault, "chicken-wing");
     return `${folded.value}, nilai ${folded.score}`;
+  });
+
+  test("Slow-motion dari depan: siku yang terlipat sesudah Impact tetap ditemukan", () => {
+    return [1, 2, 4, 8].map((slow) => {
+      const straight = frontFigure(swingPath(slow)), [phases] = findSwings(straight).swings;
+      const poses = foldLeadArm(straight, 90, phases.impact, 3 * slow); // sikunya mulai terlipat tepat di Impact
+      const { score } = named(scoreSwing(poses, phases, FRONT, 1), "Lengan depan lurus setelah Impact");
+      if (!(score < 70)) throw new Error(`${slow}× lebih lambat: chicken wing tidak ditemukan, nilainya ${score}`);
+      return `${slow}×: ${Math.round(score)}`;
+    }).join(", ");
   });
 
   test("Dari depan: lengan depan yang menekuk saat Top ditemukan, dan potongannya setengah", () => {
@@ -1007,8 +1072,8 @@ export default async function run(h, fresh) {
     expectEqual("bolak-balik", read((i) => (i % 2 ? 60 : 0)), undefined);
     expectEqual("bolak-balik, di Top tertekuk", read((i) => (i % 2 ? 0 : 60)), undefined);
     // Makin menekuk sampai Top itu kesalahan yang dicari. Nilai tengahnya di frame 59: 5° per frame sejak
-    // frame 45 = 70°, jadi sudutnya 110° dan nilainya habis.
-    expectEqual("terus menekuk", read((i) => 5 * Math.max(0, Math.min(18, i - 45))), 0);
+    // frame 45 = 70°, jadi sudutnya 110° dan nilainya (110 − 100) ÷ 30.
+    expectEqual("terus menekuk", read((i) => 5 * Math.max(0, Math.min(18, i - 45))), 33);
   });
 
   test("Dari samping: kepala yang bergeser menyebut ke mana", () => {
@@ -1069,7 +1134,7 @@ export default async function run(h, fresh) {
     // idealnya, dan sesaat sesudah nilainya turun di bawah 85 sudah di luarnya.
     const read = (text) => (text.match(/\d+(,\d+)?/g) ?? []).map((n) => Number(n.replace(",", ".")));
     const most = (n, [limit]) => n <= limit, least = (n, [limit]) => n >= limit;
-    const between = (n, [low, high]) => n >= low && n <= high;
+    const between = (n, [low, high = Infinity]) => n >= low && n <= high; // "5 cm atau lebih" tidak punya batas atas
     const seenFrom = { samping: sideFigure(swingPath()), depan: frontFigure(swingPath()) };
     const phasesOf = { samping: findSwingPhases(seenFrom.samping), depan: findSwingPhases(seenFrom.depan) };
     const byside = (key) => (x) => sideFigure(swingPath(), { [key]: x });
@@ -1089,12 +1154,17 @@ export default async function run(h, fresh) {
       [HANDS, "samping", (x) => sideFigure(handsOn({ inward: 0.3, outward: x })), -0.3, 0.4, most],
       ["Lebar kaki saat Address", "depan", byfront("stance"), 1.2, 0.5, between],
       ["Lebar kaki saat Address", "depan", byfront("stance"), 1.2, 2.4, between],
-      ["Kepala saat backswing", "depan", byfront("head"), 0, -0.7, most],
+      ["Lengan depan lurus saat Takeaway", "depan", byfront("bend"), 0, 60, least],
+      ["Lengan depan lurus saat setengah backswing", "depan", byfront("bend"), 0, 60, least],
+      ["Pinggul tidak maju ke target saat naik", "depan", byfront("drift"), -0.1, 0.4, most],
+      ["Dada berputar cukup saat naik", "depan", byfront("chest"), 90, 20, least],
+      ["Pinggul memimpin saat turun", "depan", byfront("late"), 0, 8, least],
+      ["Kepala saat backswing", "depan", byfront("head"), 0, -0.8, most],
       ["Kepala saat backswing", "depan", byfront("head"), 0, 0.45, (n, [, toTarget]) => n <= toTarget],
-      ["Tinggi badan terjaga saat Top", "depan", byfront("stand"), 0, 0.2, most],
+      ["Tinggi badan terjaga saat Top", "depan", byfront("stand"), 0, 0.28, most],
       ["Badan atas tidak condong ke target saat Top", "depan", byfront("lean"), 0, 18, most],
       ["Pinggul tidak bergeser ke belakang saat backswing", "depan", byfront("sway"), 0, 0.5, most],
-      ["Kepala tidak naik saat Impact", "depan", byfront("lift"), 0, 0.15, most],
+      ["Kepala tidak naik saat Impact", "depan", byfront("lift"), 0, 0.21, most],
       ["Kepala tidak maju ke target saat Impact", "depan", byfront("ahead"), 0, 0.5, most],
       ["Bahu belakang lebih rendah saat Impact", "depan", byfront("tilt"), 35, -10, between],
       ["Bahu belakang lebih rendah saat Impact", "depan", byfront("tilt"), 35, 80, between],
@@ -1102,9 +1172,13 @@ export default async function run(h, fresh) {
       ["Pinggul bergeser ke arah target saat Impact", "depan", byfront("shift"), 0.2, 0.7, between],
       ["Berat badan di kaki depan saat Finish", "depan", byfront("finish"), 0.3, -0.4, most],
       ["Lengan depan lurus saat Top", "depan", (x) => foldLeadArm(seenFrom.depan, x, 45), 0, 90, least],
-      ["Lengan depan lurus setelah Impact", "depan", (x) => foldLeadArm(seenFrom.depan, x), 0, 90, least],
+      ["Lengan depan lurus setelah Impact", "depan", (x) => chickenWing(seenFrom.depan, x), 0, 90, least],
     ]) {
-      const rated = (x) => named(scoreSwing(figure(x), phasesOf[angle], { angle }, 1), name);
+      // Yang bagus kadang tidak ditampilkan (onlyWrong), tetapi angkanya tetap harus cocok dengan idealnya.
+      const rated = (x) => {
+        const { metrics, unlisted } = scoreSwing(figure(x), phasesOf[angle], { angle }, 1);
+        return [...metrics, ...unlisted].find((m) => m.name === name);
+      };
       // Dua contoh yang mengapit tempat nilainya turun di bawah `score`, dicari dengan membelah dua.
       const around = (score) => {
         let above = good, below = wrong;
@@ -1124,7 +1198,7 @@ export default async function run(h, fresh) {
     for (const [m, way] of [
       [named(handsScore({ outward: -0.4 }), HANDS), "lebih ke luar"],
       [named(front({ sway: -0.5 }), "Pinggul tidak bergeser ke belakang saat backswing"), "menjauhi target"],
-      [named(front({ ahead: -0.5 }), "Kepala tidak maju ke target saat Impact"), "ke arah target"],
+      [named(front({ ahead: -0.25 }), "Kepala tidak maju ke target saat Impact"), "ke arah target"],
       [named(front({ shift: -0.2 }), "Pinggul bergeser ke arah target saat Impact"), "ke arah target"],
     ]) expectEqual(`${m.value}, ideal ${m.ideal}: arahnya disebut`, m.ideal.includes(way), true);
   });
@@ -1253,7 +1327,7 @@ export default async function run(h, fresh) {
       [70, "92 hampir menghadap target"],         // (0,85 − 0,342) ÷ 0,55
       [65, "78 hampir menghadap target"],         // (0,85 − 0,423) ÷ 0,55
       [60, "64 masih setengah menghadap kamera"], // (0,85 − 0,5) ÷ 0,55
-      [45, "26 masih menghadap kamera"],          // (0,85 − 0,707) ÷ 0,55
+      [45, "26 masih setengah menghadap kamera"], // (0,85 − 0,707) ÷ 0,55
       [20, "0 masih menghadap kamera"],
     ]) {
       const m = named(front({ turn }), NAME);
@@ -1276,10 +1350,18 @@ export default async function run(h, fresh) {
     const mentions = (figure) => named(analyzeFront(figure), NAME).tip.includes("tumit kiri terangkat");
     expectEqual("tumit menempel, disebut", mentions(poses), true);
     expectEqual("tumit sudah terangkat, tidak disebut", mentions(lifted), false);
-    // Setengah ayunan memang berhenti lebih awal, jadi putarannya tidak dinilai.
+    // Setengah ayunan memang berhenti lebih awal, jadi batasnya lebih longgar: 100 sampai 0,45, dan habis di 1.
     const part = (p, axis) => h.ADDRESS[axis] + (p[axis] - h.ADDRESS[axis]) * 0.55;
     const short = swingPath().map((p) => ({ x: part(p, "x"), y: part(p, "y") }));
-    expectEqual("setengah ayunan", named(analyzeFront(frontFigure(short, { turn: 0 })), NAME), undefined);
+    for (const [turn, want] of [
+      [65, "100 hampir menghadap target"],
+      [60, "91 hampir menghadap target"], // (1 − 0,5) ÷ 0,55
+      [45, "53 masih setengah menghadap kamera"], // (1 − 0,707) ÷ 0,55
+      [0, "0 masih menghadap kamera"],
+    ]) {
+      const m = named(analyzeFront(frontFigure(short, { turn })), NAME);
+      expectEqual(`setengah ayunan, berputar ${turn}°`, `${m.score} ${m.value}`, want);
+    }
   });
 
   test("Dari depan: pinggul yang melewati kaki depan disebut di nilainya", () => {
@@ -1298,23 +1380,25 @@ export default async function run(h, fresh) {
     return `${hip.value}; kaki rapat: ${narrow.value}, ideal ${narrow.ideal}`;
   });
 
-  test("Dari depan: swing seperti video uji → skor rendah, masalah utamanya badan yang berdiri sejak Top", () => {
-    // Angka-angka hasil pengukuran sebuah video uji dari depan. Lengan depan yang ditekuk (overswing) tidak bisa
-    // ditiru orang-orangan ini, jadi skornya lebih tinggi daripada di video aslinya.
-    const score = front({ shift: 0.57, finish: 0.1, stand: 0.16, lift: 0.07, lean: 2.6, tilt: 6 });
-    // Bahunya 2° lebih rata daripada saat Address (6° dan 8°): (−2 + 10) ÷ 22 = 36. Sepertiga nilainya dari
-    // punggungnya, dan itu 100: pinggulnya jauh di depan, jadi punggungnya condong menjauhi target.
-    const flat = Math.round(((-2 + 10) / 22) * 100 * (2 / 3) + 100 / 3);
-    expectEqual("nilai bahunya", named(score, "Bahu belakang lebih rendah saat Impact").score, flat); // 58
-    // Pinggulnya memotong paling banyak (17), dan dulu itu masalah utamanya. Badan yang berdiri memotong 12,
-    // lebih dari 60%-nya, dan terjadi lebih awal: saat Top.
+  test("Dari depan: swing seperti video uji → skor rendah, masalah utamanya ayunan naik yang terlalu jauh", () => {
+    // Angka-angka hasil pengukuran sebuah video uji dari depan: tangan sampai di atas kepala dan lengan depannya
+    // menekuk 58°, badan berdiri, lalu pinggulnya meluncur jauh ke target tanpa cukup membuka.
+    const score = front({
+      spine: 10, hands: 179, bendTop: 58, stand: 0.2, lift: 0.09, tilt: 10, shift: 0.5, finish: 0.1, open: 28,
+    });
     const wrong = faultList(score.metrics).filter((g) => g.wrong);
+    // Pinggulnya memotong paling banyak. Tetapi ayunan naiknya memotong lebih dari 60%-nya, dan terjadi lebih awal.
+    // Tangannya (190 − 179) ÷ 25 = 44, memotong 8. Lengannya diam: di Top siku pegolf ini terbaca di wajahnya.
+    // Pinggul yang meluncur dan yang tidak cukup membuka juga satu kesalahan, dan yang paling jelek yang dihitung:
+    // lebarnya cos 28° = 0,88, jadi (0,93 − 0,88) ÷ 0,22 = 20 memotong 13. Meluncurnya sendiri 22.
     expectEqual("urutan", wrong.map((g) => `${g.metric.fault} ${g.penalty}`).join(", "),
-      `badan-berdiri 12, pinggul-geser 17, bahu-rata ${Math.round((85 - flat) * 0.2)}, kepala-naik 4`);
+      "naik-terlalu-jauh 8, pinggul-tertutup 13, badan-berdiri 8, condong-address 5, kepala-naik 4");
+    expectEqual("pinggulnya satu baris", wrong[1].parts.length, 2);
     expectEqual("Fokus latihan", focusList(score.metrics).join(" | "),
-      "Badan ikut berdiri saat Top | Pinggul bergeser terlalu jauh | Bahu rata saat Impact");
-    expectEqual("skor", score.total, expectedTotal(score.metrics));
-    if (!(score.total >= 40 && score.total <= 70)) throw new Error(`skor ${score.total} di luar 40–70`);
+      "Ayunan naik terlalu jauh | Pinggul kurang membuka sesudah Impact | Badan ikut berdiri saat Top");
+    expectEqual("skor, setiap baris dihitung sekali", score.total,
+      scoreFromCut(faultList(score.metrics).reduce((sum, g) => sum + g.penalty, 0)));
+    if (!(score.total >= 35 && score.total <= 60)) throw new Error(`skor ${score.total} di luar 35–60`);
     return `skor ${score.total}: ` + faults(score).map((m) => `${m.title} ${m.score} (−${m.penalty})`).join(", ");
   });
 
@@ -1332,7 +1416,7 @@ export default async function run(h, fresh) {
     // Badan yang berdiri saat Top: punggungnya terlihat dari samping, kepalanya yang naik dari depan. (Garis
     // bahunya ikut berputar 16° dan menjadi datar. Jadi bahunya dibuat 16° lebih miring, 25 + 16.)
     const bySide = rate(sideFigure(swingPath(), { standTop: 16, shoulders: 41 })); // (22 − 16) ÷ 14 = 43 → dipotong 8
-    const byFront = rate(frontFigure(swingPath(), { stand: 0.16 }), FRONT); // (0,2 − 0,16) ÷ 0,15 = 27 → 12
+    const byFront = rate(frontFigure(swingPath(), { stand: 0.235 }), FRONT); // (0,28 − 0,235) ÷ 0,18 = 25 → 12
     const row = ({ metrics }) => faultList(metrics).find((g) => g.metric.fault === "badan-berdiri");
     expectEqual("potongan di setiap video", `${row(bySide).penalty} dan ${row(byFront).penalty}`, "8 dan 12");
     const merged = { metrics: mergeMetrics([bySide, byFront]) };
@@ -1354,10 +1438,10 @@ export default async function run(h, fresh) {
     const byFront = (up, ahead = 0) => rate(frontFigure(swingPath(), { lift: up, ahead }), FRONT);
     const heads = (metrics) => faultList(metrics).filter((g) => g.metric.fault.startsWith("kepala"))
       .map((g) => `${g.metric.title}: ${g.parts.length} ukuran −${g.penalty}`).join(", ");
-    // Dari samping: (0,35 − naiknya) ÷ 0,25. Dari depan: (0,15 − naiknya) ÷ 0,12, jadi 30% sudah 0.
+    // Dari samping: (0,35 − naiknya) ÷ 0,25. Dari depan: (0,21 − naiknya) ÷ 0,155, jadi 30% sudah 0.
     for (const [side, front, expected, cut] of [
-      [0.3, 0.3, "Kepala naik saat Impact: 2 ukuran −17", 17],     // 13 dan 17
-      [0.3, 0.1, "Kepala bergeser saat Impact: 2 ukuran −13", 13], // 13 dan 9
+      [0.3, 0.3, "Kepala naik saat Impact: 2 ukuran −17", 17],      // 13 dan 17
+      [0.3, 0.14, "Kepala bergeser saat Impact: 2 ukuran −13", 13], // 13 dan 8
     ]) {
       for (const videos of [[bySide(side), byFront(front)], [byFront(front), bySide(side)]]) {
         const what = `samping ${side}, depan ${front}`;
@@ -1367,7 +1451,7 @@ export default async function run(h, fresh) {
       }
     }
     // Maju ke target adalah gerak yang lain. Itu tidak terlihat dari samping, jadi tetap dihitung sendiri.
-    expectEqual("naik dan maju", faultList(byFront(0.3, 0.5).metrics).map((g) => `${g.metric.fault} ${g.penalty}`).join(", "),
+    expectEqual("naik dan maju", faultList(byFront(0.3, 0.6).metrics).map((g) => `${g.metric.fault} ${g.penalty}`).join(", "),
       "kepala-naik 17, kepala-maju 17");
   });
 
@@ -1424,7 +1508,8 @@ export default async function run(h, fresh) {
     expectEqual("semua tampak lurus", arm(straight, straight), "tidak ada");
     const front = rate(frontFigure(swingPath()).map((pose) => bendArm(pose, 72)), FRONT);
     expectEqual("hanya terlihat dari depan", arm(front, straight), arm(front));
-    expectEqual("dari depan dan dari samping", arm(front, bent, straight), "2 dari 3, nilai 33, −8.666666666666666");
+    // Dari depan batasnya lebih longgar dan bobotnya setengah: (108 − 100) ÷ 30 = 27 → 6. Jadi (6 + 17 + 0) ÷ 3.
+    expectEqual("dari depan dan dari samping", arm(front, bent, straight), `2 dari 3, nilai 42, −${23 / 3}`);
   });
 
   test("Skor gabungan: dari dua sudut kamera, kesalahan yang sama mendapat skor video yang terburuk", () => {
@@ -1682,7 +1767,8 @@ export default async function run(h, fresh) {
     const address = body(0.06, { x: 0.5, y: 0.62 });
     const top = body(0.015, { x: 0.5 + handsGo * away, y: 0.2 }, low);
     const poses = [...Array(10).fill(address), ...Array(10).fill(top)];
-    return { ...detectHanded(poses, { address: 4, top: 15 }, 1), target: targetSide(address, top, 0.22), away: handsGo };
+    const phases = { address: 4, top: 15 };
+    return { ...detectHanded(poses, phases, 1), target: targetSide({ poses, phases, aspect: 1, address, top, torso: 0.22 }), away: handsGo };
   }
   for (const facing of ["depan", "belakang"]) {
     for (const handed of ["kanan", "kidal"]) {

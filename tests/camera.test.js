@@ -170,8 +170,15 @@ export default async function run(h, fresh) {
   });
   const shapeAt = (i) => boxShape(box(i));
 
+  // Mulai frame 20 gambarnya adegan lain sama sekali.
+  const cut = views.map((view, i) => (view && i >= 20 ? toImage(paint(other, i, 0)) : view));
+  const empty = views.map((view, i) => (i === ANCHOR ? undefined : view));
+  let pauses = 0;
+  const whole = await trackCamera(views, W, H, shapeAt, 0, FRAMES - 1, ANCHOR, () => { pauses++; });
+  const [torn, none] = [await trackCamera(cut, W, H, shapeAt, 0, FRAMES - 1, ANCHOR), await trackCamera(empty, W, H, shapeAt, 0, FRAMES - 1, ANCHOR)];
+
   test("Kamera: jejak goyangan dan putaran kamera diikuti dari frame ke frame", () => {
-    const track = trackCamera(views, W, H, shapeAt, 0, FRAMES - 1, ANCHOR);
+    const track = whole;
     // Pengukurannya lancar sampai ujung, jadi seluruh bagian yang diminta diketahui.
     expectEqual("awal bagian yang diketahui", track.from, 0);
     expectEqual("akhir bagian yang diketahui", track.to, FRAMES - 1);
@@ -192,18 +199,18 @@ export default async function run(h, fresh) {
   });
 
   test("Kamera: berhenti mengukur kalau gambarnya berganti (tidak menebak)", () => {
-    // Mulai frame 20 gambarnya adegan lain sama sekali.
-    const cut = views.map((view, i) => (view && i >= 20 ? toImage(paint(other, i, 0)) : view));
-    const track = trackCamera(cut, W, H, shapeAt, 0, FRAMES - 1, ANCHOR);
-    expectEqual("akhir bagian yang diketahui", track.to, 19);
-    expectEqual("frame 25 (adegan lain)", track.shifts[25], undefined);
+    expectEqual("akhir bagian yang diketahui", torn.to, 19);
+    expectEqual("frame 25 (adegan lain)", torn.shifts[25], undefined);
   });
 
   test("Kamera: tanpa gambar di frame patokan, tidak ada yang diukur", () => {
-    const empty = views.map((view, i) => (i === ANCHOR ? undefined : view));
-    const track = trackCamera(empty, W, H, shapeAt, 0, FRAMES - 1, ANCHOR);
-    expectEqual("from", track.from, -1);
-    expectEqual("to", track.to, -1);
+    expectEqual("from", none.from, -1);
+    expectEqual("to", none.to, -1);
+  });
+
+  test("Kamera: hitungannya dipotong-potong, supaya halamannya tidak membeku", () => {
+    const pictures = views.filter(Boolean).length;
+    expectEqual(`jeda di antara ${pictures} gambar`, pauses >= Math.floor(pictures / 10), true);
   });
 
   // ---------- Bentuk badan pemain ----------

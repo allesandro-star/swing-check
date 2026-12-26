@@ -9,7 +9,7 @@
 //
 // Semua bunyinya dibuat di HP (Web Audio), tanpa berkas suara yang harus diunduh.
 
-import { PRO_DOWN } from "./tempo.js?v=36";
+import { PRO_DOWN } from "./tempo.js?v=38";
 
 export const RATIO = 3; // naik tiga kali lebih lama daripada turun (patokannya di tempo.js)
 const USUAL = { back: 0.84, down: 0.28 };      // kalau irama pemainnya sendiri tidak diketahui

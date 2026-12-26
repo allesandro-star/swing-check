@@ -3,8 +3,8 @@
 // Bentuk dan warnanya sama dengan pegolf hijau di golfer.js. Bedanya: di sini setiap bagian badan punya jarak.
 // Yang jauh digambar lebih dulu dan lebih gelap, yang dekat menutupinya dan lebih terang.
 // Yang mengatur momen dan arahnya turn-view.js. (Satuan dan arah x, y, z: lihat space.js.)
-import { guideColor } from "./guide-view.js?v=36";
-import { SANS, clamp } from "./util.js?v=36";
+import { guideColor } from "./guide-view.js?v=38";
+import { SANS, clamp } from "./util.js?v=38";
 
 // Warna sebagai [merah, hijau, biru], supaya bisa dicampur.
 const TOP = [74, 157, 122], BOTTOM = [38, 94, 69];   // badan: dari kepala ke kaki

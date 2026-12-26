@@ -3,12 +3,12 @@
 //   Tangan saat Takeaway sengaja TIDAK dinilai sendiri: di gambar, "ke dalam" dan "ke luar"-nya lebih
 // ditentukan letak HP daripada gerakan pemainnya, dan stiknya tidak terbaca AI.
 // `swing` = semua yang sudah dihitung score.js tentang satu ayunan (lihat scoreSwing di sana).
-import { L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP } from "./util.js?v=36";
+import { L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP } from "./util.js?v=38";
 import {
   GOOD_SCORE, WORK_SCORE, mid, dist, rangeScore, sideLean, clearLegs, kneeFlex, jointFlex, handPaths, seatForward,
-} from "./measure.js?v=36";
-import { line, dot, trail, band, wedge, outline, label, round4 } from "./guide-shapes.js?v=36";
-import { swingPositions } from "./positions.js?v=36";
+} from "./measure.js?v=38";
+import { line, dot, trail, band, wedge, outline, label, round4 } from "./guide-shapes.js?v=38";
+import { swingPositions } from "./positions.js?v=38";
 
 // Label untuk dua ukuran early extension (lihat penjelasan SKOR di score.js).
 const HALF_WEIGHT_TAG = "Dihitung setengah: badan berdiri dan pinggul maju adalah satu kesalahan";
@@ -239,7 +239,7 @@ export function sideChecks(swing) {
       name: "Kemiringan bahu saat Top",
       short: slope > high ? "Bahu terlalu curam" : "Bahu terlalu datar",
       // "Bahu berputar terlalu datar: 21°" terbaca seperti besar putarannya, jadi disebut miringnya.
-      value: `miring ${Math.round(slope)}°`,
+      value: `miring ${Math.abs(Math.round(slope))}°${Math.round(slope) < 0 ? " ke arah sebaliknya" : ""}`,
       ideal: `${low}°–${high}°`,
       score: rangeScore(slope, low, high, low - 18, high + 23),
       phase: "top",
@@ -264,7 +264,7 @@ export function sideChecks(swing) {
           ),
           line(P(farBall), P({ x: farBall.x + towardBall * shouldersT * 1.4, y: farBall.y }), "ref"),
           line(P(farBall), P(end), "now"),
-          label(P(end), `${Math.round(slope)}°`, [towardBall, 0.5]),
+          label(P(end), `${Math.abs(Math.round(slope))}°`, [towardBall, 0.5]),
         ],
       },
     });

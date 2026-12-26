@@ -6,8 +6,8 @@
 //
 // Arah dan satuan sama dengan ball-flight.js: x ke kanan, y ke atas, z menjauh ke arah lubang (meter).
 // Kapan apa yang tampil diatur oleh hero.js; file ini hanya menggambarnya.
-import { TEE } from "./ball-flight.js?v=36";
-import { clamp, mix } from "./util.js?v=36";
+import { TEE } from "./ball-flight.js?v=38";
+import { clamp, mix } from "./util.js?v=38";
 
 const TAU = Math.PI * 2;
 // Awan: ke samping, ke atas, panjang, tebal (semuanya dibanding jarak fokus), dan terangnya.

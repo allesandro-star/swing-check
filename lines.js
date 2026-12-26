@@ -2,10 +2,10 @@
 //
 // Putus-putus krem = saat Address (diam di tempatnya). Emas = sekarang (ikut bergerak). Jadi yang
 // terlihat adalah apa yang BERUBAH sejak Address. Tidak ada penilaian di sini; itu tugas garis bantu.
-import { L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, moveShapes } from "./util.js?v=36";
-import { headCenter, mid } from "./measure.js?v=36";
-import { line, ring } from "./guide-shapes.js?v=36";
-import { cameraShift } from "./trace.js?v=36";
+import { L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, moveShapes } from "./util.js?v=38";
+import { headCenter, mid } from "./measure.js?v=38";
+import { line, ring } from "./guide-shapes.js?v=38";
+import { cameraShift } from "./trace.js?v=38";
 
 // Semua yang bisa dinyalakan di atas video: [nama di kode, tulisan di tombolnya]. Kerangka digambar
 // skeleton.js, jejak tangan oleh trace.js, dan sisanya di file ini.

@@ -2,8 +2,8 @@
 // pertama kartu hasil sesudah ayunan ujinya dianalisis, dan layar latihan (practice-view.js).
 // Yang menghitung verdict() di practice.js; file ini hanya menggambarnya.
 
-import { GOOD_SCORE } from "./score.js?v=36";
-import { make, keepUnits } from "./util.js?v=36";
+import { GOOD_SCORE } from "./score.js?v=38";
+import { make, keepUnits } from "./util.js?v=38";
 
 // Sudut kamera dalam kalimat, misalnya "Rekam 3 swing dari depan". Kuncinya dari angle.js.
 export const VIEW_WORDS = {
@@ -11,20 +11,23 @@ export const VIEW_WORDS = {
   "serong-depan": "dari serong depan", "serong-belakang": "dari serong belakang",
 };
 
+// Malam hari latihan yang terakhir, di layar awal dan di layar latihan. (\u00a0: angkanya tidak tertinggal di ujung baris.)
+export const tomorrowWords = (need, view) => `Besok hari uji: ${need}\u00a0swing ${VIEW_WORDS[view] ?? "dari sudut yang sama"}.`;
+
 // Kata untuk setiap hasil: warnanya, judulnya, dan satu dua kalimat. Kalimatnya hanya menyebut apa yang
 // terlihat di titik-titik di atasnya. "Perubahannya nyata" tidak ditulis: dari beberapa ayunan saja hal
 // itu tidak pernah pasti (lihat KAPAN SEBUAH PERUBAHAN DIPERCAYA di practice.js).
 const WORDS = {
   beres: ["good", "Sudah beres", ({ after }) => `${goodCount(after)}, jauh lebih baik daripada dulu.`],
   bagus: ["good", "Sekarang sudah bagus", ({ was, after }) => (was === null
-    ? `${goodCount(after)}. Swing yang dulu tidak bisa dijadikan pembanding.`
+    ? `${goodCount(after)}. Swing yang dulu dinilai dengan cara lain, jadi tidak bisa dijadikan pembanding.`
     : `${goodCount(after)}, tetapi bedanya dengan dulu belum pasti. Ulangi latihannya sesekali.`)],
   naik: ["ok", "Membaik, belum selesai", ({ before, after }) =>
     `${Math.min(...after) > Math.max(...before) ? "Semua" : "Hampir semua"} swing barumu lebih baik daripada yang dulu. ` +
     "Teruskan latihan yang sama."],
   tetap: ["ok", "Belum ada perubahan yang pasti", () => "Bedanya bisa kebetulan. Coba lagi, lebih pelan."],
   turun: ["bad", "Belum berhasil", () => "Nilainya turun. Mulai lagi dari hari 1: pelan, tanpa bola."],
-  belum: ["bad", "Masih perlu dilatih", () => "Swing yang dulu tidak bisa dijadikan pembanding, jadi kemajuannya belum terlihat."],
+  belum: ["bad", "Masih perlu dilatih", () => "Swing yang dulu dinilai dengan cara lain, jadi kemajuannya belum terlihat."],
   ganti: ["bad", "Sekarang kebalikannya", ({ other }) =>
     `Kesalahan yang dulu hilang, tetapi muncul yang lain: ${other}. Latihan ini cukup sampai di sini.`],
 };

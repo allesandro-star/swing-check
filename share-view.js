@@ -7,11 +7,11 @@
 //
 // "Video" = film dari rupa yang terakhir dipilih. Yang memilih "Cahaya" karena tidak mau wajahnya terlihat, juga
 // tidak ada wajahnya di videonya.
-import { CARD_WIDTH } from "./share-light.js?v=36";
-import { SHAPES, PANEL_MS, canvasOf, dropCanvas, paintPanel } from "./share-card.js?v=36";
-import { canFilm, filmOf } from "./share-film.js?v=36";
-import { stepIn } from "./steps.js?v=36";
-import { appIcon, make, calmMotion, handOver, iphoneOrIpad, wait } from "./util.js?v=36";
+import { CARD_WIDTH } from "./share-light.js?v=38";
+import { SHAPES, PANEL_MS, canvasOf, dropCanvas, paintPanel } from "./share-card.js?v=38";
+import { canFilm, filmOf } from "./share-film.js?v=38";
+import { stepIn } from "./steps.js?v=38";
+import { appIcon, make, calmMotion, handOver, iphoneOrIpad, wait } from "./util.js?v=38";
 
 const CHOICE_KEY = "swing-check-kartu"; // bentuk dan rupa yang terakhir dipilih
 const SHAPE_NAMES = [["story", "Story"], ["feed", "Feed"]];
@@ -180,7 +180,7 @@ export function openShare(card) {
     if (files.has(key)) return files.get(key);
     const page = canvasOf(CARD_WIDTH, SHAPES[shape].height), pen = page.getContext("2d", { alpha: false });
     card.paint(pen, shape, look);
-    paintPanel(pen, shape, card.facts, icon);
+    paintPanel(pen, SHAPES[shape], card.facts, icon);
     const blob = await new Promise((done) => page.toBlob(done, "image/jpeg", QUALITY));
     dropCanvas(page);
     if (!blob) throw new Error("Memorinya tidak cukup.");
@@ -209,7 +209,7 @@ export function openShare(card) {
         before = now;
         try {
           const since = film.draw(now);
-          if (since > 0) paintPanel(pen, shape, card.facts, icon, since);
+          if (since > 0) paintPanel(pen, SHAPES[shape], card.facts, icon, since);
           tape?.add(now);
           from ||= since;
           if (!ready) actions.style.setProperty("--made", (since - from) / (PANEL_MS - from));

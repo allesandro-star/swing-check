@@ -14,7 +14,8 @@ window.addEventListener("load", () => setTimeout(() => healthy() || repair(), 10
 // Sinyalnya macet? Maka "load" tidak pernah datang, dan yang terlihat hanya tombol-tombol yang mati.
 setTimeout(() => window.appStarted || tell(), 20 * 1000);
 
-// `asked` = diminta pengguna, lewat "Coba lagi" di bawah atau "Versi baru sudah siap" (visitLater di app.js).
+// `asked` = diminta pengguna, lewat "Coba lagi" di bawah, "Versi baru sudah siap", atau "Muat ulang" (visitLater di
+// app.js). Hasilnya true = halamannya sedang dimuat ulang.
 async function repair(asked) {
   const broken = !healthy(); // kalau tidak, aplikasinya jalan, dan yang diminta hanya versi barunya
   try {
@@ -35,6 +36,7 @@ async function repair(asked) {
       if (healthy()) return; // sinyalnya hanya lambat: sementara itu aplikasinya sudah jalan sendiri
     }
     location.reload();
+    return true;
   } catch (err) {
     console.warn("Aplikasinya belum bisa diperbaiki.", err);
     if (!healthy()) tell();
@@ -46,7 +48,7 @@ async function repair(asked) {
 // sana diminta langsung ke server. Yang baik tidak: itu setengah megabyte, dan sinyalnya mungkin lemah.
 async function renew(address) {
   const kept = await fetch(address);
-  if (kept.ok && (await kept.text()).includes("?v=36")) return;
+  if (kept.ok && (await kept.text()).includes("?v=38")) return;
   const answer = await fetch(address, { cache: "reload" });
   if (!answer.ok) throw new Error("Belum semua file ada di server.");
   await answer.text(); // sampai selesai

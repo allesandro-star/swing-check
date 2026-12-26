@@ -12,17 +12,19 @@
 //
 // Angka di permainan ini BUKAN skor swing. Karena itu tidak pernah masuk ke Riwayat.
 
-import { POSES, figurePoints, lookAt } from "./figure.js?v=36";
-import { prepareFilm, swing } from "./drill-moves.js?v=36";
-import { getFault } from "./faults.js?v=36";
-import { fillSides } from "./names.js?v=36";
-import { clamp } from "./util.js?v=36";
+import { POSES, figurePoints, lookAt } from "./figure.js?v=38";
+import { prepareFilm, swing } from "./drill-moves.js?v=38";
+import { getFault } from "./faults.js?v=38";
+import { fillSides } from "./names.js?v=38";
+import { clamp } from "./util.js?v=38";
 
 const mix = (from, to, t) => (Array.isArray(from) ? from.map((v, i) => mix(v, to[i], t)) : from + (to - from) * t);
 
 // ---------- PARA PEGOLF ----------
 // Hanya kesalahan yang terlihat oleh orang yang belum pernah bermain golf, dan yang badannya tetap wajar
 // di setiap langkah dari salah ke benar. Kesalahan lain di faults.js terlalu halus untuk gambar sekecil ini.
+// Dada yang kurang berputar dan pinggul yang tetap tertutup juga tidak ikut: yang berputar hampir tidak
+// berpindah tempat, jadi jarinya tidak tahu harus menarik ke mana.
 //   level : 1 = langsung kelihatan, 2 = perlu dilihat baik-baik, 3 = perlu mata yang jeli
 //   part  : bagian badan yang salah. also = bagian lain yang juga boleh ditunjuk, karena ikut salah tempat
 //   view  : sudut kameranya, kalau kesalahannya punya dua gambar
@@ -90,6 +92,21 @@ export const GOLFERS = {
     level: 2, part: "punggung", also: ["kepala"], ball: "tanah",
     hint: "Di tengah ayunan dia makin menunduk.",
     say: "Tinggi badannya berubah di tengah ayunan, jadi tanah sering kena duluan.",
+  },
+  "naik-terlalu-jauh": {
+    level: 2, part: "lengan", ball: "atas",
+    hint: "Ayunannya tidak mau berhenti. Apa yang sudah melewati kepalanya?",
+    say: "Stiknya sulit kembali tepat waktu. Tadi yang kena hanya bagian atas bola.",
+  },
+  "pinggul-ke-target": {
+    level: 2, part: "pinggul", ball: "lemah",
+    hint: "Stiknya masih naik. Apa yang sudah maju duluan ke target?",
+    say: "Saat turun pinggulnya tidak bisa mendorong lagi, jadi pukulannya lemah.",
+  },
+  "condong-address": {
+    level: 3, part: "punggung", also: ["kepala"], ball: "tipis",
+    hint: "Belum mengayun, dia sudah condong ke arah target.",
+    say: "Badannya condong ke target sejak awal, jadi bola bisa terpukul tipis dan meluncur rendah.",
   },
   "dekat-bola": {
     level: 3, part: "lengan", ball: "pangkal",
@@ -163,6 +180,7 @@ const TOP = MOMENTS.indexOf("top");
 // membungkuk di Address masih membungkuk selama naik, dan pelan-pelan hilang menuju Finish.
 const CARRIED = {
   address: [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.5, 0.4, 0.2, 0],
+  up: [0, 0.4, 1, 0.8, 0.4, 0.1, 0, 0, 0, 0],
   top: [0, 0.2, 0.6, 1, 0.6, 0.25, 0.1, 0, 0, 0],
   impact: [0, 0, 0, 0, 0.3, 0.7, 1, 0.7, 0.3, 0.1],
   after: [0, 0, 0, 0, 0, 0.1, 0.3, 1, 0.5, 0],

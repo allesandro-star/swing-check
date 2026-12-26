@@ -7,7 +7,7 @@
 import {
   L_EAR, R_EAR, NOSE, L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST, L_HIP, R_HIP, L_KNEE, R_KNEE,
   L_ANKLE, R_ANKLE, clamp,
-} from "./util.js?v=36";
+} from "./util.js?v=38";
 
 // Tulangnya, dari atas ke bawah: waktu kerangkanya muncul, garisnya tumbuh dari titik yang pertama.
 // 17 sampai 22 = tangan, 29 sampai 32 = tumit dan ujung kaki.
@@ -155,9 +155,11 @@ function placeHead({ x, y, head, unit }, sure) {
 // bergeser halus kalau kamu pindah. `room` = piksel di keempat tepi yang dipakai tulisan dan tombol.
 //
 // k = piksel untuk satu tinggi gambar, left dan top = letak sudut kiri atas gambarnya di layar.
+// Untuk layar rekam: `most` = diperbesar paling banyak sekian (1 = hanya bergeser: ia harus melihat sebesar apa ia di
+// filmnya), dan `full` = gambarnya selalu menutupi seluruh tempatnya, juga di belakang papannya.
 const MOST_ZOOM = 2.6;
 const MOVES = ["k", "left", "top"];
-export function cameraFrame() {
+export function cameraFrame({ most = MOST_ZOOM, full = false } = {}) {
   const frame = {
     width: 1, height: 1, aspect: 1, flip: false, k: 1, left: 0, top: 0,
     room: { top: 60, bottom: 220, left: 0, right: 0 },
@@ -187,11 +189,11 @@ export function cameraFrame() {
     }
     const tall = height - room.top - room.bottom, wide = width - room.left - room.right;
     const filling = Math.min((tall * 0.96) / (box.y1 - box.y0), (wide * 0.9) / (box.x1 - box.x0));
-    const k = clamp(filling, least, base * MOST_ZOOM);
+    const k = clamp(filling, full ? base : least, base * most);
     const x = (box.x0 + box.x1) / 2, seenX = flip ? aspect - x : x, y = (box.y0 + box.y1) / 2;
     // Badannya di tengah ruang kosong. Tepi gambarnya tidak masuk layar, kecuali di sisi yang tertutup tulisan.
-    const left = slide(room.left + wide / 2 - seenX * k, aspect * k, 0, width, room.left);
-    const top = slide(room.top + tall / 2 - y * k, k, room.bottom, height, 0);
+    const left = slide(room.left + wide / 2 - seenX * k, aspect * k, 0, width, full ? 0 : room.left);
+    const top = slide(room.top + tall / 2 - y * k, k, full ? 0 : room.bottom, height, 0);
     // Tangan yang terangkat atau badan yang bergoyang sedikit tidak menggeser bingkainya.
     if (Math.abs(k / goal.k - 1) < 0.1
       && Math.abs(left + seenX * k - goal.left - seenX * goal.k) < wide * 0.08
@@ -222,6 +224,15 @@ export function cameraFrame() {
       }
     }
     return moving;
+  };
+
+  // Letakkan elemen <video>-nya di sana. Ukurannya tetap: ia hanya digeser dan diperbesar, jadi tidak tersendat.
+  frame.place = (video) => {
+    const { k, left, top, flip, aspect, height } = frame, size = k / height;
+    Object.assign(video.style, {
+      width: `${aspect * height}px`, height: `${height}px`,
+      transform: `translate(${flip ? left + aspect * k : left}px, ${top}px) scale(${flip ? -size : size}, ${size})`,
+    });
   };
 
   frame.px = (x) => frame.left + (frame.flip ? frame.aspect - x : x) * frame.k;

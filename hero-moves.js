@@ -6,7 +6,7 @@
 // Finish. Semua posenya dari rekaman itu, atau campuran dua pose yang hampir sama.
 //
 // Satu pose disebut dengan nomor barisnya di hero-data.js, boleh pecahan.
-import { clamp, mix, ease } from "./util.js?v=36";
+import { clamp, mix, ease } from "./util.js?v=38";
 
 const MELT = 0.09;   // detik: dari pose naik yang terakhir melebur ke gerakan turun
 const BRAKE = 0.3;   // detik: sesudah memukul, tangannya melambat selama ini sampai berhenti
@@ -56,7 +56,7 @@ export function golferMoves(swing, { toTop, toBall }) {
     return row > LOW && row < HIGH ? (row - LOW < HIGH - row ? LOW : HIGH) : row;
   }
 
-  // Sesudah jarinya lepas. `since` = detik sejak bolanya dipukul: negatif selama stiknya masih turun.
+  // Baris rekamannya sesudah jarinya lepas. `since` = detik sejak bolanya dipukul: negatif selama stiknya masih turun.
   function row(since) {
     if (since <= 0) return mix(PH.impact, start, Math.min(1, -since / long));
     // Sesudah itu secepat rekamannya, lalu berhenti pelan di baris `last`.
@@ -69,10 +69,27 @@ export function golferMoves(swing, { toTop, toBall }) {
     const melted = ease((since + long) / MELT);
     return melted < 1 ? melt(from, row(since), melted) : row(since);
   }
-  // Panjang jejak di belakang kepala stiknya, dalam baris: makin pelan stiknya, makin pendek.
-  const tail = (since) => row(since) - row(since - TAIL);
+  // Panjang jejak di belakang kepala stiknya, dalam baris: makin pelan stiknya, makin pendek. `rested` = stiknya tadi
+  // berhenti di bolanya, jadi jejaknya baru mulai dari sana.
+  const tail = (since, rested = false) => row(since) - row(rested ? Math.max(0, since - TAIL) : since - TAIL);
   // Ayunannya disela saat ini: baris yang posenya paling dekat dengan yang tampil (untuk `swap`).
   const stopped = (since) => (since + long < MELT / 2 ? from : row(since));
+
+  // Pose di baris `a` dengan sebuah kesalahan (dari fault-poses.js): `wrong` = seberapa salah, `right` = seberapa jauh
+  // sudah di pose yang benar, 0 sampai 1.
+  function bend(a, fault, wrong, right) {
+    if (!wrong && !right) return a;
+    if (a !== MIXED) melt(a, a, 0);
+    fault.wrong(pose, wrong);
+    fault.right?.(pose, right);
+    return MIXED;
+  }
+  // Letak semua titiknya kalau badannya di baris itu sudah benar.
+  function goal(a, fault) {
+    const row = frames[Math.round(a)].slice();
+    fault.right?.(row, 1);
+    return row;
+  }
 
   // Ayunannya disela: dari baris `a` ke baris `b` tanpa meloncat (`k` 0 sampai 1).
   function swap(a, b, k) {
@@ -81,5 +98,5 @@ export function golferMoves(swing, { toTop, toBall }) {
     return melt(mix(a, PH.impact, ease(k / 0.65)), b, ease((k - 0.4) / 0.6));
   }
 
-  return { data: { ...swing, frames: [...frames, pose, pose] }, MIXED, back, letGo, hit, tail, stopped, swap };
+  return { data: { ...swing, frames: [...frames, pose, pose] }, MIXED, back, letGo, hit, along: row, tail, stopped, swap, bend, goal };
 }

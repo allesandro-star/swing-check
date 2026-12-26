@@ -3,8 +3,8 @@
 //
 // Browser tidak dibuat untuk ini. Kebanyakan baris di sini adalah penjagaan terhadap kebiasaan
 // Safari dan HP yang layarnya terkunci di tengah analisis.
-import { grayView } from "./camera.js?v=36";
-import { wait } from "./util.js?v=36";
+import { grayView } from "./camera.js?v=38";
+import { wait } from "./util.js?v=38";
 
 // Berapa lama menunggu satu lompatan sebelum dianggap macet (milidetik; 1000 = 1 detik). Sesudah setiap
 // macet dua kali lebih lama: di HP yang lambat atau sangat sibuk, satu lompatan memang bisa selama itu.
@@ -28,6 +28,7 @@ let last = { picture: null, time: null }; // yang terakhir dilihat: gambar kecil
 let watched = null;   // video yang gambarnya sedang diikuti (null = browsernya tidak bisa)
 let ticket = 0;       // nomor permintaan "kabari aku gambar berikutnya", untuk membatalkannya
 let settled = false;  // gambar yang tampil sudah pasti, dan tidak ada gambar lain yang masih di jalan?
+let starts = null;    // kapan setiap gambarnya mulai tampil, kalau itu diketahui (lihat pictureAt)
 let vain = 0;         // sudah berapa frame yang gambarnya tidak pernah cocok
 let patience = SEEK_TIMEOUT_MS; // selama ini satu lompatan ditunggu
 
@@ -54,8 +55,10 @@ function forgetTime() { shownTime = null; } // videonya diganti
 // berjalan tidak selalu berhasil di Safari: katanya sudah dijeda, padahal gambarnya maju terus,
 // dan AI membaca gambar yang salah. Jadi tunggu dulu sampai videonya memang sudah berjalan
 // (biasanya kurang dari 0,1 detik), baru dijeda.
-export async function standStill(video) {
+// `known` = kapan setiap gambarnya mulai tampil (startsOf di mp4.js), atau null kalau itu tidak diketahui.
+export async function standStill(video, known = null) {
   watchPictures(video);
+  starts = known;
   const start = performance.now();
   while (!video.paused && video.currentTime === 0 && performance.now() - start < 500) await wait(10);
   vain = 0;
@@ -78,7 +81,14 @@ async function pauseCalmly(video) {
     calm = thumbnailDifference(before.picture, last.picture) > 0 ? 0 : calm + 1;
   }
   settled = true;
+  if (starts) last.time = null; // gambar mana ini, belum tentu: kabarnya bisa masih di jalan
 }
+
+// Film yang direkam di sini (camera-film.js): gambarnya tidak berjarak sama. Gambar yang SEBELUMNYA bisa cukup dekat
+// dengan waktu yang dituju, dan ikut diterima kalau HP-nya sibuk. Skor film yang sama lalu berbeda-beda. Tetapi
+// di file itu tertulis kapan setiap gambarnya mulai tampil, jadi di sana hanya satu gambar yang benar.
+const pictureAt = (time) => starts.filter((start) => start <= time + 0.0001).at(-1);
+const isSame = (time, start) => time !== null && Math.abs(time - start) < 0.0005; // jam browser tidak persis sama
 
 // Lompat ke waktu tertentu di video, lalu tunggu kabar bahwa videonya sampai di sana.
 // Hasilnya true kalau sampai, false kalau browser terlalu lama tidak memberi kabar atau pemutarnya
@@ -130,6 +140,14 @@ export async function seekReliably(video, time, stillCurrent, onPause = () => {}
   let stuck = 0; // berapa kali macet
   let wrong = 0; // berapa kali sampai di gambar yang salah
   const readIt = () => { if (stillCurrent()) read(); };
+  if (starts) {
+    const right = pictureAt(time);
+    if (settled && video.paused && isSame(last.time, right)) { // gambar itu masih tampil dari yang tadi
+      readIt();
+      return stillCurrent() ? last.picture : null;
+    }
+    time = Math.max(time, right + 0.0005); // tepat di pergantian gambar, browser boleh memilih yang mana saja
+  }
   while (stillCurrent()) {
     if (!video.paused) await pauseCalmly(video); // baru dibangunkan, atau berjalan sendiri
     if (!stillCurrent()) break;
@@ -171,6 +189,7 @@ async function newPicture(video, time, read = () => {}) {
   const before = last;
   const calm = settled;
   const sees = watched === video && vain < MAX_VAIN; // browsernya memberi tahu waktu gambarnya?
+  const right = starts && pictureAt(time);
   let start = performance.now();
   let changed = false, early = false;
   settled = false;
@@ -181,10 +200,11 @@ async function newPicture(video, time, read = () => {}) {
     }
     last.time = shownTime;
     const late = time - shownTime;
-    const matches = !sees || (shownTime !== null && late > -0.002 && late < PICTURE_LASTS);
+    const fits = starts ? isSame(shownTime, right) : shownTime !== null && late > -0.002 && late < PICTURE_LASTS;
+    const matches = !sees || fits;
     // Atau gambarnya memang tidak berganti: di video yang hanya punya 24 gambar per detik, dua frame
     // yang berurutan kadang memakai gambar yang sama.
-    const same = (!sees || shownTime === before.time) && performance.now() - start > SAME_MS;
+    const same = (!sees || starts || shownTime === before.time) && performance.now() - start > SAME_MS;
     if (matches && (changed || same)) {
       if (!early) read();
       settled = true;

@@ -4,7 +4,7 @@
 //   release(at, touching)  dilepas. `touching` = sudah berapa detik jarinya menempel.
 //   latch()                ayunannya jalan tanpa ditahan, karena pembaca layar hanya bisa mengirim "klik"
 //   cancel()               ternyata bukan menahan: halamannya digulir, disapu, atau dicubit
-import { scrolling } from "./util.js?v=36";
+import { scrolling } from "./util.js?v=38";
 
 export function playInput(hero, button, { press, release, latch, cancel }, signal) {
   // Jari yang sedang menahan, dan: ayunan ini dimulai dengan jari atau mouse, bukan dengan keyboard?

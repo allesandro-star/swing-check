@@ -3,9 +3,9 @@
 //
 // Gambarnya dibuat dan disimpan di memori HP ini saja. Baru keluar dari sini kalau kamu sendiri menekan
 // "Simpan atau bagikan".
-import { SANS, SERIF, appIcon, num } from "./util.js?v=36";
-import { cameraFrame, drawBody, livingBody } from "./mirror-draw.js?v=36";
-import { liveTargets } from "./mirror-guide.js?v=36";
+import { SANS, SERIF, appIcon, num } from "./util.js?v=38";
+import { cameraFrame, drawBody, livingBody } from "./mirror-draw.js?v=38";
+import { liveTargets } from "./mirror-guide.js?v=38";
 
 // Semua ukuran di bawah ditulis untuk foto selebar WIDE, lalu diperbesar SHARP kali supaya tajam di layar HP.
 // Di bawah gambarnya ada pita hijau tua untuk tulisannya: di atas gambar, tulisan itu menutupi kakinya.

@@ -95,10 +95,13 @@ export default async function run(h, fresh) {
     });
   });
 
-  test("Jadi pelatih: yang salah pun masih mungkin: lengannya tidak siku-siku saat Impact dan tidak masuk ke paha", () => {
+  test("Jadi pelatih: yang salah pun masih mungkin: lengannya tidak memanjang, tidak siku-siku saat Impact, dan tidak masuk ke paha", () => {
     const minus = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
     everyone(({ picture }, mirror, who) => {
       const p = figurePoints(C.poseBetween(picture, 0));
+      // Lengan yang tidak sampai ke gagangnya digambar lebih panjang. (Yang depan selalu sampai: panjangnya yang asli.)
+      const [own, reach] = ["Lead", "Trail"].map((side) => Math.hypot(...minus(p[`el${side}`], p[`sh${side}`])) + Math.hypot(...minus(p[`wr${side}`], p[`el${side}`])));
+      if (reach > own * 1.15) throw new Error(`${who}: lengan belakangnya memanjang ${Math.round((reach / own - 1) * 100)}%`);
       for (const side of ["Lead", "Trail"]) {
         const [shoulder, elbow, wrist, hip, knee] = ["sh", "el", "wr", "hip", "kn"].map((joint) => p[joint + side]);
         const upper = minus(elbow, shoulder), lower = minus(wrist, elbow);
@@ -374,7 +377,9 @@ export default async function run(h, fresh) {
     const down = (ball.getAttribute("cy") - y1) / (y2 - y1);
     return ball.getAttribute("cx") - ((x1 + x3) / 2) * (1 - down) - (x2 + wide / 2) * down;
   };
-  const luck = () => 0.6; // selalu lima pegolf yang sama
+  // Selalu lima pegolf yang sama. Yang kedua dan yang terakhir dilihat dari samping, dan yang kedua berdiri terlalu
+  // jauh dari bolanya.
+  const luck = () => 0.5;
   async function playRound(calm) {
     const pick = document.createElement("label"), saw = { calm, labels: [], says: [], names: [], covered: [], readable: [], named: [], free: [], lanes: [], broken: [], sounds: [], scrolls: [], problem: null, waiting: -1, asked: 0 };
     [heard, soundOn] = [[], false];

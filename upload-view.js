@@ -2,7 +2,7 @@
 // analisisnya langsung mulai. LAYAR CADANGAN di file ini hanya muncul kalau AI-nya gagal dimuat:
 // satu kotak untuk setiap video yang tadi dipilih, jadi tidak perlu dicari lagi di galeri.
 // Yang diingat di sini hanya FILE-nya; analisisnya diatur app.js.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 
 const uploadBoxesEl = document.getElementById("upload-boxes");
 

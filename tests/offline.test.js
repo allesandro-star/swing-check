@@ -262,14 +262,15 @@ async function testWorker({ test, expectEqual }, fresh) {
 async function testLater({ test, expectEqual }, fresh) {
   const { fetchFiles } = await import(`../offline.js${fresh}&v=7`); // halaman versi 7
   // Internet tiruan: isi setiap file, atau "putus", "macet" (tidak pernah dijawab), "hilang" (404).
-  const files = {};
+  const files = {}, good = 'import { wait } from "./util.js?v=7";';
   let asked = [];
   const get = async (address, { signal } = {}) => {
     const name = address.match(/^\.\/(\w+)\.js\?v=7$/)[1];
     asked.push(name);
     if (files[name] === "putus") throw new TypeError("Load failed");
     if (files[name] === "macet") return new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason)));
-    return new Response(files[name], { status: files[name] === "hilang" ? 404 : 200 });
+    if (files[name] === "lambat") await new Promise((give) => setTimeout(give, 60 * asked.length)); // satu per satu
+    return new Response(files[name] === "lambat" ? good : files[name], { status: files[name] === "hilang" ? 404 : 200 });
   };
   const open = async (change) => {
     Object.assign(files, change);
@@ -278,7 +279,6 @@ async function testLater({ test, expectEqual }, fresh) {
     const { error } = await Promise.race([attempt(() => fetchFiles(["cermin", "kamera"], { get, patience: 50 })), late]);
     return { how: error ? (error.stale ? "bukan versi ini" : error === "masih menunggu" ? error : "gagal") : "jalan", asked: asked.join() };
   };
-  const good = 'import { wait } from "./util.js?v=7";';
   const cut = await open({ cermin: good, kamera: "putus" });
   const stuck = await open({ kamera: "macet" });
   const missing = await open({ kamera: "hilang" });
@@ -286,6 +286,11 @@ async function testLater({ test, expectEqual }, fresh) {
   const damaged = await open({ kamera: "" });
   const back = await open({ kamera: good });
   const again = await open({ cermin: "putus", kamera: "putus" });
+  // Empat file yang datang satu per satu, dan dua layar yang meminta file yang sama.
+  const many = ["satu", "dua", "tiga", "empat"];
+  for (const name of many) files[name] = "lambat";
+  asked = [];
+  const crowd = await attempt(() => Promise.all([many, many.slice(0, 2)].map((names) => fetchFiles(names, { get, patience: 100 }))));
 
   test("Luring: layar yang gagal diunduh boleh dicoba lagi, dan yang sudah sampai tidak diambil dua kali", () => {
     expectEqual("internetnya putus", `${cut.how}: ${cut.asked}`, "gagal: cermin,kamera");
@@ -296,6 +301,10 @@ async function testLater({ test, expectEqual }, fresh) {
   // Tanpa batas waktu, layarnya kosong tanpa kabar sampai browser sendiri menyerah: semenit, atau lebih.
   test("Luring: sinyal yang macet dianggap gagal, tidak ditunggu selamanya", () => {
     expectEqual("macet", stuck.how, "gagal");
+  });
+  test("Luring: sinyal yang lambat ditunggu selama masih ada yang sampai, dan tidak ada file yang diminta dua kali", () => {
+    if (crowd.error) throw crowd.error;
+    expectEqual("yang diminta", asked.join(), many.join());
   });
   // Dijalankan pun percuma: dua versi yang tercampur saling mengganggu, misalnya Cermin AI menutup dirinya sendiri.
   test("Luring: file dari versi lain, atau yang rusak, tidak dijalankan", () => {
@@ -453,10 +462,9 @@ async function testGuard({ test, expectEqual }, fresh) {
 
   // Layar yang baru diunduh waktu dibuka ternyata rusak (lihat visitLater di app.js). Aplikasinya sendiri jalan.
   const asked = await open({ started: true, tried: true });
-  await asked.repair(true);
-  const afterAsking = await asked.state();
+  const reloading = await asked.repair(true), afterAsking = await asked.state();
   const away = await open({ started: true, online: false }); // yang sama, tetapi internetnya sedang mati
-  await away.repair(true);
+  const unreachable = await away.repair(true);
 
   // Dimuat ulang saja tidak cukup: Safari memakai lagi file yang gagal tadi dari ingatannya. Yang baik tidak
   // diunduh lagi: di sinyal yang lemah, 80 file sekaligus tidak pernah semuanya sampai.
@@ -469,6 +477,7 @@ async function testGuard({ test, expectEqual }, fresh) {
     expectEqual("kedua kali", again.first, "dibiarkan; 3 tempat simpan");
     expectEqual("tanpa internet", offline.first, "dibiarkan; 3 tempat simpan");
     expectEqual("diminta app.js", afterAsking, "penjaga dilepas, dimuat ulang; 2 tempat simpan");
+    expectEqual("app.js tahu apakah halamannya sedang dimuat ulang", [reloading, unreachable].map(Boolean).join(), "true,false");
     expectEqual("sementara itu sudah jalan", afterWaiting, "penjaga dilepas, app.js diunduh lagi; 2 tempat simpan");
     expectEqual("jalan selagi bertanya ke server", /dimuat ulang/.test(afterAnswer), false);
   });
@@ -569,6 +578,19 @@ async function testAiFiles({ test, expectEqual }, fresh) {
     expectEqual("persen terakhir", percents.at(-1), 100);
     expectEqual("persen kalau sudah tersimpan", seen.length, 0);
     expectEqual("simpanan versi lama dibuang", names.length, 1);
+  });
+
+  // Internet yang baru menjawab sesudah dikabarkan bahwa ia lambat. (Tanpa kabar itu tes ini gagal: tidak ada jawabannya.)
+  const lazy = internet(), told = [];
+  let hear;
+  const heard = new Promise((done) => { hear = done; });
+  const patient = await pretend({ answer: async (...ask) => { await heard; return lazy.answer(...ask); } }, {},
+    () => getAiFiles({ files, onProgress: (percent, slow) => { told.push(`${percent} ${slow}`); if (slow) hear(); } }));
+  test("Luring: tidak ada yang datang? Itu dikabarkan, dan ditarik lagi begitu datang", () => {
+    if (patient.error) throw patient.error;
+    expectEqual("kabar pertama", told[0], "0 true");
+    expectEqual("sesudah ada yang datang", told.some((news) => news.endsWith("false")), true);
+    expectEqual("kabar terakhir", told.at(-1).split(" ")[0], "100");
   });
 
   // Putus dua kali di tengah model.

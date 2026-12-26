@@ -1,4 +1,4 @@
-// TUJUH SWING CONTOH yang seluruh hasilnya ditulis di sini: fase, skor, masalah utama, dan setiap
+// SEMBILAN SWING CONTOH yang seluruh hasilnya ditulis di sini: fase, skor, masalah utama, dan setiap
 // nilainya. Gunanya menangkap perubahan yang TIDAK disengaja: siapa pun yang mengubah satu batas atau
 // satu nama di kode penilaian langsung melihat swing mana yang hasilnya ikut berubah.
 //
@@ -21,7 +21,7 @@ export default async function run(h, fresh) {
     scoreSwing, mergeMetrics, combineScores, focusList, faultList, GOOD_SCORE,
   } = await import("../score.js" + fresh);
   const { storyItems } = await import("../story.js" + fresh);
-  const { NAMED_FAULTS } = await import("../names.js" + fresh);
+  const { NAMED_FAULTS, NAMED_GOALS } = await import("../names.js" + fresh);
 
   // ---------- Pegolf buatan ----------
   // Semua jarak dalam bagian dari TINGGI gambar. Videonya tegak, 9 : 16.
@@ -118,8 +118,9 @@ export default async function run(h, fresh) {
     naik: [0, -0.02, -0.05, -0.02, 0.1],  // kepala naik, dibanding panjang badan
     tumit: [0, 0, 0, 0.05, 0.25],         // tumit belakang terangkat, dibanding panjang badan
     lenganDepan: [4, 12, 10, 6, 60],
+    tangan: { x: 0.16, y: 0.24 },         // letaknya saat Top
   };
-  const frontHands = () => [{ x: 0.285, y: 0.55 }, { x: 0.16, y: 0.24 }, { x: 0.4, y: 0.26 }];
+  const frontHands = ({ tangan }) => [{ x: 0.285, y: 0.55 }, tangan, { x: 0.4, y: 0.26 }];
   function fromFront(now) {
     const middle = 0.28;
     const hip = { x: middle + now.pinggul * WIDTH, y: 0.52 };
@@ -222,17 +223,17 @@ export default async function run(h, fresh) {
     ].join("\n"));
   }
 
-  // ---------- Ketujuh swing ----------
+  // ---------- Kesembilan swing ----------
   const SWINGS = [
     {
       name: "dari samping, tanpa kesalahan",
       view: "samping",
       expected: `
-        Address 30, Top 59, Impact 68, Finish 79; Samping kiri 87°; pegolf kanan
+        Address 28, Top 59, Impact 68, Finish 79; Samping kiri 87°; pegolf kanan
         SKOR 100, Sangat baik
         Utama: tidak ada
         Latihan: tidak ada
-        100 Tempo: 3,2 : 1 (kira-kira 2,9–3,6)
+        100 Tempo: 3,4 : 1 (kira-kira 3,0–3,8)
         100 Kepala tenang saat Impact: hampir tidak bergeser
         100 Finish ditahan: diam 1,6 detik
         100 Bungkuk saat Address: 34°
@@ -252,11 +253,11 @@ export default async function run(h, fresh) {
         lenganDepan: [4, 12, 10, 52, 60], // menekuk sesudah Impact, tetapi dari samping itu tidak dinilai
       },
       expected: `
-        Address 29, Top 59, Impact 68, Finish 79; Samping kiri 87°; pegolf kidal
+        Address 28, Top 59, Impact 68, Finish 79; Samping kiri 87°; pegolf kidal
         SKOR 67, Cukup
         Utama: Badan berdiri saat memukul [early extension], +13 kalau dibetulkan
         Latihan: Badan berdiri saat memukul; Lutut terlalu lurus saat Address; Bahu kanan turun terlalu dalam; dan 1 lagi
-        100 Tempo: 3,1 : 1 (kira-kira 2,8–3,4)
+        100 Tempo: 3,2 : 1 (kira-kira 2,9–3,6)
         83 Kepala bergeser saat Impact: bergeser kira-kira 7 cm, terutama naik
         100 Finish ditahan: diam 1,6 detik
         100 Bungkuk saat Address: 34°
@@ -276,11 +277,11 @@ export default async function run(h, fresh) {
         lututDepan: [44, 40, 35, 30, 5], lututBelakang: [42, 1, 20, 25, 10],
       },
       expected: `
-        Address 30, Top 78, Impact 88, Finish 98; Samping kiri 68°; pegolf kanan
-        SKOR 62, Cukup
+        Address 28, Top 78, Impact 88, Finish 99; Samping kiri 68°; pegolf kanan
+        SKOR 61, Cukup
         Utama: Bahu berputar terlalu datar, +11 kalau dibetulkan
-        Latihan: Bahu berputar terlalu datar; Badan ikut berdiri saat Top; Lutut terlalu ditekuk saat Address
-        70 (-3) Jeda di Top terlalu lama: 5,1 : 1 (kira-kira 4,6–5,7)
+        Latihan: Bahu berputar terlalu datar; Badan ikut berdiri saat Top; Lutut terlalu ditekuk saat Address; dan 1 lagi
+        64 (-4) Jeda di Top terlalu lama: 5,2 : 1 (kira-kira 4,7–5,8)
         93 Kepala tenang saat Impact: bergeser kira-kira 5 cm
         100 Finish ditahan: diam 1,6 detik
         70 (-3) Badan terlalu tegak saat Address: 19°
@@ -297,18 +298,18 @@ export default async function run(h, fresh) {
       view: "samping", camera: 0.02, inward: 0.4,
       body: { gantung: -10, bungkuk: [52, 63, 63, 65, 30], lenganDepan: [4, 57, 20, 6, 60] },
       expected: `
-        Address 30, Top 59, Impact 68, Finish 80; Samping kiri 87°; pegolf kanan
+        Address 29, Top 59, Impact 68, Finish 80; Samping kiri 87°; pegolf kanan
         SKOR 54, Cukup
         Utama: Kepala bergeser saat Impact, +12 kalau dibetulkan
         Latihan: Kepala bergeser saat Impact; Lengan kiri menekuk saat Top; Badan makin bungkuk saat Impact; dan 2 lagi
         Catatan: Kameranya sedikit goyang
-        100 Tempo: 3,2 : 1 (kira-kira 2,9–3,6)
+        100 Tempo: 3,3 : 1 (kira-kira 3,0–3,7)
         14 (-14) Kepala bergeser saat Impact: bergeser kira-kira 15 cm, terutama turun
         43 (-8) Lengan kiri menekuk saat Top: 123°
         100 Finish ditahan: diam 1,5 detik
         65 (-4) Badan terlalu bungkuk saat Address: 52°
         100 Lutut saat Address: 25°
-        60 perkiraan Berdiri terlalu dekat ke bola: lengan 10° ke arah badan
+        62 perkiraan Berdiri terlalu dekat ke bola: lengan 10° ke arah badan
         79 (-1) Badan makin bungkuk saat Top: 11° lebih bungkuk
         89 Miring bahu saat Top: miring 36°
         50 (-7) Badan makin bungkuk saat Impact: 13° lebih bungkuk
@@ -319,23 +320,30 @@ export default async function run(h, fresh) {
       name: "dari depan, tanpa kesalahan",
       view: "depan",
       expected: `
-        Address 30, Top 59, Impact 68, Finish 79; Depan 0°; pegolf kanan
+        Address 28, Top 59, Impact 68, Finish 80; Depan 0°; pegolf kanan
         SKOR 100, Sangat baik
         Utama: tidak ada
         Latihan: tidak ada
-        100 Tempo: 3,2 : 1 (kira-kira 2,9–3,6)
-        100 Lengan lurus saat Top: 168°
+        100 Tempo: 3,4 : 1 (kira-kira 3,0–3,8)
         100 Lengan lurus sesudah Impact: 174°, sesudah Impact
-        100 Finish ditahan: diam 1,6 detik
+        100 Finish ditahan: diam 1,5 detik
         100 Lebar kaki: 1,3× lebar bahu
+        100 Arah punggung saat Address: condong kira-kira 3° menjauhi target
+        100 Lengan lurus saat Takeaway: 173°, saat Takeaway
+        100 Lengan lurus saat setengah backswing: 172°, saat setengah backswing
+        100 Dada berputar cukup saat naik: 60° atau lebih, menjelang Top
+        100 Panjang ayunan naik: tangan di atas bahu
         100 Kepala tidak bergeser jauh sampai Top: bergeser kira-kira 2 cm menjauhi target
-        100 Kepala tidak naik sampai Top: kepala turun kira-kira 1 cm
+        100 Kepala hampir tidak naik sampai Top: kepala turun kira-kira 1 cm
         100 Badan tidak condong ke target saat Top: 4° lebih menjauhi target daripada saat Address
-        100 Pinggul tidak sway sampai Top: tidak bergeser
-        100 Kepala tidak naik saat Impact: kepala turun kira-kira 1 cm
+        100 Kepala hampir tidak naik saat Impact: kepala turun kira-kira 1 cm
         100 Kepala tidak maju ke target saat Impact: bergeser kira-kira 1 cm menjauhi target
         100 Miring bahu saat Impact: miring 36° (saat Address 8°)
+        100 Pinggul tidak maju ke target saat naik: tidak bergeser, saat setengah backswing
+        100 Pinggul tidak sway sampai Top: tidak bergeser
+        100 Pinggul memimpin saat turun: sudah maju sejak setengah backswing, saat setengah downswing
         100 Pinggul pindah secukupnya: bergeser kira-kira 7 cm
+        100 Pinggul terus membuka sesudah Impact: sudah membuka ke arah target, tepat sesudah Impact
         100 Badan berputar sampai Finish: menghadap target
         100 Berat badan pindah saat Finish: pinggul kira-kira 1 cm dari kaki kiri`,
     },
@@ -348,26 +356,34 @@ export default async function run(h, fresh) {
         bahu: [1, 0.5, 0.7, 0.8, 0.58], panggul: [1, 0.7, 0.9, 0.8, 0.6],
       },
       expected: `
-        Address 30, Top 59, Impact 68, Finish 79; Depan 0°; pegolf kidal
-        SKOR 46, Perlu latihan
-        Utama: Badan ikut berdiri saat Top, +3 kalau dibetulkan
-        Latihan: Badan ikut berdiri saat Top; Badan berhenti berputar sebelum Finish; Kepala maju ke target saat Impact; dan 5 lagi
+        Address 28, Top 59, Impact 68, Finish 80; Depan 0°; pegolf kidal
+        SKOR 48, Perlu latihan
+        Utama: Kepala maju ke target saat Impact, +7 kalau dibetulkan
+        Latihan: Kepala maju ke target saat Impact; Badan berhenti berputar sebelum Finish; Pinggul kurang membuka sesudah Impact; dan 4 lagi
         Catatan: Goyangan kamera tidak bisa diukur di video ini
-        100 Tempo: 3,2 : 1 (kira-kira 2,9–3,6)
-        40 (-5) Lengan kanan menekuk saat Top: 122°
+        100 Tempo: 3,4 : 1 (kira-kira 3,0–3,8)
+        73 (-1) Lengan kanan menekuk saat Top: 122°
         100 Lengan lurus sesudah Impact: 174°, sesudah Impact
-        100 Finish ditahan: diam 1,6 detik
+        100 Finish ditahan: diam 1,5 detik
         67 (-4) Kaki terlalu rapat: 0,7× lebar bahu
-        71 (-3) Kepala bergeser ke target saat Top [reverse pivot]: bergeser kira-kira 6 cm ke arah target
-        60 (-5) Badan ikut berdiri saat Top: kepala naik kira-kira 4 cm
+        100 Arah punggung saat Address: condong kira-kira 3° menjauhi target
+        77 (-1) Lengan kanan menekuk saat Takeaway: 154°, saat Takeaway
+        75 (-1) Lengan kanan menekuk saat setengah backswing: 144°, saat setengah backswing
+        100 Dada berputar cukup saat naik: 60° atau lebih, menjelang Top
+        100 Panjang ayunan naik: tangan di atas bahu
+        76 (-2) Kepala bergeser ke target saat Top [reverse pivot]: bergeser kira-kira 6 cm ke arah target
+        94 Kepala hampir tidak naik sampai Top: kepala naik kira-kira 4 cm
         67 (-4) Badan condong ke target saat Top [reverse spine angle]: 10° lebih ke arah target daripada saat Address
+        62 (-5) Kepala naik saat Impact: kepala naik kira-kira 3 cm
+        33 (-10) Kepala maju ke target saat Impact: bergeser kira-kira 10 cm ke arah target
+        60 (-5) Bahu kurang miring saat Impact: miring 13° (saat Address 8°)
+        100 Pinggul tidak maju ke target saat naik: tidak maju ke target, saat setengah backswing
         100 Pinggul tidak sway sampai Top: bergeser kira-kira 1 cm menjauhi target
-        50 (-7) Kepala naik saat Impact: kepala naik kira-kira 3 cm
-        49 (-7) Kepala maju ke target saat Impact: bergeser kira-kira 10 cm ke arah target
-        60 (-5) Bahu rata saat Impact: miring 13° (saat Address 8°)
-        80 (-1) Pinggul bergeser terlalu jauh [hip slide]: bergeser kira-kira 9 cm
+        100 Pinggul memimpin saat turun: sudah maju sejak setengah backswing, saat setengah downswing
+        100 Pinggul pindah secukupnya: bergeser kira-kira 9 cm
+        58 (-5) Pinggul kurang membuka sesudah Impact: baru sedikit membuka, tepat sesudah Impact
         47 (-8) Badan berhenti berputar sebelum Finish: masih setengah menghadap kamera
-        100 Berat badan pindah saat Finish: pinggul kira-kira 4 cm dari kaki kanan`,
+        100 Berat badan pindah saat Finish: pinggul tepat di atas kaki kanan`,
     },
     {
       name: "dari depan, HP miring: badan bergeser menjauhi target dan tertinggal, terburu-buru, lengan terlipat, goyang di akhir",
@@ -377,25 +393,104 @@ export default async function run(h, fresh) {
         kepala: [0, -0.46, -0.3, -0.1, 0], miringBahu: [8, -30, 40, 79, -5], lenganDepan: [4, 12, 10, 72, 60],
       },
       expected: `
-        Address 28, Top 45, Impact 54, Finish 65; Depan 0°; pegolf kanan
-        SKOR 31, Perlu latihan
+        Address 27, Top 45, Impact 54, Finish 66; Depan 0°; pegolf kanan
+        SKOR 28, Perlu latihan
         Utama: Pinggul bergeser menjauhi target [sway], +8 kalau dibetulkan
-        Latihan: Pinggul bergeser menjauhi target; Badan terlalu miring saat Impact; Finish kurang lama ditahan; dan 6 lagi
-        54 (-6) Backswing terburu-buru: 1,8 : 1 (kira-kira 1,6–2,0)
-        100 Lengan lurus saat Top: 168°
-        45 (-4) Lengan kiri menekuk sesudah Impact [chicken wing]: 108°, sesudah Impact
-        37 (-10) Finish kurang lama ditahan: diam 0,5 detik
+        Latihan: Pinggul bergeser menjauhi target; Badan terlalu miring saat Impact; Kepala bergeser menjauhi target; dan 6 lagi
+        68 (-3) Backswing terburu-buru: 1,9 : 1 (kira-kira 1,8–2,2)
+        0 [-53] (-9) Lengan kiri menekuk sesudah Impact [chicken wing]: 108°, sesudah Impact
+        33 (-10) Finish kurang lama ditahan: diam 0,5 detik
         65 (-4) Kaki terlalu lebar: 1,9× lebar bahu
-        53 (-6) Kepala bergeser menjauhi target [sway]: bergeser kira-kira 14 cm menjauhi target
-        100 Kepala tidak naik sampai Top: kepala turun kira-kira 1 cm
+        78 (-1) Badan condong ke target saat Address: condong kira-kira 6° ke arah target
+        100 Lengan lurus saat Takeaway: 172°, saat Takeaway
+        100 Lengan lurus saat setengah backswing: 171°, saat setengah backswing
+        100 Dada berputar cukup saat naik: 60° atau lebih, menjelang Top
+        100 Panjang ayunan naik: tangan di atas bahu
+        23 (-12) Kepala bergeser menjauhi target [sway]: bergeser kira-kira 14 cm menjauhi target
+        100 Kepala hampir tidak naik sampai Top: kepala turun kira-kira 1 cm
         100 Badan tidak condong ke target saat Top: arahnya sama seperti saat Address
-        0 [-17] (-17) Pinggul bergeser menjauhi target [sway]: bergeser kira-kira 17 cm menjauhi target
-        100 Kepala tidak naik saat Impact: kepala turun kira-kira 1 cm
+        100 Kepala hampir tidak naik saat Impact: kepala turun kira-kira 1 cm
         100 Kepala tidak maju ke target saat Impact: bergeser kira-kira 3 cm menjauhi target
         0 [-3] (-17) Badan terlalu miring saat Impact: miring 79° (saat Address 8°)
-        65 (-4) Berat badan tertinggal saat Impact: bergeser kira-kira 1 cm menjauhi target
+        100 Pinggul tidak maju ke target saat naik: tidak maju ke target, saat setengah backswing
+        0 [-81] (-17) Pinggul bergeser menjauhi target [sway]: bergeser kira-kira 17 cm menjauhi target
+        100 Pinggul memimpin saat turun: sudah maju sejak setengah backswing, saat setengah downswing
+        65 (-2) Pinggul kurang maju ke target saat Impact: bergeser kira-kira 1 cm menjauhi target
+        100 Pinggul terus membuka sesudah Impact: sudah membuka ke arah target, tepat sesudah Impact
         100 Badan berputar sampai Finish: menghadap target
         37 (-10) Berat badan tertinggal saat Finish: pinggul kira-kira 22 cm dari kaki kiri`,
+    },
+    {
+      name: "dari depan, kidal: condong ke target sejak Address, naik terlalu jauh, lalu pinggulnya meluncur tanpa membuka",
+      view: "depan", lefty: true,
+      body: {
+        kaki: 1.1, condong: [9, 0, -4, -8, 0], tangan: { x: 0.284, y: 0.208 }, lenganDepan: [4, 62, 30, 6, 60],
+        naik: [0, 0.19, 0.1, 0.1, 0.1], pinggul: [0, 0.03, 0.4, 0.5, 0.55], panggul: [1, 0.85, 0.95, 0.88, 0],
+      },
+      expected: `
+        Address 28, Top 59, Impact 68, Finish 80; Depan 0°; pegolf kidal
+        SKOR 51, Cukup
+        Utama: Ayunan naik terlalu jauh [overswing], +9 kalau dibetulkan
+        Latihan: Ayunan naik terlalu jauh; Pinggul kurang membuka sesudah Impact; Badan ikut berdiri saat Top; dan 2 lagi
+        100 Tempo: 3,4 : 1 (kira-kira 3,0–3,8)
+        60 (-3) Lengan kanan menekuk saat Top: 118°
+        100 Lengan lurus sesudah Impact: 174°, sesudah Impact
+        100 Finish ditahan: diam 1,5 detik
+        100 Lebar kaki: 1,1× lebar bahu
+        45 (-4) Badan condong ke target saat Address: condong kira-kira 10° ke arah target
+        84 Lengan kanan menekuk saat Takeaway: 156°, saat Takeaway
+        88 Lengan lurus saat setengah backswing: 147°, saat setengah backswing
+        100 Dada berputar cukup saat naik: 60° atau lebih, menjelang Top
+        40 (-9) Ayunan naik terlalu jauh [overswing]: tangan hampir tepat di atas kepala
+        100 Kepala tidak bergeser jauh sampai Top: bergeser kira-kira 2 cm menjauhi target
+        50 (-7) Badan ikut berdiri saat Top: kepala naik kira-kira 7 cm
+        100 Badan tidak condong ke target saat Top: 9° lebih menjauhi target daripada saat Address
+        54 (-6) Kepala naik saat Impact: kepala naik kira-kira 4 cm
+        100 Kepala tidak maju ke target saat Impact: bergeser kira-kira 1 cm menjauhi target
+        100 Miring bahu saat Impact: miring 36° (saat Address 8°)
+        100 Pinggul tidak maju ke target saat naik: bergeser kira-kira 1 cm ke arah target, saat setengah backswing
+        100 Pinggul tidak sway sampai Top: tidak menjauhi target
+        100 Pinggul memimpin saat turun: sudah maju sejak setengah backswing, saat setengah downswing
+        29 (-11) Pinggul bergeser terlalu jauh [hip slide]: bergeser kira-kira 14 cm, sampai melewati kaki kanan
+        22 (-13) Pinggul kurang membuka sesudah Impact: masih menghadap bola, tepat sesudah Impact
+        100 Badan berputar sampai Finish: menghadap target
+        100 Berat badan pindah saat Finish: pinggul tepat di atas kaki kanan`,
+    },
+    {
+      name: "dari depan: hanya lengannya yang naik, pinggulnya maju lebih dulu lalu diam",
+      view: "depan",
+      body: {
+        bahu: [1, 0.84, 0.9, 0.95, -0.1], tangan: { x: 0.145, y: 0.367 },
+        pinggul: [0, 0.26, 0.24, 0.24, 0.5], panggul: [1, 0.95, 1, 0.97, 0],
+      },
+      expected: `
+        Address 28, Top 59, Impact 68, Finish 80; Depan 0°; pegolf kanan
+        SKOR 52, Cukup
+        Utama: Dada kurang berputar saat naik, +8 kalau dibetulkan
+        Latihan: Dada kurang berputar saat naik; Pinggul kurang membuka sesudah Impact; Pinggul kurang maju ke target saat Impact; dan 1 lagi
+        100 Tempo: 3,4 : 1 (kira-kira 3,1–3,9)
+        100 Lengan tidak terlalu menekuk saat Top: 168°
+        100 Lengan lurus sesudah Impact: 174°, sesudah Impact
+        100 Finish ditahan: diam 1,5 detik
+        100 Lebar kaki: 1,3× lebar bahu
+        100 Arah punggung saat Address: condong kira-kira 3° menjauhi target
+        100 Lengan lurus saat Takeaway: 170°, saat Takeaway
+        100 Lengan lurus saat setengah backswing: 171°, saat setengah backswing
+        32 (-11) Dada kurang berputar saat naik: kira-kira 35°, menjelang Top
+        34 (-10) Ayunan naik terlalu pendek: tangan baru setinggi bahu
+        100 Kepala tidak bergeser jauh sampai Top: bergeser kira-kira 2 cm menjauhi target
+        100 Kepala hampir tidak naik sampai Top: kepala turun kira-kira 1 cm
+        100 Badan tidak condong ke target saat Top: 4° lebih menjauhi target daripada saat Address
+        100 Kepala hampir tidak naik saat Impact: kepala turun kira-kira 1 cm
+        100 Kepala tidak maju ke target saat Impact: bergeser kira-kira 1 cm menjauhi target
+        100 Miring bahu saat Impact: miring 36° (saat Address 8°)
+        38 (-5) Pinggul maju ke target saat naik: bergeser kira-kira 6 cm ke arah target, saat setengah backswing
+        100 Pinggul tidak sway sampai Top: tidak menjauhi target
+        56 (-3) Pinggul tidak memimpin saat turun: maju kira-kira 1 cm sejak setengah backswing, saat setengah downswing
+        37 (-5) Pinggul kurang maju ke target saat Impact: bergeser kira-kira 1 cm sejak setengah backswing
+        0 [-19] (-17) Pinggul kurang membuka sesudah Impact: masih menghadap bola, tepat sesudah Impact
+        100 Badan berputar sampai Finish: menghadap target
+        100 Berat badan pindah saat Finish: pinggul kira-kira 4 cm dari kaki kiri`,
     },
   ];
   for (const { name, expected, ...swing } of SWINGS) {
@@ -406,14 +501,15 @@ export default async function run(h, fresh) {
     });
   }
 
-  // Supaya tidak ada batas yang berubah tanpa terlihat, ketujuh swing itu bersama-sama harus memuat
-  // semua kesalahan yang dikenal aplikasi. Menambah kesalahan baru? Tambahkan juga ke salah satu swing.
-  test("Swing contoh: setiap kesalahan yang dikenal aplikasi ada di salah satu swing", () => {
+  // Supaya tidak ada batas yang berubah tanpa terlihat, kesembilan swing itu bersama-sama harus memuat semua
+  // kesalahan dan semua ukuran yang dikenal aplikasi. Menambah yang baru? Tambahkan juga ke salah satu swing.
+  test("Swing contoh: setiap kesalahan dan setiap ukuran yang dikenal aplikasi ada di salah satu swing", () => {
     const metrics = SWINGS.flatMap((swing) => judge(swing).score.metrics);
-    const seen = new Set(metrics.filter((m) => m.score < GOOD_SCORE).map((m) => m.fault));
-    const missing = NAMED_FAULTS.filter((fault) => !seen.has(fault));
+    const faults = new Set(metrics.filter((m) => m.score < GOOD_SCORE).map((m) => m.fault));
+    const names = new Set(metrics.map((m) => m.name));
+    const missing = [...NAMED_FAULTS.filter((fault) => !faults.has(fault)), ...NAMED_GOALS.filter((name) => !names.has(name))];
     if (missing.length) throw new Error("belum ada contohnya: " + missing.join(", "));
-    return `${NAMED_FAULTS.length} kesalahan`;
+    return `${NAMED_FAULTS.length} kesalahan, ${NAMED_GOALS.length} ukuran`;
   });
 
   // SATU SESI: pegolf kidal yang sama direkam dari samping dan dari depan. Ukuran yang ada di kedua
@@ -422,8 +518,8 @@ export default async function run(h, fresh) {
     const scores = [SWINGS[1], SWINGS[5]].map((swing) => judge(swing).score);
     const { total, grade, count } = combineScores(scores);
     compare([`SKOR ${total}, ${grade}, dari ${count} ukuran`, ...advice(scores)], `
-      SKOR 34, Perlu latihan, dari 23 ukuran
-      Utama: Badan berdiri saat memukul [early extension], +5 kalau dibetulkan
-      Latihan: Badan berdiri saat memukul; Badan berhenti berputar sebelum Finish; Kepala maju ke target saat Impact; dan 9 lagi`);
+      SKOR 35, Perlu latihan, dari 31 ukuran
+      Utama: Badan berdiri saat memukul [early extension], +6 kalau dibetulkan
+      Latihan: Badan berdiri saat memukul; Kepala maju ke target saat Impact; Badan berhenti berputar sebelum Finish; dan 8 lagi`);
   });
 }

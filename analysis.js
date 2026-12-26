@@ -1,27 +1,29 @@
 // ANALISIS SATU VIDEO: cari swing-swingnya, baca posisi tubuh di sekitarnya, dan ukur gerak kameranya.
 // Ini urutan kerjanya; cara menilai swing-nya ada di score.js.
 //
-//   sound.js   mendengar kapan bola dipukul (dipanggil app.js sebelum videonya dibuka)
+//   sound.js   mendengar kapan bola dipukul (dipanggil read-file.js sebelum videonya dibuka)
 //   ai.js      menemukan 33 titik tubuh di satu gambar
 //   frames.js  memindahkan video ke gambar yang diminta
 //   phases.js  mencari Address, Top, Impact, dan Finish dari titik-titik itu
 //   swings.js  memutuskan bagian mana yang dibaca, dan swing mana yang dinilai
 //   camera.js  mengukur gerak kamera dari latarnya
 //   outline.js membuat siluet badan dari masker AI (hanya untuk video dari samping)
-import { fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=36";
+import { fillGaps, bridgeMisses, denseWindow, insideWindow } from "./phases.js?v=38";
 import {
-  strikeFrames, placesToRead, hitsBall, hearImpact, realSwings, chooseSwings, realCuts, dropStrangers, personChanges,
+  strikeFrames, placesToRead, isAllThere, hearImpact, realSwings, chooseSwings, realCuts, dropStrangers, personChanges,
   joinReadings, untangle, findSwings, MOST_SWINGS,
-} from "./swings.js?v=36";
-import { detectCameraAngle } from "./angle.js?v=36";
-import { swingPositions } from "./positions.js?v=36";
-import { photographer } from "./positions-view.js?v=36";
-import { photoWindow, windowAt, shiftAt, takePhoto } from "./evidence.js?v=36";
-import { viewSize, bodyShape, trackCamera } from "./camera.js?v=36";
-import { clearAiMemory, findBody, findBodyMirrored, withMasks } from "./ai.js?v=36";
-import { readOutline } from "./outline.js?v=36";
-import { seekReliably, cameraView, thumbnailDifference } from "./frames.js?v=36";
-import { SAMPLES_PER_SECOND, sampleTime, sharpenFast } from "./util.js?v=36";
+} from "./swings.js?v=38";
+import { detectCameraAngle } from "./angle.js?v=38";
+import { swingPositions } from "./positions.js?v=38";
+import { HIPS_UNTIL } from "./measure.js?v=38";
+import { photographer } from "./positions-view.js?v=38";
+import { photoWindow, windowAt, shiftAt, takePhoto } from "./evidence.js?v=38";
+import { filmRoll } from "./replay.js?v=38";
+import { viewSize, bodyShape, trackCamera } from "./camera.js?v=38";
+import { clearAiMemory, findBody, findBodyMirrored, withMasks } from "./ai.js?v=38";
+import { readOutline } from "./outline.js?v=38";
+import { seekReliably, cameraView, thumbnailDifference } from "./frames.js?v=38";
+import { SAMPLES_PER_SECOND, sampleTime, sharpenFast, wait } from "./util.js?v=38";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 // Penghalusan: rata-rata dengan berapa frame sebelum & sesudahnya (0 = tanpa penghalusan).
@@ -35,7 +37,7 @@ const CUT_THRESHOLD = 25;
 //   Tahap 1 (kasar): baca 1 dari setiap COARSE_STEP frame, untuk tahu kira-kira di mana swing-nya.
 //                    Kalau bunyi bolanya terdengar, hanya di sekitar bunyi itu.
 //   Tahap 2 (rapat): baca SETIAP frame, tapi hanya di sekitar setiap swing.
-//   Tahap 3 (ulang): baca swing-nya sekali lagi, dicerminkan (lihat AGAIN_AROUND).
+//   Tahap 3 (ulang): baca swing-nya sekali lagi, dicerminkan (lihat AGAIN_BEFORE).
 //   Tahap 4 (potret): ukur gerak kameranya, dan potret momen-momennya. AI-nya hampir tidak dipakai lagi.
 // Untuk membandingkan dengan cara lama (semua frame dibaca rapat), buka aplikasi dengan
 // "?semua" di akhir alamatnya.
@@ -48,11 +50,16 @@ const TWO_PASS_MIN_SAMPLES = 150;
 // lebih besar (di video uji: paling besar 19,5). Di atas angka ini, "mungkin ada pergantian
 // adegan": frame di antaranya dibaca juga supaya letak pergantiannya pasti.
 const COARSE_CUT_THRESHOLD = 20;
+// Dari 1 dari 3 frame saja, Top bisa terbaca beberapa frame terlalu awal, dan downswing-nya tampak terlalu lama untuk
+// sebuah swing: 16 frame, padahal 11. Swing seperti itu dulu hilang tanpa kabar kalau videonya berisi dua swing. Jadi di
+// tahap kasar batas lamanya sekian frame lebih longgar. Yang memutuskan tetap tahap rapat, dengan batas yang biasa.
+const ROUGH_SLACK = 2 * COARSE_STEP;
 
 // DIBACA DUA KALI (alasannya: lihat joinReadings di swings.js). Setelah swing-nya ketemu, gambarnya dari
 // sedikit sebelum Address sampai sedikit sesudah Impact dibaca sekali lagi, dicerminkan. Hampir semua
 // penilaiannya dihitung dari bagian itu.
-const AGAIN_AROUND = 3; // sekian frame sebelum dan sesudahnya
+const AGAIN_BEFORE = 6; // sekian frame sebelum Address: badannya di sana dipakai sebagai patokan (score.js)
+const SAME_SWING = 3;   // sesudah itu Impact-nya paling jauh bergeser sekian frame. Lebih = ayunan yang lain
 const AGAIN_MOST = 80;  // paling banyak sekian gambar. Swing yang diperlambat dibaca 1 dari 2 frame, atau lebih jarang
 
 // GERAK KAMERA (camera.js) diukur mulai sedikit sebelum Address sampai beberapa detik setelah
@@ -94,10 +101,21 @@ const CANCELLED = new Error("Analisis dibatalkan");
 //   stillCurrent()        : false kalau "Batal" ditekan
 //   report(task, percent) : kabar kemajuan. `task` = sedang apa ("Mencari swing di"), `percent` =
 //                           0 sampai 99
-//   show(pose)            : kerangka dari gambar yang baru dibaca, supaya prosesnya terlihat
+//   show(pose, frame)     : kerangka dari gambar yang baru dibaca, dan nomor framenya, supaya prosesnya terlihat
+//   news(what, about)     : yang baru saja diketahui, untuk layar tunggu. Boleh tidak ada; hasilnya tetap sama:
+//     "swings",  { swings, poses } : swing-swingnya ketemu (fasenya). Mula-mula kira-kira, lalu yang pasti.
+//                                    Kosong = ternyata bukan di sana, dicari lagi
+//     "careful", { k }             : swing nomor `k` mulai dibaca gambar demi gambar ...
+//     "again",   { k, phases }     : ... mulai dibaca sekali lagi ...
+//     "photos",  { k, camera, detected } : ... selesai dibaca, dan momen-momennya dipotret
 //   onPause()             : analisisnya terhenti karena halamannya tidak terlihat
 //   moments(found)        : momen yang mau dipotret besar untuk kartu hasil (daftar nomor frame,
 //                           boleh pecahan). `found` = { poses, phases, detected, camera, body, aspect }
+//   film(found)           : gambar-gambar yang dibutuhkan foto yang bergerak (nomor frame, urut waktu; replay.js).
+//                           Tidak wajib: tanpa ini swing-nya tidak difilmkan
+//   turn(long)            : ditunggu sebelum setiap gambar (boleh tidak ada). Swing yang baru direkam dinilai selagi
+//                           kameranya jalan terus, dan pembacaannya menepi kalau pegolfnya mengayun lagi.
+//                           long = true: sesudah ini halamannya diam sampai kira-kira 1 detik
 export async function readSwings(video, tools) {
   try {
     const found = await analyse(video, tools);
@@ -108,7 +126,7 @@ export async function readSwings(video, tools) {
   }
 }
 
-async function analyse(video, { knocks, stillCurrent, report, show, onPause, moments }) {
+async function analyse(video, { knocks, stillCurrent, report, show, onPause, moments, film, turn, news = () => {} }) {
   const startClock = performance.now();
   const total = Math.max(1, Math.floor(video.duration * SAMPLES_PER_SECOND));
   const aspect = video.videoWidth / video.videoHeight;
@@ -134,9 +152,15 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
   };
 
   const seek = async (time, readPicture) => {
+    await turn?.();
     const picture = await seekReliably(video, time, stillCurrent, onPause, readPicture);
     if (!picture) throw CANCELLED;
     return picture;
+  };
+  // Hitungan yang panjang dipotong-potong dengan ini: di antaranya halamannya sempat bergerak.
+  const pause = async () => {
+    await wait(0);
+    await turn?.();
   };
 
   // Baca sampel nomor `from` sampai `to` (melompat `step` setiap kali): lompat ke frame itu,
@@ -151,7 +175,7 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
         raw[i] = findBody(video, time);
         if (everyView || (keepAllViews && i % COARSE_STEP === 0)) views[i] = cameraView(video, size);
       });
-      show(raw[i]);
+      show(raw[i], i);
       samplesRead++;
       worked();
     }
@@ -173,20 +197,22 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
   // yang belum dibaca dan frame yang orangnya sekejap tidak terlihat, haluskan, lalu cari swing-nya.
   // Kerangkanya ada tiga: `seen` seperti yang dibaca AI, `poses` yang dihaluskan (untuk penilaian), dan
   // `shown` untuk digambar (baru berbeda dari `seen` sesudah dibaca dua kali).
-  const search = () => {
+  const search = (slack = 0) => {
     const scenes = realCuts(findCuts(thumbs), raw, aspect);
     const player = dropStrangers(raw, scenes, aspect);
     const cuts = [...scenes, ...personChanges(raw, player, aspect)].sort((a, b) => a - b);
     const seen = bridgeMisses(fillGaps(player, COARSE_STEP - 1), cuts);
     const poses = smoothPoses(seen, cuts);
     const breaks = [...cuts, ...skippedEdges(raw)].sort((a, b) => a - b);
-    return { cuts, seen, shown: seen, poses, ...findSwings(poses, breaks, aspect) };
+    return { cuts, breaks, seen, shown: seen, poses, ...findSwings(poses, breaks, aspect, slack) };
   };
 
   // Baca satu swing sekali lagi, dicerminkan, dan pakai tengah-tengah kedua bacaannya. Videonya macet di
-  // sini? Bacaan pertamanya sudah lengkap, jadi itu saja yang dipakai.
-  const readAgain = async (found, { address, impact }) => {
-    const from = Math.max(0, address - AGAIN_AROUND), to = Math.min(total - 1, impact + AGAIN_AROUND);
+  // sini? Bacaan pertamanya sudah lengkap, jadi itu saja yang dipakai. Setiap gambarnya sekalian difilmkan
+  // (`roll`, dari filmRoll): videonya sudah ada di sana, jadi tidak perlu didatangi lagi.
+  const readAgain = async (found, { address, impact, slow = 1 }, roll) => {
+    // Sampai penilaian terakhirnya sesudah Impact, dan frame yang ikut menghaluskannya.
+    const from = Math.max(0, address - AGAIN_BEFORE), to = Math.min(total - 1, impact + HIPS_UNTIL * slow + SMOOTH_RADIUS);
     const step = Math.ceil((to - from + 1) / AGAIN_MOST);
     const again = new Array(total), canvas = document.createElement("canvas");
     await clearAiMemory();
@@ -194,7 +220,8 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
       for (let i = from; i <= to; i += step) {
         const time = sampleTime(i);
         await seek(time, () => { again[i] = findBodyMirrored(video, time, canvas); });
-        show(again[i]);
+        roll?.take(i); // juga sebelum Address: sesudah bacaan ini Address-nya bisa beberapa frame lebih awal
+        show(again[i], i);
         worked((WORK_AGAIN * step) / (to - from + 1));
       }
     } catch (err) {
@@ -238,6 +265,7 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
     canvas.width = Math.round(canvas.height * aspect);
     const pen = canvas.getContext("2d");
     try {
+      await turn?.(true); // AI-nya dipasang ulang untuk siluetnya
       await withMasks(async (maskOf) => {
         for (const [name, frame] of [["address", phases.address], ["half", positions[4]], ["impact", phases.impact]]) {
           if (!poses[frame]) continue;
@@ -257,24 +285,24 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
     return outlines;
   };
 
-  // Potret swing-nya: gambar kecil kedelapan posisi untuk deretan di bawah video, dan foto besar
-  // momen-momen yang dinilai untuk kartu hasil. Semuanya hanya pelengkap: kalau ada yang gagal di
-  // sini, skornya tetap keluar.
-  const takePictures = async (found, positions) => {
+  // Potret swing-nya: gambar kecil kedelapan posisi untuk deretan di bawah video, foto besar momen-momen
+  // yang dinilai untuk kartu hasil, dan gambar yang belum ada di filmnya (sesudah Impact). Semuanya hanya
+  // pelengkap: kalau ada yang gagal di sini, skornya tetap keluar.
+  const takePictures = async (found, positions, roll) => {
     const { poses, phases, camera } = found;
     const pictures = positions.map(() => null);
     const photos = {}; // nomor frame → foto besarnya
     let large = null;  // bagian video yang dipotret besar
     try {
       const shoot = photographer(poses, phases, aspect);
-      const wanted = new Set(moments(found));
+      const wanted = new Set(moments(found)), extra = new Set(roll?.missing(film(found)));
       large = photoWindow(poses, phases, aspect, camera);
       // Urut dari depan ke belakang, dan setiap frame cukup didatangi sekali. (null = posisinya
       // tidak terekam.)
-      const stops = new Set([...positions.filter((frame) => frame !== null), ...wanted]);
+      const stops = new Set([...positions.filter((frame) => frame !== null), ...wanted, ...extra]);
       for (const frame of [...stops].sort((a, b) => a - b)) {
         await seek(sampleTime(frame));
-        show(poses[Math.round(frame)]);
+        show(poses[Math.round(frame)], frame);
         if (positions.includes(frame)) {
           const picture = shoot(video);
           positions.forEach((at, k) => { if (at === frame) pictures[k] = picture; });
@@ -282,6 +310,7 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
         if (wanted.has(frame)) {
           photos[frame] = takePhoto(video, windowAt(large, shiftAt(camera, frame), aspect), aspect);
         }
+        if (extra.has(frame)) roll.take(frame);
         worked(WORK_FINISHING / 2 / stops.size);
       }
     } catch (err) {
@@ -292,15 +321,16 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
   };
 
   // Semua yang perlu diketahui tentang satu swing yang sudah ketemu.
-  const finish = async ({ shown, poses, cuts }, phases) => {
+  const finish = async ({ shown, poses, cuts }, phases, k, roll) => {
     const detected = detectCameraAngle(poses, aspect, phases);
     await readMissingViews(phases);
-    const camera = cameraPath(views, size, { poses, phases, cuts }); // null = tidak bisa diukur
+    const camera = await cameraPath(views, size, { poses, phases, cuts }, pause); // null = tidak bisa diukur
+    news("photos", { k, camera, detected });
     worked(WORK_FINISHING / 4);
     const positions = swingPositions(poses, phases, aspect);
     const body = detected?.angle === "samping" ? await readOutlines(poses, phases, positions) : null;
     worked(WORK_FINISHING / 4);
-    const shots = await takePictures({ poses, phases, detected, camera, body, aspect }, positions);
+    const shots = await takePictures({ poses, phases, detected, camera, body, aspect }, positions, roll);
     // Letak badannya di ruang menurut AI, dari 1 detik sebelum Address sampai 1 detik sesudah Finish.
     const near = (i) => i > phases.address - SAMPLES_PER_SECOND && i < phases.finish + SAMPLES_PER_SECOND;
     const space = shown.map((pose, i) => (near(i) && pose?.space) || null);
@@ -308,6 +338,7 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
       phases,             // null = tidak ada swing
       positions,          // nomor frame kedelapan posisi, dan ...
       ...shots,           // ... gambarnya, dan foto besar momen yang dinilai (evidence.js)
+      film: roll?.film ?? null, // gambar-gambar kecil dari Address sampai Impact, untuk foto yang bergerak
       detected,           // sudut kameranya
       camera,             // gerak kameranya, null = tidak bisa diukur
       body,               // siluet badan, null = bukan dari samping
@@ -329,13 +360,13 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
     task = "Mencari swing di";
     await clearAiMemory();
     for (const place of places) await readRoughly(place);
-    found = search();
-    // Di bunyi itu tidak ada swing (mungkin bola yang jatuh, atau pemain sebelah): cari di seluruh video.
-    if (strikes.length && !found.swings.some((swing) => hitsBall(swing, strikes))) {
+    found = search(ROUGH_SLACK);
+    // Swing-nya tidak lengkap di sekitar bunyi itu? Cari di seluruh video.
+    if (strikes.length && !isAllThere(found, strikes)) {
       left += total / COARSE_STEP;
       await clearAiMemory();
       await readRoughly({ from: 0, to: total - 1 });
-      found = search();
+      found = search(ROUGH_SLACK);
     }
     const real = realSwings(found.swings, strikes);
     const chosen = chooseSwings(real);
@@ -345,6 +376,7 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
     if (found.slow >= COARSE_STEP) windows = [];
     else if (chosen.length) windows = chosen.map((phases) => denseWindow(phases, total));
     left = chosen.length * (WORK_AGAIN + WORK_FINISHING) + windows.reduce((sum, { from, to }) => sum + to - from + 1, 0);
+    if (chosen.length) news("swings", { swings: chosen, poses: found.poses });
   }
 
   // ---------- TAHAP 2 (rapat) ----------
@@ -353,6 +385,7 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
   const which = (k, count) => (count > 1 ? `swing ${k + 1} dari ${count}` : "swing");
   for (const [k, { from, to }] of windows.entries()) {
     if (found) task = `Membaca ${which(k, windows.length)} di`;
+    news("careful", { k });
     await clearAiMemory();
     await read(from, to);
   }
@@ -365,6 +398,7 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
     : found.swings;
   if (!sure.length && raw.includes(undefined)) {
     task = "Membaca seluruh";
+    news("swings", { swings: [], poses: [] });
     left = total + WORK_AGAIN + WORK_FINISHING;
     await clearAiMemory();
     await read(0, total - 1);
@@ -374,17 +408,28 @@ async function analyse(video, { knocks, stillCurrent, report, show, onPause, mom
 
   // ---------- TAHAP 3: sekali lagi, dicerminkan ----------
   const chosen = chooseSwings(realSwings(sure, strikes)).map((phases) => hearImpact(phases, strikes));
+  const rolls = chosen.map((phases) => film && filmRoll(video, { poses: found.poses, phases, aspect }));
   left = chosen.length * (WORK_AGAIN + WORK_FINISHING);
+  if (chosen.length) news("swings", { swings: chosen, poses: found.poses });
   for (const [k, phases] of chosen.entries()) {
     task = `Mengecek ${which(k, chosen.length)} di`;
-    found = await readAgain(found, phases);
+    news("again", { k, phases });
+    found = await readAgain(found, phases, rolls[k]);
   }
+  // Titik-titiknya sekarang di tengah kedua bacaan, dan lebih tepat. Jadi kapan Address, Top, dan Finish-nya dihitung
+  // sekali lagi. (Di satu dari sebelas video tangan belakangnya sekejap terbaca di tempat lain, Top-nya jatuh 0,11
+  // detik terlalu awal, dan temponya disalahkan.) Tidak ketemu lagi di tempat yang sama? Yang pertama tetap dipakai.
+  const sharper = findSwings(found.poses, found.breaks, aspect).swings;
+  chosen.forEach((phases, k) => {
+    const same = sharper.find((swing) => Math.abs(swing.impact - phases.impact) <= SAME_SWING);
+    if (same) chosen[k] = hearImpact(same, strikes);
+  });
 
   // ---------- TAHAP 4: gerak kamera dan foto-fotonya ----------
   const swings = [];
   for (const [k, phases] of chosen.entries()) {
     task = `Memotret ${which(k, chosen.length)} di`;
-    swings.push(await finish(found, phases));
+    swings.push(await finish(found, phases, k, rolls[k]));
   }
   // Tidak ada swing: tetap satu hasil, supaya videonya bisa ditonton dengan kerangkanya.
   if (!swings.length) {
@@ -434,14 +479,14 @@ function findCuts(thumbs) {
 // tinggi video), dihitung terhadap frame Address. Hasilnya daftar { x, y }, dengan null di
 // frame yang gerak kameranya tidak diketahui; atau null kalau tidak bisa diukur dengan yakin
 // (latar terlalu polos, atau terlalu banyak yang bergerak di latar).
-//   views = gambar abu-abu kecil per frame; found = { poses, phases, cuts } hasil analisis.
-function cameraPath(views, size, { poses, phases, cuts }) {
+//   views = gambar abu-abu kecil per frame; found = { poses, phases, cuts } hasil analisis; `pause`: lihat trackCamera.
+async function cameraPath(views, size, { poses, phases, cuts }, pause) {
   // Hanya di adegan tempat swing-nya berada (di antara dua pergantian adegan), dan hanya di bagian yang
   // dibaca.
   const from = Math.max(phases.sceneStart, phases.address - CAMERA_BEFORE);
   const to = Math.min(phases.sceneEnd, phases.finish + CAMERA_AFTER);
   const shapeAt = (i) => bodyShape(poses[i], size.w, size.h);
-  const track = trackCamera(views, size.w, size.h, shapeAt, from, to, phases.address);
+  const track = await trackCamera(views, size.w, size.h, shapeAt, from, to, phases.address, pause);
   if (track.to < phases.finish) return null; // tidak terukur sampai Finish
 
   // Di antara Address dan Finish, sebagian besar frame harus benar-benar terukur.

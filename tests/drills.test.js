@@ -5,8 +5,8 @@ export default async function run(h, fresh) {
   const { getDrill, DRILL_NAMES } = await import("../drills.js" + fresh);
   const { drillPanel } = await import("../drill-view.js" + fresh);
   // Namanya disebut di file-file pemeriksaan, dan di tempo.js untuk tempo.
-  const source = (await Promise.all(["checks-common.js", "checks-side.js", "checks-front.js", "tempo.js"].map((file) =>
-    fetch(`../${file}${fresh}`).then((r) => r.text())))).join("\n");
+  const files = ["checks-common.js", "checks-side.js", "checks-front.js", "checks-backswing.js", "checks-hips.js", "tempo.js"];
+  const source = (await Promise.all(files.map((file) => fetch(`../${file}${fresh}`).then((r) => r.text())))).join("\n");
 
   test("Latihan: setiap drill di checks-*.js dan tempo.js ada isinya, dan tidak ada yang tidak terpakai", () => {
     // Semua nama di baris "drill: ...".
@@ -47,6 +47,15 @@ export default async function run(h, fresh) {
       if (/[{}]/.test(JSON.stringify(Object.values(d).flat().join(" ")))) throw new Error(`${name}: ada kata yang belum diganti`);
     }
     expectEqual("nama tidak dikenal", getDrill("tidak-ada", "kiri"), null);
+  });
+
+  // Dari tiga meter hanya baris yang pendek masih terbaca (record-words.js).
+  test("Latihan: setiap latihan punya kata-kata pendek untuk papannya", () => {
+    const boards = DRILL_NAMES.map((name) => [name, getDrill(name, "kanan").board ?? ""]);
+    expectEqual("belum ada", boards.filter(([, board]) => !board).map(([name]) => name).join(), "");
+    expectEqual("terlalu panjang", boards.filter(([, board]) => board.split(" / ").length > 2
+      || board.split(" / ").some((line) => line.length > 14)).map(([name]) => name).join(), "");
+    expectEqual("menyebut sisi badan", boards.filter(([, board]) => /[{}]/.test(board)).map(([name]) => name).join(), "");
   });
 
   test("Latihan: panelnya memuat seluruh isinya, dengan langkah yang berurutan dan pesan hati-hati", () => {

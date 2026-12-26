@@ -3,7 +3,7 @@
    Warna-warna utama ada di satu tempat (di bawah ini). Mau ganti nuansa? Mulai dari sini.
    Beberapa gradasi di bawah, dan yang digambar JavaScript (garis di video, pegolf, lapangan),
    punya warnanya sendiri.
-   (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+   (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
    ============================================================ */
 :root {
   --paper: #f6f3ec;      /* latar halaman: krem terang */
@@ -91,7 +91,7 @@ summary::-webkit-details-marker { display: none; }
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.hero, .story, .stage, .turn-stage, .dock, .guide-note, .tempo-box { --focus: var(--gold); }
+.hero, .score-card, .ending, .story, .stage, .turn-stage, .dock, .guide-note, .tempo-box { --focus: var(--gold); }
 /* Layar yang baru dibuka diberi fokus (showScreen di app.js); garis tepinya tidak perlu. */
 .screen:focus, .story:focus { outline: none; }
 
@@ -154,46 +154,22 @@ h1 {
   animation: pulse 1.1s ease-in-out infinite;
 }
 .ai-pill-percent { font-variant-numeric: tabular-nums; } /* angka sama lebar, supaya pilnya tidak bergoyang */
-.ai-pill-percent:empty, .analyzing .ai-pill-percent { display: none; } /* .analyzing: sudah ada di kartu kemajuan */
+.ai-pill-percent:empty, .covered .ai-pill { display: none; } /* .covered: kabar AI-nya ada di layar tunggu */
+/* Siap? Kabarnya cukup sebentar, lalu pilnya pergi. */
+.ai-pill[data-state="ready"] { animation: leave 0.6s ease-in 2s forwards; }
 .ai-pill[data-state="ready"]::before { background: #62d69c; animation: none; }
+@keyframes leave { to { opacity: 0; visibility: hidden; } }
 .ai-pill[data-state="error"]::before { background: #ff8b6b; animation: none; }
 @keyframes pulse { 50% { opacity: 0.35; transform: scale(0.75); } }
+.stop-button { min-height: 44px; margin: -6px 0; padding: 0 18px; border: 0; border-radius: 99px; background: rgba(255, 253, 248, 0.12); color: inherit; font-size: 0.86rem; font-weight: 600; }
 
-/* Isi halaman: satu kolom. "flex" dipakai supaya urutan tampil bisa diatur dengan "order"
-   (lihat baris status di bawah). */
+/* Isi halaman: satu kolom. */
 main { display: flex; flex-direction: column; }
 
-/* BARIS STATUS punya dua wujud:
-   - keterangan kecil di paling BAWAH layar Hasil (sudut kamera);
-   - pesan gagal berwarna merah di paling ATAS, di layar mana pun (kelas .alert dari app.js).
-   Di luar itu ia tidak tampil: kabar model AI ada di pil kanan atas, dan kemajuan analisis
-   ada di kartu gelap. */
-.status {
-  display: none;
-  order: 2;
-  width: 100%;
-  max-width: 560px;
-  margin: 0 auto;
-  padding: 0 18px;
-  color: var(--muted);
-  font-size: 0.78rem;
-  text-align: center;
-}
-body[data-screen="result"] .status { display: block; }
-body.analyzing .status, .status:empty { display: none; }
-body .status.alert {
-  display: block;
-  order: 0;
-  max-width: none;
-  padding: 12px 18px;
-  background: #f6e9e4;
-  color: var(--bad);
-  font-size: 0.86rem;
-  font-weight: 600;
-}
-/* Di layar Hasil, ruang kosong di bawah dipindah ke bawah keterangan kecil itu. */
-body[data-screen="result"] .screen { padding-bottom: 14px; }
-body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+/* BARIS STATUS: pesan gagal, merah, di paling atas, di layar mana pun (say di app.js). Kabar model AI ada di pil
+   kanan atas, dan kemajuan analisis di layar tunggu. */
+.status { margin: 0; padding: 12px 18px; background: #f6e9e4; color: var(--bad); font-size: 0.86rem; font-weight: 600; text-align: center; }
+.status:empty { display: none; }
 
 /* Setiap layar: satu kolom di tengah, muncul dengan gerakan naik yang halus. ("backwards", bukan "both":
    gerakan yang tertinggal di sini membuat layar penuh pemutarnya salah tempat.) */
@@ -232,22 +208,21 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   -webkit-tap-highlight-color: transparent;
 }
 .hero-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* Tinggi mengikuti lebar layar, dengan batas bawah dan atas. Di HP yang pendek dikurangi lagi, supaya
-   "Pilih video swing" dan baris di bawahnya selalu terlihat tanpa menggulir: 204px + 4rem = bagian atas
-   halaman, tombol Tahan, dan tombol utama itu (ikut membesar bersama hurufnya). 40px lagi supaya kartu yang
-   pertama (skormu, latihanmu, atau Cermin AI) mengintip di tepi bawah: tanpa itu tidak ada yang tahu bahwa
-   di bawahnya masih ada isi. --news = tinggi pesan merah di atasnya, misalnya karena AI-nya gagal dimuat.
+/* Tinggi mengikuti lebar layar, dengan batas bawah dan atas. Di HP yang pendek dikurangi lagi, supaya kedua
+   tombol utama dan bagian atas kartu hasilnya terlihat tanpa menggulir: 264px + 4rem = bagian atas halaman, tombol
+   Tahan, kedua tombol itu, dan 60 piksel lebih dari kartunya. --news = tinggi pesan merah di atasnya, misalnya
+   karena AI-nya gagal dimuat.
    (svh = tinggi layar yang terlihat saat bilah alamat Safari tampil. Safari lama belum mengenalnya, dan
    tanpa @supports baris yang juga berisi var() membuat kotaknya hilang.) */
 .screen-start { --news: 0px; }
 .status.alert ~ .screen-start { --news: 84px; }
 .hero-body { position: relative; max-width: 560px; height: clamp(300px, 100vw, 500px); margin: 0 auto; }
 @supports (height: 100svh) {
-  .hero-body { height: clamp(272px - var(--news), min(112vw, 100svh - 244px - 4rem - var(--news)), 500px); }
+  .hero-body { height: clamp(272px - var(--news), min(112vw, 100svh - 264px - 4rem - var(--news)), 500px); }
 }
 
 /* Tulisan ada DI BELAKANG pegolfnya, seperti judul di sampul majalah. */
-.hero-copy { position: absolute; top: 18px; left: 28px; right: 16px; z-index: 0; pointer-events: none; transition: opacity 0.3s, transform 0.5s var(--glide); }
+.hero-copy { position: absolute; top: 14px; left: 28px; right: 16px; z-index: 0; pointer-events: none; transition: opacity 0.3s, transform 0.5s var(--glide); }
 .eyebrow {
   margin: 0 0 8px;
   color: var(--gold);
@@ -256,6 +231,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
+.hero-copy .eyebrow { font-size: min(0.72rem, 3vw + 2px); } /* huruf besar: di bawah barisnya ada pegolfnya */
 .hero-title {
   margin: 0;
   font-family: var(--serif);
@@ -265,21 +241,44 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
-.hero-brand > * { animation: rise 0.7s var(--glide) both; }
-.hero-brand > .hero-title { animation-delay: 0.08s; }
+/* Mulainya ditunda sebentar, dan ia menunggu selama yang di langit bukan judul ini: yang sudah punya hasil mendapat
+   kalimatnya sendiri, dan judulnya jangan sempat berkedip di belakangnya. */
+.hero-brand > * { animation: rise 0.7s var(--glide) 0.15s both; }
+.hero-brand > .hero-title { animation-delay: 0.23s; }
+.hero:not([data-words="brand"]) .hero-brand > * { animation-play-state: paused; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 
-/* Judul, tulisan permainan, atau kosong: hero.js mengisi data-words. */
+/* Kalimat untuk ayunan berikutnya (lesson.js). Bisa diketuk, tapi tetap di belakang pegolfnya. Kalau ada pesan
+   merah (--news), lapangannya lebih pendek: hurufnya lebih kecil, supaya tidak menyentuh kepala pegolfnya. */
+.lesson { right: auto; max-width: min(100% - 44px, 11 * var(--big)); --big: min(6.6vw - var(--news) / 16, 2.1rem); padding: 0; border: 0; background: none; color: inherit; font-size: 16px; text-align: left; text-wrap: balance; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity 0.3s, visibility 0.3s, transform 0.5s var(--glide); }
+.lesson .eyebrow { display: block; width: fit-content; margin-bottom: 4px; }
+.lesson .eyebrow i { font-style: normal; letter-spacing: 0; } /* bisa diketuk */
+.lesson-text { font: 600 var(--big)/1.15 var(--serif); letter-spacing: -0.015em; white-space: pre-line; }
+.hero[data-words="lesson"] .lesson { opacity: 1; visibility: visible; transform: none; }
+.hero[data-words="lesson"] .lesson > * { pointer-events: auto; } /* hanya kata-katanya: jari di langit di sebelahnya bermain */
+/* Babak lengkapnya: skornya, sebesar di kartu hasilnya, dengan nama kesalahannya atau kalimatnya di bawahnya. Kolomnya
+   sempit: di sebelahnya kepala pegolfnya dan garis-garisnya. (vw: yang memakai huruf besar tetap melihat keduanya.) */
+.lesson-number { display: none; width: fit-content; min-height: 0.88em; color: var(--gold); font: 600 min(4rem, 10vw + 26px)/0.88 var(--serif); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.lesson-number:not(:empty)::after, .score-number::after { content: "/100"; margin-left: 0.2em; color: rgba(255, 253, 248, 0.62); font: 600 0.24em/1 var(--sans); letter-spacing: 0; }
+.lesson.act .lesson-number { display: block; }
+.lesson.act .lesson-text { display: block; width: fit-content; max-width: 11em; margin-top: 6px; font: 600 min(0.95rem, 1vw + 12px)/1.3 var(--sans); letter-spacing: 0; }
+.lesson.new, .lesson .new, .hole-words.new { animation: rise 0.45s var(--glide); }
+/* Label di ujung garis merah di punggungnya. Letaknya diisi play-view.js. */
+.lesson-chip { position: absolute; left: 0; top: 0; padding: 6px 12px; border: 0; border-radius: 999px; background: rgba(9, 26, 20, 0.88); font-size: min(0.86rem, 1vw + 10.6px); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: 0; visibility: hidden; pointer-events: auto; transition: opacity 0.25s, visibility 0.25s; }
+.lesson-chip::before { content: ""; position: absolute; inset: -8px; } /* sasaran jari yang cukup besar */
+.lesson-chip.shown { opacity: 1; visibility: visible; }
+
+/* Judul, kalimat itu, tulisan permainan, atau kosong: hero.js mengisi data-words. */
 .hole-words { opacity: 0; transform: translateY(8px); }
 .hole-words p { margin: 0; }
 .hole-words .eyebrow { margin-bottom: 4px; }
-.hole-big { font-family: var(--serif); font-size: min(12vw, 2.7rem); font-weight: 600; line-height: 1.05; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+/* Jarak bolanya ditulis kecil dan polos: angka besar berhuruf serif di aplikasi ini selalu skor swing. */
+.hole-big { font-size: min(1.55rem, 10vw); font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .hole-big.gold { color: var(--gold); animation: pop-in 0.5s var(--bounce); transform-origin: 0 60%; }
-.hole-words .hole-note { margin-top: 6px; font-size: 0.95rem; font-weight: 600; text-shadow: 0 1px 8px rgba(8, 24, 18, 0.5); }
+.hole-words .hole-note { margin-top: 2px; font-size: 0.95rem; font-weight: 600; text-shadow: 0 1px 8px rgba(8, 24, 18, 0.5); }
 .status.alert ~ .screen-start .hole-note { max-width: 58vw; } /* di bawah pesan merah kepala pegolfnya setinggi baris ini */
 .hero[data-words="play"] .hole-words { opacity: 1; transform: none; }
-.hero[data-words="play"] .hole-words, .hero[data-words="brand"] .hero-brand { transition-delay: 0.2s; } /* yang lama pergi dulu */
-.hole-words.new { animation: rise 0.45s var(--glide); }
+.hero[data-words="play"] .hole-words, .hero[data-words="brand"] .hero-brand, .hero[data-words="lesson"] .lesson.act { transition-delay: 0.2s; } /* yang lama pergi dulu */
 .hero:not([data-words="brand"]) .hero-brand { opacity: 0; transform: translateY(-8px); }
 .hero[data-words="none"] .hero-copy { transition-delay: 0.12s; } /* jari yang menggulir jangan membuat judulnya berkedip */
 
@@ -291,12 +290,13 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   --hero-bottom: 10;
   --hero-share: 0.74;
   --hero-align: 1;
-  --hero-words: 128;
+  --hero-words: 132;
   --hero-foot: 112;
   --hero-middle: 0.5;
   position: absolute;
   inset: 0;
   z-index: 1;
+  pointer-events: none; /* kalimat di belakang pegolfnya bisa diketuk; jarinya didengar oleh .hero */
 }
 .hero-stage canvas { display: block; width: 100%; height: 100%; }
 @media (min-width: 600px) { .hero-stage { --hero-align: 0.9; } }
@@ -341,6 +341,9 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 46%), radial-gradient(circle, rgba(120, 128, 112, 0.32) 1.1px, transparent 1.7px) 0 0 / 7px 7px, radial-gradient(circle at 40% 34%, #fffdf8 40%, #dcd9c8 78%, #b9b8a6);
 }
 .hit-button.held i { transform: scale(0.9); }
+/* Selama belum ada yang bermain: hanya bolanya. Cincinnya datang bersama jarinya, dan yang mengajak "Rekam swing". */
+.hero:not(.playing) .hit-button:not(.held, .shown) i { background: none; box-shadow: none; }
+.hero:not(.playing) .hit-button:not(.held, .shown) i::before { opacity: 0; }
 /* Selama contohnya: tangan yang menekan bola itu. Ujung telunjuknya tepat di tengah bolanya. */
 .hit-button::after {
   content: "";
@@ -379,15 +382,15 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .hole-over { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 72px; }
 .hole-over button { min-height: 46px; padding: 0 20px; border: 1px solid rgba(255, 253, 248, 0.4); border-radius: 999px; background: rgba(16, 39, 31, 0.45); color: var(--cream); font-size: 0.95rem; font-weight: 600; }
 
-/* Lembar krem: sudut atasnya bulat dan menumpuk sedikit di atas bagian gelap. */
+/* Lembar krem: sudutnya bulat, dan menumpuk sedikit di atas bagian gelap di atas dan di bawahnya. */
 .sheet {
   position: relative;
   z-index: 3;
   margin-top: -26px;
-  padding: 26px 18px calc(44px + env(safe-area-inset-bottom));
-  border-radius: var(--radius-big) var(--radius-big) 0 0;
+  padding: 22px 18px 30px;
+  border-radius: var(--radius-big);
   background: var(--paper);
-  box-shadow: 0 -12px 30px rgba(8, 24, 18, 0.28);
+  box-shadow: 0 0 30px rgba(8, 24, 18, 0.28);
 }
 .sheet-inner { display: flex; flex-direction: column; gap: 16px; max-width: 524px; margin: 0 auto; }
 .sheet-inner > * { animation: rise 0.6s var(--glide) both; }
@@ -395,19 +398,31 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .sheet-inner > :nth-child(3) { animation-delay: 0.12s; }
 .sheet-inner > :nth-child(n + 4) { animation-delay: 0.18s; }
 
-/* Tombol utama: sebuah <label> berisi <input type="file">, jadi mengetuknya membuka galeri */
+/* Tombol pemilih video: sebuah <label> berisi <input type="file">, jadi mengetuknya membuka galeri. */
 .pick { display: block; position: relative; text-align: center; cursor: pointer; }
-/* Ketiga bolanya habis: "Sekarang swing aslimu." Tombolnya mengangguk sekali. */
-.hero.round-over ~ .sheet .pick { animation: nod 0.7s var(--glide) 0.9s 2, ready 1.9s ease-in-out 2.3s infinite; }
+
+/* DUA TOMBOL UTAMA dalam satu baris, dan satu baris kecil di bawahnya. Huruf yang diperbesar? Bersusun. */
+.start-main { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 10px; margin: -5px 0 -12px; }
+.start-main .primary-button { display: flex; align-items: center; justify-content: center; gap: 11px; min-height: 60px; margin: 5px 0; padding: 8px 14px; line-height: 1.25; }
+.start-main .to-recorder { flex: 5 1 9.5rem; }
+.start-main .to-recorder i { width: 20px; height: 20px; flex-shrink: 0; border: 2.5px solid var(--gold); border-radius: 50%; background: radial-gradient(circle, var(--gold) 4.5px, transparent 5px); }
+.start-main .pick { flex: 3 1 7rem; }
+.start-main .to-recorder[hidden] + .pick { flex-basis: 100%; }
+#screen-guide .hint { text-align: center; text-wrap: balance; }
+.to-recorder[hidden] ~ .hint { display: none; } /* di "Cara merekam": "HP-mu merekam sendiri ..." */
+.to-recorder:not([hidden]) + .instead { display: none; } /* di sini galerinya hanya pengganti */
+.start-main::after { content: ""; order: 1; flex-basis: 100%; } /* baris baru */
+.start-main :is(.privacy, .hint), #guide-button { order: 2; }
+/* Di sebelah "Rekam swing" galerinya yang tenang: hanya satu tombol yang mengajak. */
+.start-main .to-recorder:not([hidden]) + .pick { background: var(--card); color: var(--accent); font-size: 0.95rem; box-shadow: inset 0 0 0 1.5px var(--line); animation: none; }
+/* Ketiga bolanya habis: "Sekarang swing aslimu." Tombol utamanya mengangguk sekali. */
+.hero.round-over ~ .sheet :is(#record-button, #record-button[hidden] + .pick) { animation: nod 0.7s var(--glide) 0.9s 2, ready 1.9s ease-in-out 2.3s infinite; }
 @keyframes nod { 40% { transform: scale(1.03); box-shadow: 0 14px 30px rgba(31, 77, 58, 0.36), 0 0 0 10px rgba(233, 184, 88, 0.42); } }
-/* Tombol utamanya, dan satu baris di bawahnya. */
-.start-main { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 16px; }
-.start-main .pick { flex: 1 0 100%; }
-/* Untuk yang belum punya hasil: contohnya. Daerah ketuknya 44 piksel, tanpa memakan tempat. */
-#sample-button {
+/* Daerah ketuknya 44 piksel, setinggi barisnya. */
+#guide-button {
   min-height: 44px;
-  margin: -10px -6px -16px;
-  padding: 10px 6px 16px;
+  margin: -4px 0;
+  padding: 0 4px;
   border: 0;
   background: none;
   color: var(--accent);
@@ -418,32 +433,60 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   text-underline-offset: 3px;
 }
 
-/* Yang penting hari ini: skor terakhir dan latihannya, berdampingan selama tulisannya muat. Tidak ada isinya?
-   Hilang sama sekali. */
-.today { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: 10px; }
-.today:not(:has(> :not([hidden]))) { display: none; }
-/* Kalau berdua, tempatnya sempit: skornya tanpa panah, dan panah latihannya naik ke pojok. */
-.today:has(> :not([hidden]) ~ :not([hidden])) .ring ~ i { display: none; }
-.today-card {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 12px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 0.95rem;
-  line-height: 1.3;
-  text-align: left;
-  transition: transform 0.18s var(--bounce);
+/* KARTU HASIL (start-card.js): skornya, dan di sebelahnya jalur tangannya dari cahaya, atau foto kecil dari Riwayat. */
+.score-card {
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: var(--radius-big);
+  background: radial-gradient(120% 70% at 85% 0, #24533f, transparent 70%), linear-gradient(var(--deep-2), var(--deep) 60%);
+  box-shadow: 0 14px 34px rgba(16, 39, 31, 0.28);
+  color: var(--cream);
 }
-.today-card > span:not(.ring) { flex: 1; min-width: 0; }
-.today-card .history-card-text { display: block; margin-top: 2px; font-size: 0.78rem; }
-.today-card .ring { width: 3.25rem; height: 3.25rem; }
-.today-card .ring::before { inset: 5px; background: var(--accent-soft); }
-.today-card .ring span { font-size: 1.25rem; }
-.today-card i, .row i {
+.score-card :focus-visible { outline-offset: -4px; } /* di luar kartunya garis itu terpotong */
+.score-main { position: relative; display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 148px; padding: 18px 20px 16px; border: 0; border-radius: var(--radius-big); background: none; text-align: left; }
+.score-main > span:not(.score-picture) { position: relative; } /* di atas gambarnya */
+.score-main .eyebrow { margin: 0; letter-spacing: 0.1em; } /* rapat, supaya tanggalnya selesai sebelum cahayanya */
+/* Terbaca di atas foto yang terang, dan kalau menyentuh cahayanya (kata di sebelah angka 100). */
+.score-main .eyebrow, .score-words { text-shadow: 0 0 6px var(--deep); }
+.eyebrow span { white-space: nowrap; } /* tanggalnya */
+/* Sampai di tepi kiri cahayanya, yang di HP sempit ikut mengecil. Kata yang tidak muat ("Perlu latihan") menjadi dua baris. */
+.score-line { display: flex; align-items: flex-end; gap: 12px; max-width: calc(100% - min(118px, 34vw - 14px)); margin: 5px 0 auto -2px; }
+/* Angka contohnya menunggu cahayanya, seperti lampu yang belum menyala. Hanya menyalanya yang pelan: kalau redupnya juga,
+   waktu kartunya diisi angkanya sempat terang sekejap. */
+.score-card[data-light="off"] .score-line { opacity: 0.16; }
+.score-card[data-light="on"] .score-line { transition: opacity 0.35s; }
+.score-number { font: 600 4rem/1 var(--serif); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; }
+.score-words { display: flex; flex-direction: column-reverse; padding-bottom: 9px; line-height: 1.3; }
+.score-words b { font-size: 0.95rem; }
+.score-words .good, .score-words small { color: var(--good-bright); }
+.score-words .ok { color: var(--ok-bright); }
+.score-words .bad { color: var(--bad-bright); }
+.score-words small { font-size: 0.78rem; font-weight: 600; }
+.score-line > .score-words:first-child b { font: 600 1.8rem/1.3 var(--serif); } /* tanpa skor: katanya yang besar */
+.score-fault { max-width: calc(100% - 94px); margin-top: 8px; color: var(--mint); font-size: 0.86rem; font-weight: 600; line-height: 1.35; text-wrap: balance; }
+/* Kartu yang sempit untuk tulisannya: tanggalnya, yang juga ada di Riwayat, jangan sampai di atas cahayanya. */
+@container (max-width: 20rem) {
+  .score-main .eyebrow span { display: none; }
+  .score-line { gap: 8px; }
+  .score-number { font-size: 3.5rem; }
+  .score-words b { font-size: 0.88rem; }
+}
+@container (max-width: 15rem) { .score-number { font-size: 2.9rem; } } /* huruf yang sangat besar */
+.score-picture { position: absolute; inset: 0 0 0 auto; width: 170px; }
+.score-picture canvas { position: absolute; right: 0; bottom: 0; width: min(100%, 44vw); -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); } /* kakinya di balik tepi bawah kartunya; di atas cahayanya memudar, karena kartunya bisa lebih tinggi */
+/* Fotonya setinggi kartunya, dan di HP yang sempit lebih kecil: nilainya jangan tertulis di atasnya. */
+.score-picture img { position: absolute; right: 0; width: min(100%, 100vw - 13.75rem); height: 100%; object-fit: cover; object-position: top; -webkit-mask-image: linear-gradient(90deg, transparent 12%, #000 72%); mask-image: linear-gradient(90deg, transparent 12%, #000 72%); animation: fade 0.6s; }
+/* Baris latihannya, tombol sendiri di tepi bawah kartunya. */
+.score-plan { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 14px 6px 20px; border: 0; border-top: 1px solid rgba(201, 240, 219, 0.14); border-radius: 0 0 var(--radius-big) var(--radius-big); background: rgba(201, 240, 219, 0.06); text-align: left; }
+.score-plan > :nth-child(2) { flex: 1; }
+.score-plan b, .score-plan small { display: block; }
+.score-plan b { font-size: 0.86rem; font-weight: 600; }
+.score-plan b::first-letter { text-transform: uppercase; }
+.score-plan small { margin-top: 1px; color: var(--mint); font-size: 0.78rem; line-height: 1.3; text-wrap: balance; }
+.score-plan .practice-dots { gap: 5px; margin: 0; }
+.score-plan .practice-dots i { width: 8px; height: 8px; border: 0; background: rgba(201, 240, 219, 0.28); }
+.score-plan .practice-dots .on { background: var(--gold); animation: none; }
+.score-plan > i, .row i {
   display: grid;
   place-items: center;
   width: 1.75rem;
@@ -456,6 +499,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   font-style: normal;
   transition: transform 0.2s var(--bounce);
 }
+.score-plan > i { background: var(--gold); color: var(--deep); }
 
 /* Tiga kartu bergambar (tiles.js) */
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -475,26 +519,16 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .tile b { padding: 9px 11px 0; font-size: 0.86rem; font-weight: 600; }
 .tile small { padding: 1px 11px 0; color: var(--muted); font-size: 0.72rem; }
 
-/* Baris yang tenang: gambar kecil, namanya, dan panah. */
-.rows { border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
-.row { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 62px; padding: 8px 14px 8px 9px; border: 0; background: none; text-align: left; transition: background 0.2s, opacity 0.2s; }
-.row:not([hidden]) ~ .row { border-top: 1px solid var(--line); }
+/* Baris "Riwayat": garis kecil dari skor-skor yang terakhir, namanya, dan panah. */
+.row { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 62px; padding: 8px 14px 8px 9px; border: 0; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); text-align: left; transition: background 0.2s; }
 .row:active { background: var(--accent-soft); }
-.row > span:first-child, .row > svg {
-  flex-shrink: 0;
-  width: 66px;
-  height: 44px;
-  border-radius: var(--radius-small);
-  background: radial-gradient(90% 90% at 50% 40%, #266150, #173a2d 60%, var(--deep));
-  overflow: hidden;
-}
-.row span svg { display: block; width: 100%; height: 100%; }
-.row span svg text { display: none; } /* sekecil ini tidak terbaca */
-.row > svg { fill: var(--gold); stroke: none; }
-.row > svg path { fill: none; stroke: rgba(255, 253, 248, 0.45); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.row svg { flex-shrink: 0; width: 66px; height: 44px; border-radius: var(--radius-small); background: radial-gradient(90% 90% at 50% 40%, #266150, #173a2d 60%, var(--deep)); fill: var(--gold); }
+.row path { fill: none; stroke: rgba(255, 253, 248, 0.45); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.row .next { fill: none; stroke: var(--gold); stroke-width: 1.5; animation: breathe 2.6s ease-in-out infinite; } /* tempat swing berikutnya */
+@keyframes breathe { 50% { opacity: 0.35; } }
 .row b { flex: 1; font-size: 0.95rem; font-weight: 600; }
-.today-card:active, .tile:active { transform: scale(0.97); }
-@media (hover: hover) { .today-card:hover i, .row:hover i { transform: translateX(3px); } }
+.tile:active { transform: scale(0.97); }
+@media (hover: hover) { .score-plan:hover > i, .row:hover i { transform: translateX(3px); } }
 
 .privacy {
   margin: 0;
@@ -513,14 +547,13 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23565f59' stroke-width='1.6' stroke-linecap='round'%3E%3Crect x='3' y='7' width='10' height='7' rx='2'/%3E%3Cpath d='M5.5 7V5a2.5 2.5 0 0 1 5 0v2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-/* ---------- TANPA INTERNET (offline.js): "Siap dipakai tanpa internet" di bawah layar awal ---------- */
-.offline-note {
-  margin: 0;
-  color: var(--good);
-  font-size: 0.8rem;
-  font-weight: 600;
-  text-align: center;
-}
+/* PENUTUP HALAMAN (ending.js): lapangan yang sama saat senja, dan tulisan kecil di tanahnya. Tepi atasnya di balik
+   lembar kremnya. Selama gambarnya belum datang, warnanya sudah ada. */
+.ending { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 174px; margin-top: -24px; padding: 110px 18px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(#17372c, #2f6149 60%, var(--deep)); }
+.ending canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ending::after { content: ""; position: absolute; inset: auto 0 0; height: 64px; background: linear-gradient(transparent, var(--deep)); } /* menyatu dengan yang di bawah halaman */
+.ending button, .offline-note { position: relative; z-index: 1; margin: 0; color: rgba(255, 253, 248, 0.78); font-size: 0.78rem; font-weight: 600; text-align: center; }
+.ending button { min-height: 44px; padding: 0 12px; border: 0; background: none; text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 3px; }
 
 /* ---------- LAYAR 2: cadangan ---------- */
 /* Semua yang bisa diketuk di aplikasi ini tingginya minimal 44 piksel: selebar ujung jari.
@@ -616,52 +649,12 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 
 /* ---------- LAYAR 3: hasil ---------- */
 
-/* Kartu kemajuan analisis: gelap, dengan garis emas yang terisi */
-.progress {
-  padding: 16px 18px 14px;
-  border-radius: var(--radius);
-  background: linear-gradient(160deg, var(--deep-2), var(--deep));
-  color: var(--cream);
-  box-shadow: var(--lift);
-}
-.progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.progress-head b { font-size: clamp(12.5px, 3.6vw, 0.95rem); font-weight: 600; } /* di HP kecil pun satu baris */
-.progress-head span {
-  color: var(--gold);
-  font-family: var(--serif);
-  font-size: 1.8rem;
-  font-weight: 600;
-  line-height: 1;
-  font-variant-numeric: tabular-nums; /* angka sama lebar, supaya tidak bergoyang saat berubah */
-}
-.progress-bar { height: 8px; margin-top: 12px; border-radius: 8px; background: rgba(255, 253, 248, 0.13); overflow: hidden; }
-.progress-bar span {
-  position: relative;
-  display: block;
-  width: 0;
-  height: 100%;
-  border-radius: 8px;
-  background: linear-gradient(90deg, var(--gold-deep), var(--gold));
-  overflow: hidden;
-  transition: width 0.3s linear;
-}
-/* Kilau yang berjalan di atas garis, tanda aplikasi masih bekerja */
-.progress-bar span::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
-  animation: shine 1.5s linear infinite;
-}
-@keyframes shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-.progress-tip { min-height: 2.8em; margin: 12px 0 0; color: rgba(201, 240, 219, 0.88); font-size: 0.86rem; line-height: 1.4; }
-.progress-tip.swap { animation: rise 0.45s var(--glide) both; }
-
 /* Baris skor: cincin skor, keterangannya, lalu "Bagikan" dan "Mulai lagi" di ujung (lihat KARTU SWING) */
+#screen-result { padding-bottom: 26px; }
 .result-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.result-top .link-button { flex: none; align-self: center; }
+.result-top .link-button { flex: none; align-self: auto; color: var(--muted); }
 .summary { display: grid; grid-template-columns: auto 1fr; flex: 1 1 12rem; align-items: center; gap: 0 14px; min-width: 0; }
-.summary b { display: block; font-family: var(--serif); font-size: 1.4rem; font-weight: 600; line-height: 1.15; }
+.summary b { display: block; font-family: var(--serif); font-size: 1.55rem; font-weight: 600; line-height: 1.1; }
 .summary small { display: block; margin-top: 2px; color: var(--muted); font-size: 0.86rem; line-height: 1.35; text-wrap: balance; }
 /* "Skor terbaikmu": muncul kalau hasil ini mengalahkan semua sesi sebelumnya. Sebaris sendiri di atas cincinnya:
    di sebelahnya, di samping tombol "Bagikan", tidak ada tempat. */
@@ -679,6 +672,14 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   font-weight: 700;
 }
 .summary > .summary-badge { grid-column: 1 / -1; margin-bottom: 8px; }
+.summary .ring { width: 5.25rem; height: 5.25rem; }
+.summary .ring::before { inset: 7px; }
+.summary .ring span { font-size: 2.1rem; }
+/* Sesudah skornya: titik-titik emas sampai skor "kalau beres" dari kartu yang terbuka (showGoal di result-view.js). --at =
+   letaknya di cincin, dalam poin; --n = yang keberapa. */
+.ring-goal { position: absolute; inset: 0; }
+.ring-goal i { position: absolute; top: 50%; left: 50%; width: 3.5px; height: 3.5px; margin: -1.75px; border-radius: 50%; background: var(--gold-deep); transform: rotate(calc(var(--at) * 3.6deg)) translateY(calc(3.5px - 2.625rem)); animation: fade 0.25s calc(var(--n) * 55ms) backwards; }
+.ring-goal i:last-child { width: 6.5px; height: 6.5px; margin: -3.25px; }
 
 /* Cincin skor: lingkaran yang terisi sebesar --p persen.
    Lingkaran luar diwarnai sesuai nilai, lingkaran dalam menutup tengahnya. */
@@ -727,13 +728,14 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   color: var(--cream);
   box-shadow: var(--lift);
   scroll-margin-top: calc(66px + env(safe-area-inset-top));
+  overflow: clip; /* gelap di bawah tombol yang menempel (.story-dock) tidak keluar dari kartunya */
 }
 .story[data-state="ok"] { --tone: var(--ok-bright); }
 .story[data-state="good"] { --tone: var(--good-bright); }
 /* Garis-garis di atas: satu untuk setiap halaman. Daerah ketuknya (::after) sampai ke tepi kartu. */
-.story-bars { display: flex; gap: 5px; margin-bottom: 4px; }
-.story-bars button { position: relative; flex: 1; height: 24px; padding: 10px 0; border: 0; background: none; }
-.story-bars button::after { content: ""; position: absolute; inset: -14px -2.5px -6px; } /* 2.5 = setengah jaraknya */
+.story-bars { display: flex; gap: 5px; }
+.story-bars button { position: relative; flex: 1; height: 12px; padding: 4px 0; border: 0; background: none; }
+.story-bars button::after { content: ""; position: absolute; inset: -14px -2.5px -18px; } /* 2.5 = setengah jaraknya */
 .story-bars i { display: block; height: 4px; border-radius: 4px; background: rgba(255, 253, 248, 0.2); }
 .story-bars .past i { background: rgba(255, 253, 248, 0.55); }
 .story-bars .now i { background: var(--gold); }
@@ -768,26 +770,25 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .story-panel.in > * { animation: rise 0.4s var(--glide) both; }
 .story-panel h3 { margin: 16px 0 4px; color: var(--mint); font-size: 0.78rem; font-weight: 700; }
 
-/* Tab "Di videomu": foto Address dan foto momennya, bertumpuk dan bergantian */
-.story-photo { position: relative; margin: 0; isolation: isolate; }
-.story-photo::before, .story-layer { aspect-ratio: 0.86; border-radius: var(--radius-in); }
-.story-photo::before { content: ""; display: block; background: var(--deep); } /* tempat untuk fotonya */
-.story-layer { position: absolute; inset: 0 0 auto; overflow: hidden; }
-.story-layer img, .story-layer canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.story-layer img { object-fit: cover; }
-.story-layer + .story-layer { opacity: 0; transition: opacity 0.45s ease; }
-.story-photo.moment .story-layer + .story-layer { opacity: 1; }
+/* Tab "Di videomu": foto swing-nya yang bergerak (dibuat replay-view.js). Angkanya satu baris yang menempel di
+   atasnya: setiap piksel di sana mendorong fotonya keluar dari layar HP. */
+.story-numbers { margin: -8px 2px 4px; color: rgba(255, 253, 248, 0.8); font-size: 0.78rem; line-height: 1.35; text-wrap: balance; }
+.story-numbers b { color: var(--tone); font-size: 0.95rem; font-weight: 700; }
+.story-photo { position: relative; z-index: 3; margin: 0; } /* di atas gelapnya .story-dock */
+.story-frame { position: relative; aspect-ratio: 0.86; border-radius: var(--radius-in); background: var(--deep); overflow: hidden; }
+.story-frame canvas { display: block; width: 100%; height: 100%; }
+/* Dijeda dengan mengetuk fotonya: tombol "putar" di bagian atasnya, yang masih terlihat di layar HP yang pendek. */
+.story-frame.paused::before, .story-frame.paused::after { content: ""; position: absolute; top: 38%; left: 50%; width: 60px; height: 60px; border-radius: 50%; background: rgba(9, 26, 20, 0.66); transform: translate(-50%, -50%); }
+.story-frame.paused::after { width: 20px; height: 24px; margin-left: 3px; border-radius: 0; background: var(--cream); clip-path: polygon(0 0, 100% 50%, 0 100%); }
 /* Tombolnya menggantung di tepi bawah foto. Kalau seluruhnya di dalam foto, kaki pemain dan bolanya tertutup. */
-.story-toggle { position: relative; display: flex; width: max-content; max-width: calc(100% - 20px); margin: -20px auto 0; padding: 3px; border-radius: 99px; background: #17382b; box-shadow: 0 0 0 1px rgba(255, 253, 248, 0.16), 0 6px 16px rgba(9, 26, 20, 0.4); }
+.story-toggle { position: relative; display: flex; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100% - 20px); margin: -20px auto 0; padding: 3px; border-radius: 22px; background: #17382b; box-shadow: 0 0 0 1px rgba(255, 253, 248, 0.16), 0 6px 16px rgba(9, 26, 20, 0.4); transition: opacity 0.2s; }
 .story-toggle button { position: relative; min-height: 34px; padding: 0 14px; border: 0; border-radius: 99px; background: none; color: rgba(255, 253, 248, 0.8); font-size: 0.78rem; font-weight: 600; }
 .story-toggle button::after { content: ""; position: absolute; inset: -5px 0; } /* lebih tinggi dari rupanya, supaya fotonya tidak tertutup */
 .story-toggle .active { background: var(--gold); color: var(--deep); }
+.story-toggle .story-play { flex: none; width: 42px; padding: 0; }
+.story-play::before { content: ""; position: absolute; inset: 11px 16px; border: solid; border-width: 0 3px; } /* jeda: dua batang */
+.story-play.paused::before { inset: 10px 13px 10px 17px; border: 0; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .story-what { margin: 12px 0 0; line-height: 1.45; }
-.story-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 0; }
-.story-numbers div { padding: 10px 12px; border-radius: var(--radius-in); background: var(--pale); }
-.story-numbers dt { color: var(--tone); font-size: 0.72rem; font-weight: 700; }
-.story-numbers div + div dt { color: var(--good-bright); }
-.story-numbers dd { margin: 2px 0 0; font-size: 0.86rem; line-height: 1.35; }
 .story-watch {
   width: 100%;
   min-height: 50px;
@@ -822,6 +823,24 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .story-next:not(.practice-go) { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; }
 .story-next:not(.practice-go) b { grid-column: 1; text-wrap: balance; }
 .story-next:not(.practice-go) i { grid-area: 1 / 2 / span 2; }
+/* Tombol ke latihannya menempel di bawah layar sampai tempatnya sendiri terlihat (stick di story-view.js). Yang lewat di
+   belakangnya memudar ke gelapnya kartu sebelum sampai ke tombolnya, dan di bawahnya tidak muncul lagi: juga di iPhone
+   baru, yang memperlihatkan halamannya di balik bilah alamat Safari. */
+.story-dock { position: sticky; z-index: 2; bottom: calc(12px + env(safe-area-inset-bottom)); margin-top: 12px; }
+.story-dock .story-next { position: relative; margin: 0; }
+.story-dock::before { content: ""; position: absolute; inset: -44px -16px -200px; background: linear-gradient(transparent, var(--deep) 44px); opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+.stuck::before { opacity: 1; }
+/* Fotonya masih di belakang tombol itu: ia ikut memudar, dan tombol di tepi bawahnya menunggu. (Kecuali kalau
+   keyboard sedang memilihnya: yang dipilih harus terlihat.) */
+@media (min-height: 601px) {
+  .photo-behind .story-photo { z-index: 0; }
+  .photo-behind .story-toggle:not(:has(:focus-visible)) { opacity: 0; pointer-events: none; }
+}
+/* Layarnya pendek (HP kecil, HP direbahkan, atau halamannya diperbesar), atau tombolnya sendiri tinggi (huruf yang
+   sangat besar)? Di sana tombol yang menempel menutupi hampir seluruh fotonya. */
+.story-dock.tall { position: static; }
+.story-dock.tall::before { content: none; }
+@media (max-height: 600px) { .story-dock { position: static; } .story-dock::before { content: none; } }
 /* Halaman terakhir: yang sudah bagus. Ketuk untuk melihatnya di video. */
 .story-good { margin: 12px 0 0; padding: 0; list-style: none; }
 .story-good button {
@@ -849,6 +868,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   transform: translateY(-50%);
 }
 .story-good button::after { content: "›"; position: absolute; top: 50%; right: 4px; color: var(--mint); transform: translateY(-50%); }
+.story-good .more::after { content: "+"; }
 
 /* Tab "Kenapa" (dibuat faults-view.js): sepasang gambar, akibatnya, dan kemungkinan penyebabnya */
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -863,9 +883,11 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
    sudah lebih tinggi daripada layarnya. */
 @media (min-width: 560px) and (max-height: 480px) {
   .story-panel { display: flow-root; }
-  .story-photo, .story-panel > .pair:not(.tempo-pair) { float: left; width: 46%; margin: 0 18px 4px 0; }
-  .story-photo + .story-what { margin-top: 0; }
-  .story-numbers { grid-template-columns: none; }
+  .story-panel > .pair:not(.tempo-pair) { float: left; width: 46%; margin: 0 18px 4px 0; }
+  .story-panel:has(.story-photo) { display: grid; grid-template: auto auto 1fr / 46% 1fr; gap: 0 18px; }
+  .story-panel > .story-photo { grid-area: 1 / 1 / 4 / 2; }
+  .story-photo ~ .story-watch { align-self: start; }
+  .story-panel > .story-numbers { margin-top: 0; }
   .story-panel > .pair-note { margin-top: 0; }
   .reason-effect + h3 { clear: left; } /* judulnya tidak terpisah dari daftarnya */
 }
@@ -1087,40 +1109,6 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
 .full .turn-button { display: none; }
 /* Selama garis bantu tampil juga tidak: gambarnya diperbesar, dan tombolnya tepat di kepala pemain. */
 .player:has(.guide-note:not([hidden])) .turn-button { display: none; }
-
-/* Selama video dibaca (.scanning, dipasang player.js): bingkai kamera di sudut-sudutnya dan
-   garis pindai yang naik-turun. Setiap siku dibuat dari dua garis kecil. */
-.stage.scanning::before {
-  content: "";
-  position: absolute;
-  inset: 10px;
-  z-index: 2;
-  pointer-events: none;
-  background:
-    linear-gradient(var(--cream), var(--cream)) left top / 22px 2px,
-    linear-gradient(var(--cream), var(--cream)) left top / 2px 22px,
-    linear-gradient(var(--cream), var(--cream)) right top / 22px 2px,
-    linear-gradient(var(--cream), var(--cream)) right top / 2px 22px,
-    linear-gradient(var(--cream), var(--cream)) left bottom / 22px 2px,
-    linear-gradient(var(--cream), var(--cream)) left bottom / 2px 22px,
-    linear-gradient(var(--cream), var(--cream)) right bottom / 22px 2px,
-    linear-gradient(var(--cream), var(--cream)) right bottom / 2px 22px;
-  background-repeat: no-repeat;
-  opacity: 0.85;
-}
-.stage.scanning::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  height: 26%;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(201, 240, 219, 0), rgba(201, 240, 219, 0.16) 80%, rgba(201, 240, 219, 0.85));
-  animation: scan 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-@keyframes scan { from { transform: translateY(-100%); } to { transform: translateY(385%); } }
 
 /* ---------- KALAU VIDEONYA YANG BERMASALAH ---------- */
 /* Kartunya (dibuat clip-view.js) memakai rupa kartu hasil (.story), dan pasangan gambarnya (.pair). */
@@ -1517,7 +1505,7 @@ body[data-screen="result"] main { padding-bottom: calc(40px + env(safe-area-inse
   box-shadow: none;
 }
 body.locked { overflow: hidden; }
-body.locked .topbar, body.locked .screen > :not(.player), body.locked .status { visibility: hidden; }
+body.locked .topbar, body.locked .screen > :not(.player), body.locked .status, body.locked .result-end { visibility: hidden; }
 
 /* ---------- HP DIREBAHKAN ---------- */
 /* Layarnya pendek dan lebar. Videonya diam di kiri, dan semua yang lain tergulir di kanannya. */
@@ -1661,30 +1649,39 @@ body.locked .topbar, body.locked .screen > :not(.player), body.locked .status { 
 .folds { display: flex; flex-direction: column; gap: 10px; }
 .fold { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
 /* Barisnya. Yang di dalam sebuah daftar (.metric, di bawah) sama, hanya lebih pendek. */
-.fold > summary, .metric summary { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 58px; padding: 8px 36px 8px 16px; }
-.fold > summary::after, .metric summary::after { content: "+"; position: absolute; right: 16px; color: var(--muted); font-weight: 600; }
-.fold[open] > summary::after, .metric[open] summary::after { content: "−"; }
+.fold > summary, .metric > summary { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 58px; padding: 8px 36px 8px 16px; }
+.fold > summary::after, .metric > summary::after { content: "+"; position: absolute; right: 16px; color: var(--muted); font-weight: 600; }
+.fold[open] > summary::after, .metric[open] > summary::after { content: "−"; }
 .fold > summary b { flex: 1; min-width: min-content; font-family: var(--serif); font-size: 1.1rem; font-weight: 600; text-wrap: balance; }
 .fold > summary span { margin-left: auto; color: var(--muted); font-size: 0.86rem; }
 .fold[open] > summary span { display: none; } /* ringkasannya sudah terbaca di isinya: "3,6 : 1 · pas" */
 .fold-body { padding: 0 16px 16px; }
 .fold-body > .hint { margin-top: 12px; font-size: 0.78rem; }
 
-/* Sesudah kartu hasil: tambah satu sudut lagi */
-.add-video {
-  display: grid;
-  place-items: center;
-  position: relative;
-  min-height: 50px;
-  padding: 8px 14px;
-  border: 1.5px dashed #c9c2b2;
-  border-radius: var(--radius);
-  color: var(--accent);
-  font-size: 0.95rem;
-  font-weight: 600;
-  text-align: center;
-  cursor: pointer;
-}
+/* ---------- PENUTUP HALAMAN HASIL ---------- */
+/* Halamannya berakhir di tanah hijau, seperti layar awal: lapangan saat senja (ending.js), dan swing berikutnya. Tepi
+   atasnya di balik kertas yang membulat. Isinya pendek? Maka ia tetap di paling bawah layar. */
+.result-end { --focus: var(--gold); position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: auto; padding: 134px 18px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(#17372c, #2f6149 104px, var(--deep) 174px); color: var(--cream); text-align: center; }
+body:not([data-screen="result"]) .result-end { display: none; }
+.result-end::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 24px; border-radius: 0 0 24px 24px; background: var(--paper); }
+.result-end canvas { position: absolute; inset: 0 0 auto; width: 100%; height: 174px; -webkit-mask-image: linear-gradient(#000 116px, transparent); mask-image: linear-gradient(#000 116px, transparent); }
+.result-end > :not(canvas) { position: relative; }
+.result-end h2 { font-size: 1.55rem; }
+.end-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: 100%; max-width: 524px; }
+.end-main, .add-video { position: relative; display: flex; align-items: center; justify-content: center; gap: 11px; min-height: 60px; box-sizing: border-box; padding: 8px 14px; border-radius: 99px; line-height: 1.25; cursor: pointer; }
+.end-main { flex: 5 1 9.5rem; border: 0; background: var(--gold); color: var(--deep); font-size: 1.1rem; font-weight: 700; transition: transform 0.15s var(--bounce); }
+.end-main:active { transform: scale(0.98); }
+.end-main i { width: 20px; height: 20px; flex-shrink: 0; border: 2.5px solid var(--deep); border-radius: 50%; background: radial-gradient(circle, var(--deep) 4.5px, transparent 5px); }
+/* Yang kedua di sebelahnya lebih tenang. */
+.add-video, #record-again:not([hidden]) ~ .end-main { flex: 3 1 7.5rem; border: 1px solid rgba(255, 253, 248, 0.3); background: rgba(16, 39, 31, 0.4); color: var(--cream); font-size: 0.86rem; font-weight: 600; text-wrap: balance; }
+/* "Pegolf kidal · sudut depan", dan di baliknya pilihannya */
+.end-about, #end-note { max-width: 524px; margin: 0; color: rgba(255, 253, 248, 0.78); font-size: 0.86rem; }
+.end-about summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 4px; }
+.end-about .handed { justify-content: center; }
+.end-about .handed button { border-color: rgba(255, 253, 248, 0.25); background: none; color: var(--cream); }
+.end-about .handed [aria-pressed="true"] { border-color: var(--gold); background: var(--gold); color: var(--deep); }
+.end-about p { margin: 10px 0 6px; font-size: 0.78rem; }
+#end-note:empty { display: none; }
 
 /* ---------- CARA MEREKAM ---------- */
 /* Satu kartu untuk setiap sudut (dibuat record-guide.js). Kiri: yang terlihat di layar HP; kanan:
@@ -1717,7 +1714,7 @@ body.locked .topbar, body.locked .screen > :not(.player), body.locked .status { 
 .way small { color: var(--muted); font-family: var(--sans); font-size: 0.78rem; font-weight: 500; }
 .way p { margin: 0 16px 15px; font-size: 0.95rem; text-wrap: balance; }
 .way-rules { margin: 0; padding: 4px 16px; border-radius: var(--radius); background: #efeadf; list-style: none; }
-.way-rules li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; padding: 10px 0; color: var(--muted); font-size: 0.86rem; }
+.way-rules li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 6px; padding: 10px 0; color: var(--muted); font-size: 0.86rem; }
 .way-rules li + li { border-top: 1px solid #ddd6c6; }
 .way-rules b { color: var(--ink); font-size: 0.95rem; }
 
@@ -1734,7 +1731,7 @@ body.locked .topbar, body.locked .screen > :not(.player), body.locked .status { 
    penilaian" (score-view.js) dan daftar sesi di Riwayat (history-view.js). */
 .score-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .metric { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); }
-.metric summary { min-height: 48px; padding: 10px 36px 10px 16px; }
+.metric > summary { min-height: 48px; padding: 10px 36px 10px 16px; }
 .check { flex: none; width: 1.375rem; border-radius: 50%; background: var(--muted); color: #fff; font-size: 0.78rem; font-weight: 700; line-height: 1.375rem; text-align: center; }
 .metric-name { flex: 1; min-width: min-content; font-size: 0.95rem; font-weight: 500; }
 .metric-value { margin-left: auto; color: var(--muted); font-size: 0.86rem; }
@@ -1805,7 +1802,7 @@ body.locked .topbar, body.locked .screen > :not(.player), body.locked .status { 
 .compare-table { padding: 6px 16px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); }
 .compare-table .notes { margin: 10px 0 4px; }
 .compare-table .hint { margin-top: 12px; font-size: 0.78rem; }
-.compare-row { display: grid; grid-template-columns: minmax(min-content, 3.5rem) 1fr minmax(min-content, 3.5rem); align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); text-align: center; font-size: 0.86rem; }
+.compare-row { display: grid; grid-template-columns: minmax(min-content, 3.5rem) 1fr minmax(min-content, 3.5rem); align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); text-align: center; font-size: 0.86rem; text-wrap: balance; }
 .compare-row b { justify-self: center; min-width: 40px; padding: 3px 6px; border-radius: 999px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .compare-row .better { background: var(--accent-soft); color: var(--accent); }
 .compare-head { color: var(--muted); font-size: 0.78rem; }
@@ -1894,7 +1891,9 @@ body.locked .topbar, body.locked .screen > :not(.player), body.locked .status { 
 .mirror-words.late .mirror-big { animation-delay: 1.3s; }
 .mirror-gold { min-height: 52px; padding: 12px 28px; border: 0; border-radius: 999px; background: var(--gold); color: var(--deep); font-size: 1.1rem; font-weight: 700; transition: transform 0.15s var(--bounce); }
 .mirror-gold:active { transform: scale(0.97); }
-.mirror-words .mirror-gold { margin-top: 18px; pointer-events: auto; }
+:is(.mirror-words, .later-news) .mirror-gold { margin-top: 18px; pointer-events: auto; }
+.later-news .mirror-gold { display: block; margin-inline: auto; font-family: var(--sans); }
+.later-news:not([hidden]) ~ .record-board { visibility: hidden; } /* masih kosong */
 /* Sesudah posisinya difoto: langkah berikutnya, dengan tenang. Orang yang jauh tidak bisa mengetuknya. */
 .mirror-own { display: flex; align-items: center; width: fit-content; min-height: 44px; margin: 16px auto 0; padding: 0 22px; border: 1px solid rgba(255, 253, 248, 0.4); border-radius: 999px; background: rgba(9, 26, 20, 0.58); font-size: 0.95rem; font-weight: 600; pointer-events: auto; }
 .far .mirror-own, [data-state="count"] .mirror-own, [data-state="proud"] .mirror-own { display: none; }
@@ -1959,7 +1958,7 @@ body.locked .topbar, body.locked .screen > :not(.player), body.locked .status { 
 .mirror-next { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 380px; text-align: center; }
 .mirror-next p { margin: 8px 0 0; text-wrap: balance; }
 .mirror-next .mirror-gold, .mirror-pick { width: 100%; }
-.mirror-pick { min-height: 52px; padding: 13px 20px; border: 1.5px solid rgba(255, 253, 248, 0.6); border-radius: 999px; font-size: 1.1rem; font-weight: 700; cursor: pointer; }
+.mirror-pick { min-height: 52px; padding: 13px 20px; border: 1.5px solid rgba(255, 253, 248, 0.6); border-radius: 999px; background: none; color: var(--cream); font-size: 1.1rem; font-weight: 700; cursor: pointer; }
 .mirror-photos { display: flex; gap: 10px; }
 .mirror-photos button { width: 48px; height: 60px; padding: 0; overflow: hidden; border: 2px solid rgba(255, 253, 248, 0.4); border-radius: 10px; background: none; }
 .mirror-photos [aria-pressed="true"] { border-color: var(--gold); }
@@ -1987,6 +1986,145 @@ body.locked .topbar, body.locked .screen > :not(.player), body.locked .status { 
   .mirror-words { bottom: calc(var(--low) + 92px); }
   .mirror-big { font-size: 1.8rem; }
   .mirror-example { width: 88px; height: 102px; }
+}
+
+/* ---------- REKAM LANGSUNG ---------- */
+/* Gambar kameranya di atas (kelasnya sama dengan Cermin AI), dan di bawahnya papan skor seperti di lapangan golf.
+   Pegolfnya melihatnya dari tiga meter: layarnya tampak selebar kuku. Jadi keadaannya dibedakan tiga kali, dengan
+   warna, bentuk, dan kata: krem dengan empat sudut = mencari, hijau dengan bingkai tertutup = siap, emas = dapat.
+   --board = tinggi papannya (di HP yang direbahkan --wide, lebarnya). Gambarnya berlanjut 28 piksel di belakangnya,
+   supaya sudutnya yang bulat tidak meninggalkan celah. Besar kata-katanya dihitung record-board.js. */
+.screen.record { --board: calc(clamp(184px, 29%, 262px) + env(safe-area-inset-bottom)); --ground: #fbf6e9; --paint: var(--accent); --rule: rgba(31, 77, 58, 0.34); }
+.record .mirror-stage { bottom: calc(var(--board) - 28px); }
+.record .mirror-top { z-index: 4; }
+.record-tools { display: flex; gap: 10px; }
+#record-sound .on, #record-sound[aria-pressed="true"] .off { display: none; }
+#record-sound[aria-pressed="true"] .on { display: inline; }
+/* Dua video yang dipakai, tetapi tidak dilihat. Tersembunyi ("display: none")? Safari berhenti membacanya. */
+.record .mirror-stage .record-judge { width: 64px; height: 64px; opacity: 0.01; }
+.record .mirror-stage .share-video { opacity: 0.01; }
+
+/* Papannya */
+.record-board { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; min-height: var(--board); padding: 9px 9px max(9px, env(safe-area-inset-bottom)); overflow: hidden; border-radius: 28px 28px 0 0; background: var(--ground); color: var(--paint); --focus: currentColor; transition: background-color 0.25s, color 0.25s, min-height 0.35s var(--glide); }
+.record-card { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; border: 2px solid var(--rule); border-radius: 20px 20px 12px 12px; transition: border-color 0.25s; }
+.record-words { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 6.4rem; padding: 0 10px; text-align: center; } /* min-height: ada tombolnya juga? Papannya yang naik, bukan katanya yang mengecil */
+.record-words p, .record-note { margin: 0; }
+.record-big { font: 700 6rem/0.94 var(--serif); letter-spacing: -0.03em; white-space: nowrap; font-variant-numeric: lining-nums; pointer-events: none; } /* kotak hurufnya lebih tinggi daripada tintanya: ia menelan ketukan untuk tombol di bawahnya */
+.record-line { display: inline-block; }
+.record-small { font-size: 1.1rem; line-height: 1.3; text-wrap: balance; }
+.record-words p:empty, .record-note:empty { display: none; }
+.record-words.fresh .record-big { animation: fade 0.22s; }
+.record-words.fresh .record-small { animation: fade 0.3s 0.1s both; }
+.record-arrow svg { width: 0.76em; height: 0.76em; margin-left: 0.14em; vertical-align: -0.06em; fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Lima tempat untuk swing-swing yang tadi */
+.record-places { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); height: 54px; margin: auto 0 0; padding: 0; list-style: none; border-top: 2px solid var(--rule); transition: border-color 0.25s; container-type: inline-size; }
+.record-places li + li { border-left: 2px solid var(--rule); transition: border-color 0.25s; }
+.record-places button { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: 700 min(2.1rem, 11cqi)/1 var(--serif); letter-spacing: -0.02em; font-variant-numeric: lining-nums tabular-nums; } /* cqi: "100" tetap muat di kotaknya kalau hurufnya diperbesar */
+.record-places .dot::before { content: ""; width: 22px; height: 22px; border-radius: 50%; background: var(--gold); box-shadow: inset 0 0 0 2px var(--gold-deep); }
+.record-places .no { color: var(--bad); }
+.record:is([data-tone="siap"], [data-tone="emas"]) .no { color: inherit; }
+.record-places .fresh button { animation: drop-in 0.5s var(--bounce); }
+@keyframes drop-in { from { transform: translateY(-26px) scale(0.6); opacity: 0; } }
+
+/* Mencari: empat sudut, seperti pembidik kamera */
+.record-rim { position: absolute; inset: 0 0 calc(var(--board) - 28px); z-index: 2; pointer-events: none; }
+.record-rim i { position: absolute; top: calc(var(--top) + 64px); left: 18px; width: 58px; height: 58px; border: 0 solid var(--cream); border-width: 10px 0 0 10px; border-top-left-radius: 22px; filter: drop-shadow(0 1px 5px rgba(9, 26, 20, 0.55)); transition: top 0.3s var(--glide); }
+.record-rim i:nth-child(even) { left: auto; right: 18px; transform: scaleX(-1); }
+.record-rim i:nth-child(n+3) { top: calc(100% - 28px - 78px); transform: scaleY(-1); }
+.record-rim i:nth-child(4) { transform: scale(-1); }
+.far .record-rim i:nth-child(-n+2) { top: 18px; }
+.record:not([data-tone=""]) .record-rim i, .record:not([data-state="live"]) .record-rim i, .record:not([data-scene="live"]) .record-rim i, .record-hint.small ~ .record-rim i,
+.record:has(.record-acts > :not([hidden]):not(:empty)) .record-rim i { display: none; } /* tombol di papannya: ia di dekat HP-nya, dan papannya lebih tinggi */
+
+/* Siap: seluruh papannya hijau, dan satu bingkai tertutup di sekeliling layarnya */
+.record[data-tone="siap"] { --ground: #17945c; --paint: #fff; --rule: rgba(255, 255, 255, 0.5); }
+.record[data-tone="siap"] .record-rim { border: 24px solid var(--ground); border-bottom-width: 28px; animation: fade 0.18s; }
+.record[data-tone="siap"] .record-rim::before { content: ""; position: absolute; inset: 0; border-radius: 24px 24px 0 0; box-shadow: 0 0 0 30px var(--ground); clip-path: inset(0); }
+
+/* Dapat: seluruh layarnya emas sekejap, lalu papannya tetap emas. Emas yang lebih tua mengisinya selagi dinilai. */
+.record[data-tone="emas"] { --ground: #f2c262; --paint: var(--deep); --rule: rgba(16, 39, 31, 0.42); }
+.record[data-tone="emas"] .dot::before { background: var(--deep); box-shadow: none; }
+.record-fill { position: absolute; inset: 0; background: #e2a53f; opacity: 0; transform: scaleX(0); transform-origin: 0 0; }
+.record:is([data-tone="emas"], [data-tone="muat"]) .record-fill { opacity: 1; transition: transform 0.5s linear; }
+.record[data-tone="muat"] .record-fill { background: #eddfba; } /* AI-nya sedang diunduh */
+.record-flash { position: absolute; inset: 0; z-index: 2; background: #f2c262; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+.record[data-scene="flash"] .record-flash { opacity: 1; }
+.record[data-scene="flash"] :is(.record-flash, .record-board) { transition: none; }
+
+/* Skornya: papannya naik, dan angkanya ikut membesar. (Angka di film cahayanya sendiri tidak dipakai di sini.)
+   --rise = sejauh ini pegolfnya terangkat bersama papannya (countUp di record-view.js) */
+.scored .record-board { min-height: 60%; }
+.record[data-scene="cue"] .record-board { min-height: calc(var(--board) + 40px); } /* sarannya dibaca dari jauh. Sama dengan CUE_RISES di record-view.js */
+.record .reveal { z-index: 1; transition: transform 0.35s var(--glide); } /* di belakangnya putar ulangnya sudah dibuka lagi (countUp) */
+.scored .reveal { transform: translateY(calc(-1 * var(--rise, 0px))); }
+.screen.record .reveal .reveal-words, .record .reveal::after { display: none; }
+.record-grade { font: 700 2.7rem/1.1 var(--serif); letter-spacing: -0.02em; }
+.record-grade.good { color: var(--good); }
+.record-grade.ok { color: var(--ok); }
+.record-grade.bad, .record[data-tone="gagal"] .record-big { color: var(--bad); }
+.record-words.fresh .record-grade { animation: rise 0.4s var(--glide) both; }
+.scored .record-words.fresh .record-grade { animation-delay: 0.9s; } /* sesudah angkanya berhenti */
+/* Swing yang diketuk: papannya tetap rendah, jadi nilainya di sebelah angkanya. */
+.record[data-scene="place"] .record-words { flex-direction: row; gap: 14px; }
+.record[data-scene="place"] .record-grade { font-size: 2.1rem; }
+
+/* Ia di dekat HP-nya: tombol dan kalimat kecil. Kalau kata besarnya tidak ada, tombolnya mendapat seluruh tempatnya. */
+.record-words:not(:has(.record-big:not(:empty))) { display: none; }
+.record-acts { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0 10px 8px; }
+.record-acts:not(:has(> :not([hidden]):not(:empty))) { display: none; }
+.record-words:not(:has(.record-big:not(:empty))) + .record-acts { flex: 1; padding-top: 10px; }
+.record-acts .mirror-gold { width: 100%; max-width: 440px; min-height: 60px; font-size: 1.4rem; text-wrap: balance; box-shadow: 0 8px 20px rgba(185, 131, 41, 0.3); }
+.record-quiet { display: grid; place-items: center; min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; font-size: 0.95rem; font-weight: 600; text-align: center; text-wrap: balance; text-decoration: underline; text-decoration-color: rgba(31, 77, 58, 0.35); text-underline-offset: 4px; cursor: pointer; }
+.record-note { padding-bottom: 4px; color: var(--muted); font-size: 0.86rem; text-align: center; text-wrap: balance; }
+.record-big.title { font: 700 2.05rem/1.12 var(--serif); letter-spacing: -0.015em; white-space: normal; text-wrap: balance; }
+.record-words:has(.title) { flex: none; min-height: 0; margin-top: auto; padding: 16px 14px 10px; }
+.record-words:has(.title) + .record-acts { margin-bottom: auto; }
+
+/* Gambar di atas kameranya: letak HP-nya (`plan`; `small` = di bawah, kameranya sudah menyala), atau letakmu (`ghost`) */
+.record-hint { position: absolute; inset: 0 0 var(--board); z-index: 1; pointer-events: none; animation: fade 0.4s; }
+.record-hint.plan { display: grid; align-items: center; padding: calc(var(--top) + 48px) 14px 0; }
+.record-hint.small { top: auto; bottom: calc(var(--board) - 28px); padding: 54px 14px 42px; background: linear-gradient(rgba(9, 26, 20, 0), rgba(9, 26, 20, 0.86) 34%); }
+.record-hint svg { display: block; width: 100%; height: 100%; }
+.record-plan svg { max-width: 460px; height: auto; margin: 0 auto; overflow: visible; }
+.record-hint.ghost { inset: 40px 0 calc(var(--board) + 34px); opacity: 0.78; }
+.record-ghost { height: 100%; }
+.record-ghost svg { filter: drop-shadow(0 2px 14px rgba(9, 26, 20, 0.5)); }
+.record-ghost svg * { fill: var(--cream) !important; stroke: var(--cream) !important; }
+.record-ghost svg ellipse, .record-ghost svg defs { display: none; }
+
+/* Yang menutupi kameranya: swing-nya sendiri, film cahayanya, atau badannya di saat yang salah. Selama videonya belum
+   siap, kameranya tetap terlihat di belakangnya. */
+.record .record-show { z-index: 1; background: none; }
+.record:not([data-scene]) .record-show, .record[data-scene="live"] .record-show { display: none; }
+.record .mirror-stage .record-own { opacity: 0; transition: none; } /* langsung tampil, tidak memudar: kalau tidak, sekejap ada dua badan */
+.record .mirror-stage .record-own.on { opacity: 1; }
+.record .record-show.dark { background: var(--deep); }
+.record-fault { position: absolute; left: 0; right: 0; margin: 0 auto; overflow: hidden; animation: fade 0.35s; }
+.record-fault img { position: absolute; top: 0; height: 100%; max-width: none; }
+
+/* HP direbahkan, atau layar komputer: papannya di kanan */
+@media (orientation: landscape) {
+  .screen.record { --wide: clamp(270px, 38%, 470px); --board: 0px; }
+  .record .mirror-stage, .record-rim { bottom: 0; right: calc(var(--wide) - 28px); }
+  .record .mirror-top { right: calc(var(--wide) + 14px); }
+  .record-board { top: 0; left: auto; width: var(--wide); padding: 9px max(9px, env(safe-area-inset-right)) 9px 9px; border-radius: 28px 0 0 28px; transition: background-color 0.25s, color 0.25s, width 0.35s var(--glide); }
+  .record-card { overflow: hidden auto; border-radius: 20px 12px 12px 20px; } /* huruf yang sangat besar: bisa digulir */
+  .record-rim i:nth-child(n) { top: calc(var(--top) + 60px); }
+  .record-rim i:nth-child(even) { right: 46px; }
+  .record-rim i:nth-child(n+3) { top: calc(100% - 78px); }
+  .record[data-tone="siap"] .record-rim { border-width: 24px 28px 24px 24px; }
+  .record[data-tone="siap"] .record-rim::before { border-radius: 24px 0 0 24px; }
+  .scored .record-board { min-height: 0; width: 56%; }
+  .scored .record-grade { font-size: clamp(2.7rem, 5.5vw, 4.5rem); }
+  .scored .mirror-top { right: calc(56% + 14px); }
+  /* Papannya melebar ke kiri: pegolf di film cahayanya bergeser, supaya ia tetap di tengah tempat yang tersisa. */
+  .scored .reveal { transform: none; }
+  .scored .reveal:not(.beside) { transform: translateX(calc((var(--wide) - 56vw) / 2)); }
+  .record[data-scene="place"] .record-words { flex-direction: column; gap: 8px; }
+  .record-hint, .record-hint.small { right: var(--wide); bottom: 0; }
+  .record-hint.plan { padding: calc(var(--top) + 48px) 24px 16px; }
+  .record-hint.ghost { inset: 16px var(--wide) 16px 0; }
 }
 
 /* ---------- RIWAYAT LATIHAN ---------- */
@@ -2284,6 +2422,7 @@ body[data-screen="coach"] main { flex: 1; }
   animation: rise 0.4s var(--glide);
 }
 .coach-next:active { transform: scale(0.98); }
+.coach-pick { display: grid; justify-items: center; width: 100%; }
 .coach-end .link-button { align-self: center; margin: 0; color: var(--cream); }
 
 /* HP yang direbahkan: tulisan dan tombolnya di kiri, pegolfnya di kanan */
@@ -2343,8 +2482,12 @@ body[data-screen="coach"] main { flex: 1; }
 
 /* Baris yang menempel di bawah layar: set ke berapa, dan tombol untuk menghitungnya. Halamannya diregangkan
    setinggi layar, supaya di hari yang isinya sedikit pun baris itu tetap di bawah, tempat jempolnya. */
-body[data-screen="practice"] { display: flex; flex-direction: column; }
-body[data-screen="practice"] main, .screen-practice, .practice { flex: 1; }
+body[data-screen="practice"], body[data-screen="result"] { display: flex; flex-direction: column; }
+body[data-screen="practice"] main, body[data-screen="result"] main, .screen-practice, .practice { flex: 1; }
+/* Halaman hasil berakhir di tanah yang hijau. Safari meneruskan warna <body> di balik bilah alamatnya: jadi hijau juga,
+   dan kertasnya warna <main>. */
+body[data-screen="result"] { background: var(--deep); }
+body[data-screen="result"] main { background: var(--paper); }
 .practice-bar {
   position: sticky;
   bottom: 0;
@@ -2424,13 +2567,6 @@ body[data-screen="practice"] main, .screen-practice, .practice { flex: 1; }
 .session-body .proof { max-width: 340px; margin: 0 0 6px; }
 .session-body .proof b { color: var(--ink); }
 
-/* Kartu "Latihanmu" di layar awal */
-.practice-entry { position: relative; background: linear-gradient(var(--deep-2), var(--deep)); color: var(--cream); }
-.practice-entry i { position: absolute; top: 8px; right: 8px; width: 1.5rem; height: 1.5rem; background: var(--gold); color: var(--deep); }
-.practice-entry .history-card-text { color: var(--mint); }
-.practice-entry .history-card-text span { display: block; text-wrap: balance; } /* "Hari 2 dari 4" di barisnya sendiri */
-.practice-entry .history-card-text span::first-letter { text-transform: uppercase; }
-
 /* ---------- ADU SWING ---------- */
 /* Dua pemain, dua foto, dan padang kecil dengan satu lubang (dibuat duel-view.js). Seluruh layarnya gelap,
    seperti arena. Susunannya sama dari memilih video sampai pemenangnya, jadi fotonya tidak pernah pindah
@@ -2451,12 +2587,12 @@ body[data-screen="practice"] main, .screen-practice, .practice { flex: 1; }
 }
 body[data-screen="duel"] { background: var(--deep); } /* di bawah isinya, di layar yang tinggi */
 html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "muat ulang" di tengah pertandingan */
-.screen-duel > .link-button { position: relative; z-index: 1; color: var(--soft); }
+.screen-duel > .link-button { position: relative; z-index: 1; color: var(--soft); font-size: min(0.86rem, 4.3vw); }
 .duel { display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; -webkit-user-select: none; user-select: none; }
 
 /* Judulnya mulai di samping "Kembali", supaya semuanya muat di layar HP yang pendek */
 .duel-head { margin-top: -24px; text-align: center; }
-.duel-head .eyebrow { margin: 0 80px 4px; font-size: 0.72rem; letter-spacing: 0.1em; white-space: nowrap; } /* kiri dan kanannya: "Kembali" */
+.duel-head .eyebrow { margin: 0 80px 4px; font-size: min(0.72rem, 3.6vw); letter-spacing: 0.1em; white-space: nowrap; } /* kiri dan kanannya: "Kembali" */
 .duel-head h2 { font-size: 1.8rem; line-height: 1.15; outline: none; text-wrap: balance; }
 /* Kelima rondenya: titik yang diisi warna pemenangnya, atau separuh-separuh kalau seri */
 .duel-pips { display: flex; justify-content: center; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
@@ -2623,8 +2759,8 @@ html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "m
 
 /* HP kecil */
 @media (max-width: 350px) {
-  .duel-head .eyebrow { font-size: min(0.72rem, 3.6vw); letter-spacing: 0.04em; }
-  .screen-duel > .link-button, .duel-quiet { font-size: min(0.86rem, 4.3vw); } /* yang berdampingan tetap sebaris */
+  .duel-head .eyebrow { letter-spacing: 0.04em; }
+  .duel-quiet { font-size: min(0.86rem, 4.3vw); } /* yang berdampingan tetap sebaris */
   [data-part="ronde"] .duel-facts small { display: none; }
 }
 /* Layar pendek (iPhone SE di Safari): semuanya lebih rapat, dan "Lanjut" pindah ke sudut kanan atas, sebaris
@@ -2693,6 +2829,122 @@ html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "m
 /* Kanvas kertas warna-warni (dibuat fx.js) menutupi layar sebentar, lalu dibuang sendiri. */
 .confetti { position: fixed; inset: 0; z-index: 60; width: 100%; height: 100%; pointer-events: none; }
 
+/* ---------- DI ATAS LAYAR HASIL ---------- */
+/* Menutupi layar hasil selama ia disiapkan: waktu videonya dibaca dan waktu skornya muncul. Nama aplikasinya di atas
+   tetap terlihat (--bar = tingginya, diukur di app.js). */
+.cover { position: fixed; inset: var(--bar) 0 0; z-index: 20; overflow: hidden; touch-action: none; }
+body.covered { overflow: hidden; }
+#reveal { pointer-events: none; }
+#reveal::before { content: ""; position: absolute; inset: 0; background: #0b1c15; opacity: 0; transition: opacity 0.3s; }
+#reveal.dark { pointer-events: auto; }
+#reveal.dark::before { opacity: 1; transition: none; animation: fade 0.2s; }
+#reveal.already-dark::before { animation: none; } /* kalau layarnya berganti, Safari memulai gerakannya dari awal: halamannya berkedip krem */
+
+/* ---------- SELAMA VIDEONYA DIBACA ---------- */
+/* Videonya, dan di bawahnya kalimatnya, keempat bingkainya, dan garis kemajuannya (wait-view.js). */
+.wait { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 560px); justify-content: center; padding-bottom: env(safe-area-inset-bottom); background: var(--deep); color: var(--cream); --focus: var(--gold); }
+.wait:focus { outline: none; }
+.wait-picture { position: relative; overflow: hidden; }
+.wait-picture::after, .wait-photo i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(16, 39, 31, 0.12) 66%, var(--deep) 99%); }
+.wait-zoom, .wait-zoom canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wait-zoom { transform-origin: 0 0; }
+.wait-corner { position: absolute; top: 0; left: 0; z-index: 2; width: 26px; height: 26px; border: 2.5px solid var(--gold); animation: pulse-soft 1.8s ease-in-out infinite; }
+.wait-corner:nth-of-type(odd) { border-right: 0; }
+.wait-corner:nth-of-type(even) { border-left: 0; }
+.wait-corner:nth-of-type(-n + 2) { border-bottom: 0; }
+.wait-corner:nth-of-type(n + 3) { border-top: 0; }
+.found .wait-corner { transition: transform 0.7s cubic-bezier(0.3, 0, 0.1, 1); animation: none; }
+@keyframes pulse-soft { 50% { opacity: 0.4; } }
+
+.wait-found { position: relative; z-index: 1; padding: calc(1.7rem + 22px) 18px 23px; }
+.wait-words { position: absolute; z-index: 3; left: 18px; right: 18px; bottom: calc(100% - 1.7rem - 8px); display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 3px 14px; }
+.wait-words p { margin: 0; text-shadow: 0 1px 10px var(--deep); }
+#progress-note { grid-column: 1 / -1; color: var(--mint); font-size: 0.86rem; line-height: 1.35; }
+#progress-note:empty { display: none; }
+#progress-title { font: 600 1.4rem/1.2 var(--serif); text-wrap: balance; }
+#progress-number { color: var(--gold); font-size: 0.86rem; font-weight: 600; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.wait-frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin: 0; padding: 0; list-style: none; }
+.wait-frames li { position: relative; height: 96px; border-radius: var(--radius-small); }
+.wait-frames li::before, .wait-frames li::after { content: ""; position: absolute; inset: 0; border: 1.5px dashed rgba(201, 240, 219, 0.32); border-radius: inherit; }
+.wait-frames li.in::before { z-index: 1; border-style: solid; }
+.wait-frames li::after { z-index: 1; border: 2.5px solid var(--gold); opacity: 0; transform: scale(1.14); }
+/* Datangnya pelan. Perginya tidak: kalau tidak, tepi emasnya tinggal di bingkai swing berikutnya yang masih kosong. */
+.wait-frames li.sure::after { opacity: 1; transform: none; transition: opacity 0.3s, transform 0.3s var(--glide); }
+.wait-photo, .wait-photo canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+.wait-photo { transform-origin: 0 0; }
+.wait-photo i { position: absolute; border-radius: inherit; overflow: hidden; opacity: 0; } /* salinan panggungnya, selagi jatuh (`drop` di wait-view.js) */
+.wait-frames li:not(.in) .wait-photo { display: none; }
+.wait-frames b { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 0 6px; border-radius: 0 0 var(--radius-small) var(--radius-small); font-size: min(0.72rem, 4.4vw); font-weight: 700; text-align: center; }
+.wait-frames li.in b { background: linear-gradient(transparent, rgba(16, 39, 31, 0.85)); }
+.wait-line { grid-column: 1; height: 3px; background: rgba(201, 240, 219, 0.14); }
+.wait-line span { display: block; height: 100%; background: var(--gold); transform: scaleX(0); transform-origin: 0 0; transition: transform 0.3s linear; }
+/* HP yang dibaringkan: videonya di kiri, yang ditemukan di sebelahnya. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .wait { grid-template: minmax(0, 1fr) auto / minmax(0, 11fr) minmax(0, 9fr); }
+  .wait-picture::after, .wait-photo i::after { background: linear-gradient(90deg, rgba(16, 39, 31, 0.12) 90%, var(--deep)); }
+  .wait-found { align-self: end; padding: 0 max(18px, env(safe-area-inset-right)) 18px 4px; }
+  .wait-words { position: relative; inset: auto; margin-bottom: 14px; }
+  .wait-line { grid-column: 1 / -1; }
+}
+
+/* ---------- SKORNYA MUNCUL ---------- */
+/* Dibuat reveal.js, di dalam elemen apa saja: di layar hasil sesudah analisis, dan di layar rekam. --number = besar
+   angkanya, dihitung dari ruangnya. Dari bawah ke atas: videonya (tidak terlihat), gambarnya, gelapnya, tulisannya. */
+.reveal {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  color: var(--cream);
+  text-align: center;
+  animation: reveal-dark 0.22s ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+.reveal::before { content: ""; position: absolute; inset: 0; background: #0b1c15; } /* sama dengan tepi gambarnya (DEEP di share-card.js) */
+.reveal canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } /* HP-nya diputar selagi ini tampil? Pegolfnya tidak menjadi gepeng */
+@keyframes reveal-dark { from { opacity: 0; } }
+/* Gelapnya datang bersama angkanya: sebelum itu seluruh pegolfnya terlihat, sampai sepatunya. */
+.reveal::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--number) + 45%);
+  background: linear-gradient(transparent, rgba(11, 28, 21, 0.86) 52%, #0b1c15 88%);
+  opacity: 0;
+  transition: opacity 0.42s ease-out;
+}
+.reveal-words { position: absolute; z-index: 1; right: 16px; bottom: 9%; left: 16px; }
+.reveal-words > * { display: block; }
+.reveal-words b {
+  font: 600 var(--number)/0.9 var(--serif);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 4px 30px rgba(11, 28, 21, 0.6);
+  opacity: 0;
+}
+.reveal-words span { margin-top: 6px; font: 600 1.55rem/1.2 var(--serif); }
+.reveal-words small { margin-top: 8px; color: var(--mint); font-size: 0.95rem; font-weight: 600; line-height: 1.3; }
+.reveal-words .good { color: var(--good-bright); }
+.reveal-words .ok { color: var(--ok-bright); }
+.reveal-words .bad { color: var(--bad-bright); }
+.reveal-words > :not(b) { opacity: 0; }
+.reveal.hit::after { opacity: 1; }
+/* Angkanya keluar dari kilatnya: --x dan --y = dari tengah angkanya ke bolanya. */
+.reveal.hit b { opacity: 1; animation: reveal-number 0.42s var(--bounce); }
+@keyframes reveal-number { from { opacity: 0; transform: translate(var(--x, 0), var(--y, 0)) scale(0.6); } 30% { opacity: 1; } }
+.reveal.said .reveal-words > :not(b) { opacity: 1; animation: rise 0.35s var(--glide) backwards; }
+.reveal.said small { animation-delay: 0.12s !important; }
+.reveal .summary-badge { position: absolute; top: 16px; left: 16px; margin: 0; }
+/* Mendarat di halaman hasil (reveal-view.js): hanya angkanya dan gambarnya yang masih ada, dan keduanya terbang. */
+.reveal::before, .reveal .summary-badge { transition: opacity 0.3s; }
+.landing::before, .landing::after, .landing .summary-badge { opacity: 0 !important; }
+.landing::after { transition-duration: 0.3s; }
+.landing .reveal-words > :not(b) { opacity: 0 !important; transition: opacity 0.15s; }
+.ring.waiting span { opacity: 0; }
+/* Tempat yang lebar: gambarnya di kiri dan memudar ke kanan, angkanya di sebelahnya. */
+.reveal.beside::after { content: none; }
+.reveal.beside canvas { width: 60%; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.reveal.beside .reveal-words { top: 0; right: 0; bottom: 0; left: 56%; display: grid; align-content: center; }
+
 /* ---------- KARTU SWING ---------- */
 /* Tombolnya di layar hasil, di atas "Mulai lagi". */
 .result-links { display: flex; flex: none; flex-direction: column; align-items: flex-end; }
@@ -2701,10 +2953,9 @@ html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "m
   align-items: center;
   gap: 7px;
   min-height: 44px;
-  padding: 0 16px 0 13px;
-  border: 1px solid var(--line); /* tenang: skornya dan kartu di bawahnya yang pertama dilihat */
-  border-radius: 99px;
-  background: var(--card);
+  padding: 0;
+  border: 0; /* tenang: skornya dan kartu di bawahnya yang pertama dilihat */
+  background: none;
   color: var(--accent);
   font-size: 0.86rem;
   font-weight: 600;
@@ -2719,8 +2970,8 @@ html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "m
 .result-links .link-button { margin: 0 0 -16px; padding-bottom: 16px; }
 /* Baris skornya sempit? Tombolnya mengecil. Masih tidak muat? Keduanya berdampingan di bawah skornya. */
 .result-top { container-type: inline-size; }
-@container (max-width: 19.4rem) { .share-button { padding: 0 12px; } .share-button svg { display: none; } .summary-badge { padding: 2px 6px; } }
-@container (max-width: 17.5rem) { .result-links { flex: 1 0 100%; flex-direction: row; align-items: center; gap: 16px; } }
+@container (max-width: 19.4rem) { .share-button svg { display: none; } .summary-badge { padding: 2px 6px; } }
+@container (max-width: 18.4rem) { .result-links { flex: 1 0 100%; flex-direction: row; align-items: baseline; justify-content: flex-end; gap: 16px; } }
 
 /* Layarnya (share-view.js): satu kartu di dalam gelap, pilihannya, dan tombol "Kirim". */
 .share {
@@ -2823,16 +3074,18 @@ html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "m
   #speed-button { min-width: 52px; }
   .guide-nav { gap: 2px; }
   .guide-nav span { min-width: 56px; }
-  .story-numbers { grid-template-columns: none; }
   .tempo-parts { column-gap: 4px; } /* ketiga bagiannya tetap sebaris */
   .tempo-parts b { font-size: 1.1rem; }
   .tempo-parts small { font-size: 0.72rem; }
   .tempo-parts span { gap: 5px; font-size: 0.72rem; }
   .hero-copy { top: 9px; } /* supaya baris ketiganya tidak di belakang kepala pegolfnya */
-  .hole-words .hole-note { font-size: 0.86rem; } /* tetap sebaris: di bawahnya bolanya mendarat */
+  .lesson.act .lesson-text { max-width: 10em; font-size: min(0.86rem, 1vw + 11px); } /* kepala pegolfnya lebih dekat */
+  .lesson-chip span { display: none; } /* "dari awal": "posisi awal" ditulis di garis putus-putusnya juga */
+  .hole-words .hole-note { font-size: min(0.86rem, 4.3vw); } /* tetap sebaris: di bawahnya bolanya mendarat */
   .hole-balls { gap: 5px; }
   .hole-balls i { width: 11px; height: 11px; }
   .hit-button { gap: 9px; }
+  .start-main .primary-button { gap: 8px; padding-inline: 8px; font-size: 1rem; }
   .tiles { gap: 8px; }
   h1 { font-size: 1.1rem; }
   .ai-pill { padding: 5px 10px 5px 8px; font-size: 0.72rem; }
@@ -2845,9 +3098,8 @@ html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "m
 /* ---------- LAYAR LEBAR (tablet dan komputer) ---------- */
 @media (min-width: 720px) {
   .hero-body { height: 520px; }
-  @supports (height: 100svh) { .hero-body { height: clamp(200px, 100svh - 244px - 4rem - var(--news), 520px); } }
+  @supports (height: 100svh) { .hero-body { height: clamp(200px, 100svh - 292px - 4rem - var(--news), 520px); } }
   .hero-title { font-size: 2.7rem; }
-  .sheet { padding-top: 34px; }
 }
 
 /* ---------- LAYAR PENDEK (HP yang dimiringkan) ---------- */
@@ -2860,10 +3112,16 @@ html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "m
   .hero-stage { --hero-align: 0.95; --hero-words: 16; --hero-foot: 48; --hero-middle: 0.79; } /* bolanya mendarat di sebelah kanan */
   .hero-title { font-size: 1.8rem; }
   .hero-copy { top: 9px; } /* supaya baris ketiganya tidak menyentuh "Bagikan" dan "Lubang lain" */
+  /* Langitnya rendah tapi lebar: skornya di sebelah nama kesalahannya, dan hurufnya lebih kecil. */
+  .lesson { --big: 1.55rem; }
+  .lesson.act { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 16px; max-width: none; }
+  .lesson.act .eyebrow { grid-column: 1 / -1; }
+  .lesson.act .lesson-number { min-width: 1.7em; } /* selebar dua angka: namanya tidak bergeser selama angkanya naik */
+  .lesson.act .lesson-text { margin-top: 0; }
   .sheet { padding-top: 16px; }
   .sheet-inner { max-width: 640px; }
-  .start-main { gap: 7px 18px; }
-  .start-main .pick { flex: 1 1 13em; } /* sebaris, supaya kartu di bawahnya mengintip */
+  .start-main { margin-bottom: -5px; }
+  .start-main::after { content: none; } /* semuanya sebaris */
 }
 
 /* Pengguna yang meminta "kurangi gerakan" di pengaturan HP-nya: semua animasi dimatikan.
@@ -2880,11 +3138,11 @@ html:has(body[data-screen="duel"]) { overscroll-behavior-y: none; } /* jangan "m
 /* Mode kontras tinggi di Windows: browser menghapus semua latar berwarna. Tombol yang hanya dikenali dari
    latarnya diberi garis tepi, yang sedang dipilih diberi warna pilihan, dan gambar tetap seperti aslinya. */
 @media (forced-colors: active) {
-  .primary-button, .story-next, .history-card, .today-card, .tile, .rows, .metric-buttons button, .dock-row button { border: 1px solid ButtonBorder; }
+  .primary-button, .story-next, .history-card, .score-card, .tile, .row, .metric-buttons button, .dock-row button { border: 1px solid ButtonBorder; }
   .story-bars i { background: ButtonBorder !important; }
   .active, [aria-pressed="true"], [aria-selected="true"], .practice-days .now, .story-bars .now i { background: Highlight !important; color: HighlightText !important; }
-  .hero, .tile canvas, .row > span:first-child, .row svg, .way-pictures, .film, .film-stills li, .pair figure, .clip figure, .ring, .check, .position-photo, .position-example,
-  .mirror, .timeline-bar, .timeline-knob, .tempo-time, .tempo-scale, .pair-bars, .swing-rows, .story-seen, .swatch, .progress-bar, .screen-coach { forced-color-adjust: none; }
+  .hero, .ending, .score-card, .tile canvas, .row svg, .way-pictures, .film, .film-stills li, .pair figure, .clip figure, .ring, .check, .position-photo, .position-example,
+  .mirror, .timeline-bar, .timeline-knob, .tempo-time, .tempo-scale, .pair-bars, .swing-rows, .story-seen, .story-frame, .swatch, .wait, .screen-coach { forced-color-adjust: none; }
 }
 
 [hidden] { display: none !important; }

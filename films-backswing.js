@@ -1,7 +1,7 @@
 // FILM LATIHAN untuk BACKSWING sampai TOP. Cara menulisnya dijelaskan di drill-moves.js. Langkah-
 // langkah latihannya ada di drills.js, dan filmnya harus memperlihatkan persis langkah itu.
 
-import { CROSSED, STICK_ACROSS, swing } from "./drill-moves.js?v=36";
+import { CROSSED, STICK_ACROSS, swing } from "./drill-moves.js?v=38";
 
 const TILTED = { shoulders: [92, -45] };                // bahu depan jelas turun ke arah bola
 const HANGING = { arms: "gantung" };                    // kedua tangan masih di samping badan
@@ -132,6 +132,29 @@ export const BACKSWING_FILMS = {
       { pose: "address", move: 0.9, hold: 0.6, step: 2, say: "Silangkan tangan di dada" },
       { pose: "top", move: 1.8, hold: 1.8, step: 3, say: "Putar pinggul tanpa menyentuh dinding" },
       { pose: "address", move: 1.6, hold: 0.8 },
+    ] },
+  ],
+  "punggung-target": [
+    { view: "depan", props: [["garis", "wajah"], "punggung", "bendera"], change: CROSSED, keys: [
+      { pose: "address", change: HANGING, hold: 0.7 },
+      { pose: "address", move: 0.8, hold: 0.4, step: 1, say: "Silangkan tangan di dada" },
+      { pose: "top", move: 1.7, hold: 0.3, step: 2, say: "Putar: punggung ke target" },
+      { pose: "top", move: 0.1, hold: 2, step: 3, say: "Tahan, kepala tetap di tempatnya", count: ["1", "2 detik"] },
+      { pose: "address", move: 1.5, hold: 0.4, step: 3, say: "Lalu kembali ke Address" },
+    ] },
+    { view: "depan", props: ["tempatBola", "punggung", "bendera"], keys: [
+      { pose: "address", hold: 0.6 },
+      { pose: "takeaway", move: 0.8 }, { pose: "up", move: 0.5 },
+      { pose: "top", move: 0.8, hold: 1.8, step: 4, say: "Ulangi dengan stik, sejauh itu" },
+    ] },
+  ],
+  "pinggul-ke-target": [
+    { view: "depan", props: ["tas", "sabuk"], change: { ...CROSSED, stance: 1 }, keys: [
+      { pose: "address", change: HANGING, hold: 2.2, step: 1, say: "Tas setelapak tangan dari pinggul" },
+      { pose: "address", move: 0.8, hold: 0.2 },
+      { pose: "top", move: 1.7, hold: 1.2, step: 2, say: "Putar: jangan mendekati tasnya" },
+      { pose: "half", change: { hip: [0.2, -0.17], hipTurn: 14, shoulders: [80, -30], lean: -12 }, move: 1, hold: 1.2, step: 3, say: "Turun: pinggul menyentuh dulu" },
+      { pose: "impact", change: { hip: [0.18, -0.18], hipTurn: -45 }, move: 1.1, hold: 1.4, step: 3, say: "Baru dada ikut berputar" },
     ] },
   ],
   "condong-target": [

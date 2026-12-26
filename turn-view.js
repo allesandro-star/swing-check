@@ -6,10 +6,10 @@
 //
 // Saat dibuka ada TUR: swing-nya diputar lambat, dan di Top dan Impact waktunya berhenti sementara kameranya
 // berjalan mengelilingi pegolfnya. Begitu ada yang disentuh, turnya selesai dan kameranya milik pengguna.
-import { swingInSpace, bodyAt } from "./space.js?v=36";
-import { spacePainter } from "./space-view.js?v=36";
-import { timeScale } from "./timeline.js?v=36";
-import { calmMotion, ease } from "./util.js?v=36";
+import { swingInSpace, bodyAt } from "./space.js?v=38";
+import { spacePainter } from "./space-view.js?v=38";
+import { timeScale } from "./timeline.js?v=38";
+import { calmMotion, ease } from "./util.js?v=38";
 
 // ---- Pengaturan yang bisa kamu ubah ----
 const SWING_SECONDS = 3.4;  // Address sampai Finish diputar selama ini, secepat apa pun swing aslinya

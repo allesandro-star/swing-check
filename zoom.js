@@ -7,8 +7,8 @@
 // "Jendela" = bagian gambar yang tampil, { zoom, x, y } (lihat guide-view.js). Yang diperbesar hanya
 // GAMBARNYA (videonya, dan salinannya di atasnya), lewat CSS. Kerangka dan garisnya digambar ulang di kanvas
 // seukuran layar, jadi garis dan hurufnya tetap tajam dan tidak ikut menebal.
-import { WHOLE } from "./guide-view.js?v=36";
-import { calmMotion } from "./util.js?v=36";
+import { WHOLE } from "./guide-view.js?v=38";
+import { calmMotion } from "./util.js?v=38";
 
 const MOVE_MS = 380;         // lama gerakan ke jendela yang lain (milidetik)
 const MOST = 6;              // perbesaran paling besar dengan dua jari

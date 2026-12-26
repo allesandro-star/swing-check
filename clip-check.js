@@ -16,7 +16,7 @@
 import {
   SAMPLES_PER_SECOND, median, NOSE, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP,
   L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=36";
+} from "./util.js?v=38";
 
 // Kemiringan garis pinggul ke kaki saat Address, dalam derajat (biasanya 0–9). Di video uji yang sengaja
 // dimiringkan, skornya mulai bergeser di atas 17, dan di atas 25 tidak ada artinya lagi (sampai 42 poin).
@@ -24,7 +24,7 @@ const TILTED = 17;
 const TURNED = 25;
 // Tinggi badan, dibanding sisi panjang gambarnya. AI mengecilkan setiap gambar sebelum membacanya,
 // jadi yang penting bukan banyaknya piksel, tetapi sebesar apa pemainnya di gambar itu.
-const SMALL = 0.13;       // di bawah ini AI mulai meleset
+export const SMALL = 0.13; // di bawah ini AI mulai meleset
 const FAR = 0.2;          // di bawah ini AI kadang kehilangan pemainnya
 const LOST = 0.1;         // bagian video yang pemainnya hilang; lebih dari ini bukan sekadar sekejap
 const RARE = 0.3;         // bagian video yang ada orangnya; kurang dari ini mungkin memang tidak ada orang
@@ -35,10 +35,12 @@ const NEAR = 2;           // frame: sedekat ini dengan setiap momen pemainnya ha
                           // dengan poseNear di measure.js (kalau tidak, skornya memang tidak ada)
 
 // Tinggi tangan dari pinggul, dalam panjang badan (0 = setinggi pinggul, 1 = kira-kira setinggi bahu).
-const HANDS_UP = 0.75;    // setinggi ini = sedang mengayun
-const HANDS_DOWN = 0.4;   // di bawah ini tangannya belum naik, atau sudah turun lagi. Saat Address
-                          // biasanya -0,4 sampai -0,1; pegolf yang berdiri terlalu jauh dari bola: 0,3
+export const HANDS_UP = 0.75;  // setinggi ini = sedang mengayun
+export const HANDS_DOWN = 0.4; // di bawah ini tangannya belum naik, atau sudah turun lagi. Saat Address
+                               // biasanya -0,4 sampai -0,1; pegolf yang berdiri terlalu jauh dari bola: 0,3
 const FAST = 0.06;        // panjang badan per frame: secepat ini hanya saat memukul
+const TOO_CLOSE = 0.17;   // panjang badan (sideRoom): sedekat ini dengan tepi gambarnya, skornya meleset sampai 25 poin...
+export const TOUCHES = 0.3; // ...dan sedekat ini tepinya mulai memotong badannya: masih bisa dinilai, tetapi kira-kira
 const DOWNSWING = 18;     // frame: dari atas sampai ke bola, paling lama
 const SOON = 30;          // frame: tangan yang sudah di atas sebelum ini = awalnya tidak terekam
 const LONGEST_TOP = 45;   // frame: tangan yang di atas lebih lama dari ini sudah selesai mengayun
@@ -102,6 +104,7 @@ function readBody(poses, aspect) {
   rows.forEach((row, n) => {
     const { nose, hands, hip, feet } = row, before = rows[n - 1];
     row.height = feet.y - nose.y;
+    row.room = sideRoom(row.chest, hip, torso, aspect);
     row.lean = (Math.atan2(Math.abs(feet.x - hip.x) * aspect, feet.y - hip.y) * 180) / Math.PI;
     // Letak tangan dihitung dari pinggul, supaya kamera yang bergerak tidak ikut terhitung.
     row.lift = (hip.y - hands.y) / torso;
@@ -110,6 +113,10 @@ function readBody(poses, aspect) {
   });
   return rows;
 }
+
+// Seberapa jauh tengah dada dan tengah pinggulnya dari tepi kiri atau kanan gambarnya, dalam panjang badan. Badan yang
+// terpotong di samping ditarik AI kembali ke dalam gambarnya, jadi titik-titiknya hampir tidak pernah di luar.
+export const sideRoom = (chest, hip, torso, aspect) => (Math.min(chest.x, hip.x, 1 - chest.x, 1 - hip.x) * aspect) / torso;
 
 // Pemainnya terlihat paling lama berapa frame berturut-turut?
 function longestRun(rows) {
@@ -132,9 +139,9 @@ function cutOff(rows) {
   const nose = usual((r) => r.nose.y), knees = usual((r) => r.knees.y), feet = usual((r) => r.feet.y);
   if (feet > 1 || knees > 0.97) return { code: "kaki-terpotong", stop: knees > 0.97 };
   if (nose < 0.04) return { code: "kepala-terpotong", stop: nose < 0.01 };
-  const left = outer(Math.min), right = outer(Math.max);
-  if (left < 0.05 || right > 0.95) return { code: "samping-terpotong", stop: left < 0 || right > 1 };
-  return null;
+  const left = outer(Math.min), right = outer(Math.max), room = usual((r) => r.room);
+  const stop = left < 0 || right > 1 || room < TOO_CLOSE;
+  return stop || left < 0.05 || right > 0.95 || room < TOUCHES ? { code: "samping-terpotong", stop } : null;
 }
 
 // Swing-nya ketemu. Lengkap, dan benar sebuah swing?
@@ -163,5 +170,7 @@ function missingPart(rows) {
   // Tangannya naik, lalu videonya habis sebelum atau tepat saat bola dipukul.
   const unfinished = hit ? last.i - hit.i < AFTER_IMPACT : last.lift > HANDS_DOWN && last.i - up.i < LONGEST_TOP;
   if (unfinished && first.lift < HANDS_DOWN) return "berhenti-cepat";
-  return hit ? "tidak-jelas" : "tanpa-swing";
+  // Sesudah memukul bola tangannya naik lagi di sisi satunya. Tidak? Lalu ia berhenti di bola: hanya latihan backswing.
+  const through = hit && rows.some((r) => r.lift > HANDS_UP && r.i > hit.i && r.i < hit.i + SOON);
+  return through ? "tidak-jelas" : "tanpa-swing";
 }

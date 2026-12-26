@@ -1,5 +1,5 @@
 // LAYAR LATIHAN: satu kesalahan, apa yang dikerjakan hari ini, dan berapa set lagi. Di file ini juga
-// ada jalan masuknya: tombol di kartu hasil, dan kartu "Latihanmu" di layar awal.
+// ada jalan masuknya: tombol di kartu hasil, dan baris di bawah skor di layar awal.
 //
 // Pembagian tugasnya:
 //   practice.js      aturannya: kapan sehari selesai, kapan uji ulang, dan apa hasilnya
@@ -9,16 +9,17 @@
 //   practice-view.js menyusun semuanya menjadi satu layar (file ini)
 
 import {
-  DAYS, ROUNDS, newPlan, continuePlan, dropTest, followSide, practiceDay, addRound, roundsToday, doneToday, testIsDue, takeIn,
-  isTested, whyMissed, verdict, isEnough, newProof, addProof, planTitle, isTempo, isPlanned, loadPlan, savePlan, dropPlan,
-} from "./practice.js?v=36";
-import { getDrill } from "./drills.js?v=36";
-import { drillPanel } from "./drill-view.js?v=36";
-import { trainerPanel } from "./trainer-view.js?v=36";
-import { VIEW_WORDS, verdictWords, missedWords, proofPair, swingRows } from "./verdict-view.js?v=36";
-import { smallPhoto } from "./small-photo.js?v=36";
-import { confetti } from "./fx.js?v=36";
-import { askTwice, make } from "./util.js?v=36";
+  DAYS, ROUNDS, newPlan, continuePlan, dropTest, followSide, practiceDay, addRound, roundsToday, doneToday, testIsDue, isTestDay,
+  takeIn, isTested, whyMissed, verdict, isEnough, newProof, addProof, planTitle, isTempo, isPlanned, savedPlan, savePlan, dropPlan,
+} from "./practice.js?v=38";
+import { SCORING_VERSION } from "./score.js?v=38";
+import { getDrill } from "./drills.js?v=38";
+import { drillPanel } from "./drill-view.js?v=38";
+import { trainerPanel } from "./trainer-view.js?v=38";
+import { VIEW_WORDS, verdictWords, missedWords, proofPair, swingRows, tomorrowWords } from "./verdict-view.js?v=38";
+import { smallPhoto } from "./small-photo.js?v=38";
+import { confetti } from "./fx.js?v=38";
+import { askTwice, make } from "./util.js?v=38";
 
 // Setiap hari sedikit lebih dekat ke permainan sungguhan: [nama harinya, caranya].
 const STAGES = [
@@ -52,6 +53,7 @@ function button(className, text, onClick) {
 // Buat layarnya di dalam `root`. Yang dipanggil dari sini:
 //   onOpen()         : pengguna menekan tombol latihan di kartu hasil
 //   onTest()         : pengguna mau memilih video untuk uji ulang
+//   onRecord()       : pengguna mau merekamnya di dalam aplikasi (false = HP ini tidak bisa)
 //   onGuide(redraw)  : pengguna mau melihat "Cara merekam"; `redraw()` menggambar halaman ini lagi
 //   onSide(handed)   : pengguna menjawab ia pegolf "kanan" atau "kidal"
 //   onEnd()          : latihannya selesai atau dihentikan, atau cukup untuk hari ini
@@ -59,29 +61,26 @@ function button(className, text, onClick) {
 // Hasilnya beberapa fungsi untuk app.js dan result-view.js:
 //   show(), hide()           : isi layarnya; hentikan suaranya
 //   forgetTest()             : pengguna kembali tanpa memilih video untuk uji ulangnya
-//   fillCard(card)           : isi kartu "Latihanmu" di layar awal (tersembunyi kalau tidak ada rencana)
+//   fillStrip(strip, fresh, videos): isi baris di bawah skor di layar awal: latihan yang sedang berjalan, atau ajakan
+//                              melihat rencana `fresh`. Tidak ada keduanya? Maka tersembunyi. `videos` = seperti di bawah
 //   storyButton(item, videos, since): tombol untuk sebuah kekurangan di kartu hasil. `since(video)` = kapan
 //                              videonya pertama kali dianalisis, menurut Riwayat (kosong = sekarang)
 //   receive(videos, since)   : hasil analisis baru. Hasilnya halaman "Uji ulang" untuk kartu hasil, atau null
 //   setHanded(handed)        : pengguna memilih pegolf kanan atau kidal
 //   wantedView()             : uji ulangnya masih kurang ayunan? Maka dari sudut mana, misalnya "dari samping"
-export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, keepScreenOn }) {
+//   running()                : rencana yang sedang berjalan (null = tidak ada), untuk kalimat di atas lapangan (lesson.js)
+export function practiceScreen(root, { onOpen, onTest, onRecord, onGuide, onSide, onEnd, keepScreenOn }) {
   let unsaved = null;   // rencana yang ditolak penyimpanan browser: tetap ada sampai halamannya ditutup
   const notSaved = make("p", "notes", NOT_SAVED); // paling atas di layarnya, selama ada yang ditolak
   notSaved.hidden = true;
   let testing = false;  // video berikutnya untuk uji ulang?
+  let offer = null;     // latihan yang sedang dilihat dulu, dan belum dimulai: { plan, videos }
   let trainer = null;   // pelatih irama yang sedang tampil
   let drawn = "";       // hari latihan saat layarnya digambar ("" = tidak sedang tampil)
   let awake = 0;        // jam untuk melepas layar yang ditahan menyala (0 = tidak ditahan dari sini)
 
   // ---------- MEMBACA DAN MENYIMPAN ----------
-  function read() {
-    try {
-      return unsaved ?? loadPlan(localStorage);
-    } catch (err) {
-      return null; // browser melarang penyimpanan, dan memang belum ada rencana
-    }
-  }
+  const read = () => unsaved ?? savedPlan();
 
   function write(plan) {
     unsaved = null;
@@ -117,28 +116,32 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
   // ---------- LAYARNYA ----------
   // `early` = pengguna mau uji ulang sebelum waktunya. Tetap begitu kalau video yang tadi belum bisa diuji.
   function show(early = testing) {
-    hide();
+    clear();
     const plan = read();
-    if (!plan) return onEnd();
+    if (!plan && !offer) return onEnd();
     drawn = practiceDay();
     countsFrom = performance.now() + BOUNCE_MS;
-    root.replaceChildren(notSaved, ...pageFor(plan, early));
+    root.replaceChildren(notSaved, ...(plan ? pageFor(plan, early) : offerPage(offer)));
     stayAwake();
   }
 
   function pageFor(plan, early) {
     const result = verdict(plan);
     if (result.word) return resultPage(plan, result);
-    if (early || testIsDue(plan)) return testPage(plan, result);
-    return doneToday(plan) ? restPage(plan) : dayPage(plan);
+    if (early || isTestDay(plan)) return testPage(plan, result);
+    return doneToday(plan) ? restPage(plan, result) : dayPage(plan);
   }
 
-  function hide() {
+  function clear() {
     trainer?.stop();
     trainer = null;
     drawn = "";
     letSleep();
     root.replaceChildren();
+  }
+  function hide() {
+    offer = null;
+    clear();
   }
 
   // Halamannya berganti di tempat: mulai lagi dari atas, juga untuk pembaca layar.
@@ -186,7 +189,7 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
   }
 
   function days(plan) {
-    const finished = plan.days.length, due = testIsDue(plan);
+    const finished = plan.days.length, due = isTestDay(plan);
     const current = due || doneToday(plan) ? 0 : finished + 1; // hari yang sedang dikerjakan (0 = tidak ada)
     const list = make("ol", "practice-days");
     for (let day = 1; day <= DAYS; day++) {
@@ -196,13 +199,18 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
       list.append(item);
     }
     const test = make("li", due ? "now" : "");
-    test.setAttribute("aria-label", "Uji ulang");
+    test.setAttribute("aria-label", "Hari uji");
     test.innerHTML = FLAG;
     list.append(test);
     return list;
   }
 
   const drillFor = (plan) => getDrill(plan.drill, plan.lead);
+  function cueOf(drill) {
+    const cue = make("p", "practice-cue");
+    cue.append(make("small", "", "Rasakan satu hal"), drill.cue);
+    return cue;
+  }
 
   // Nama dan cara berlatih di hari ke-`day`.
   const stageOf = (plan, day) => (isTempo(plan) ? TEMPO_STAGES : STAGES)[day - 1];
@@ -231,25 +239,35 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
     return fold("Ulangi latihannya", ...(tempo ? [trainer.box] : []), drillPanel(drillFor(plan)));
   }
 
+  // ---------- 0. DILIHAT DULU ----------
+  // Dari layar awal, sebelum latihannya dimulai. Rencananya baru dicatat kalau tombolnya ditekan: yang hanya ingin
+  // tahu apa isi barisnya tidak menemukan "hari 1 dari 4" yang tidak pernah ia mulai.
+  function offerPage({ plan, videos }) {
+    const card = darkCard(plan, "ok", `Latihan ${DAYS} hari`, planTitle(plan)), drill = drillFor(plan);
+    card.append(today("10 menit sehari", `Sesudah ${DAYS} hari, uji ulang dengan swing baru.`), cueOf(drill), drillPanel(drill));
+    const bar = make("div", "practice-bar");
+    bar.append(button("primary-button", `Mulai latihan ${DAYS} hari`, settled(() => { start(plan, videos); turnPage(); })));
+    return [card, bar];
+  }
+
   // ---------- 1. HARI LATIHAN ----------
   function dayPage(plan) {
     const drill = drillFor(plan), tempo = isTempo(plan), day = plan.days.length + 1;
     const card = darkCard(plan, "ok", `Hari ${day} dari ${DAYS}`, planTitle(plan));
-    const cue = make("p", "practice-cue");
-    cue.append(make("small", "", "Rasakan satu hal"), drill.cue);
     // Untuk kesalahan irama, suaranya itulah latihannya. Untuk yang lain hanya pilihan, jadi dilipat.
     trainer = trainerPanel(plan, { day, ownSpeed: tempo, onDone: () => { if (tempo) countRound(); } });
     // Hari terakhir hanya bola dan target. "Cermin, tanpa stik" di bawahnya membingungkan, jadi dilipat.
     const balls = day === DAYS && !tempo;
-    card.append(today(...stageOf(plan, day)), ...(tempo ? [trainer.box] : []), cue, ...(balls ? [] : [drillPanel(drill)]));
+    card.append(today(...stageOf(plan, day)), ...(tempo ? [trainer.box] : []), cueOf(drill), ...(balls ? [] : [drillPanel(drill)]));
     return [card, ...(balls ? [againFold(plan)] : []), ...(tempo ? [] : [fold("Irama dengan suara", trainer.box)]), links(), bar(plan, drill)];
   }
 
-  // Harinya selesai: yang perlu diketahui tinggal apa berikutnya.
-  function restPage(plan) {
-    const day = plan.days.length, [next] = stageOf(plan, day + 1);
+  // Harinya selesai: yang perlu diketahui tinggal apa berikutnya. Sesudah hari yang terakhir, itu ujinya.
+  function restPage(plan, { need }) {
+    const day = plan.days.length, [next] = stageOf(plan, day + 1) ?? [];
     const card = darkCard(plan, "good", `Hari ${day} dari ${DAYS} selesai`, planTitle(plan));
-    card.append(today("Cukup untuk hari ini", `Berikutnya: ${next.toLowerCase()}. Besok atau lusa sama baiknya.`),
+    card.append(today("Cukup untuk hari ini", next ? `Berikutnya: ${next.toLowerCase()}. Besok atau lusa sama baiknya.`
+      : `${tomorrowWords(need, plan.view)} Sesudah istirahat, hasilnya paling jujur.`),
       button("story-next practice-go", "Sampai nanti", onEnd));
     return [card, againFold(plan), links()];
   }
@@ -257,7 +275,8 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
   // Baris yang menempel di bawah layar: set ke berapa, dan tombol besar untuk menghitungnya. Tombolnya
   // bisa ditekan tanpa menggulir, dengan sarung tangan, dan tanpa membidik.
   let refreshBar = () => {};
-  let countsFrom = 0; // tombolnya menghitung (lagi) mulai saat ini
+  let countsFrom = 0; // tombol di bawah layarnya bekerja (lagi) mulai saat ini
+  const settled = (run) => () => { if (performance.now() > countsFrom) run(); };
   function bar(plan, drill) {
     const box = make("div", "practice-bar");
     const words = make("p", "practice-sets");
@@ -267,7 +286,7 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
     const label = make("b");
     words.append(dots, label);
     const usual = `${drill.round} kali selesai`;
-    const done = button("primary-button", usual, () => { if (performance.now() > countsFrom) countRound(); });
+    const done = button("primary-button", usual, settled(countRound));
     box.append(words, done);
     const fill = (now) => {
       const sets = roundsToday(now);
@@ -314,23 +333,25 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
   }
 
   // ---------- 2. MENUNGGU UJI ULANG ----------
-  const startTest = withPlan(() => {
+  const testWith = (open) => withPlan(() => {
     trainer?.stop(); // iramanya tidak ikut berbunyi selama memilih video di galeri
     testing = true;
-    onTest();
+    open();
   });
 
   function testPage(plan, { need }) {
-    const card = darkCard(plan, "ok", testIsDue(plan) ? "Waktunya uji ulang" : "Uji ulang", planTitle(plan));
-    const has = plan.after.length;
+    const card = darkCard(plan, "ok", isTestDay(plan) ? "Hari uji" : "Uji ulang", planTitle(plan));
+    const has = plan.after.length, again = plan.after.some((r) => r.scoring !== SCORING_VERSION);
     card.append(
-      make("p", "practice-how", `Rekam ${need} swing ${has ? "lagi" : "baru"} ${sameView(plan)}, seperti video yang dulu.`),
+      make("p", "practice-how", `Rekam ${need} swing ${has && !again ? "lagi" : "baru"} ${sameView(plan)}, seperti video yang dulu.`),
       // Sesudah berlatih gerakannya masih hangat, jadi hasil di hari yang sama terlalu bagus.
-      make("p", "practice-why", doneToday(plan) ? "Hasilnya paling jujur besok, sesudah istirahat." : "Supaya hasilnya bukan kebetulan."),
-      button("story-next practice-go", "Pilih videonya", startTest));
+      make("p", "practice-why", again ? "Cara menilai sudah diperbarui, jadi ujinya mulai lagi."
+        : doneToday(plan) ? "Hasilnya paling jujur besok, sesudah istirahat." : "Supaya hasilnya bukan kebetulan."),
+      ...(onRecord ? [button("story-next practice-go", "Rekam swing", testWith(onRecord))] : []),
+      button(onRecord ? "story-watch" : "story-next practice-go", onRecord ? "Dari galeri" : "Pilih videonya", testWith(onTest)));
     const box = make("div", "practice-links");
     box.append(button("link-button", "Cara merekam", () => {
-      testing = true; // di sana juga ada tombol "Pilih video swing": yang dipilih untuk uji ulang ini
+      testing = true; // di sana juga ada "Rekam swing" dan galerinya: swing yang berikutnya untuk uji ulang ini
       onGuide(() => show(true));
     }));
     // Satu video saja sudah membuka halaman ini. Kalau itu tidak sengaja, hari-hari yang tersisa tetap
@@ -378,15 +399,34 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
   function progress(plan) {
     const { word, need } = verdict(plan);
     if (word) return "hasil uji ulangnya sudah ada";
-    if (plan.after.length) return `uji ulang: kurang ${need} swing`;
-    if (testIsDue(plan)) return "waktunya uji ulang";
+    if (plan.after.length) return `hari uji: ${need} swing lagi`;
+    if (testIsDue(plan)) return isTestDay(plan) ? "hari uji" : "besok hari uji";
     return doneToday(plan) ? `hari ${plan.days.length} dari ${DAYS} selesai` : `hari ${plan.days.length + 1} dari ${DAYS}`;
   }
 
-  function fillCard(card) {
-    const plan = read();
-    card.hidden = !plan;
-    if (plan) card.querySelector(".history-card-text").replaceChildren(planTitle(plan), make("span", "", progress(plan)));
+  // Mulai rencana baru. `videos` = hasil yang masih terbuka: dari situ fotonya.
+  function start(plan, videos) {
+    testing = false;
+    write(plan);
+    keepProof("before", videos);
+  }
+
+  function fillStrip(strip, fresh, videos) {
+    const plan = read(), shown = plan ?? fresh;
+    strip.hidden = !shown;
+    if (!shown) return;
+    const words = plan ? progress(plan).replace(/^hari (?=\d)/, "latihan hari ") : `latih ini ${DAYS} hari`;
+    const dots = make("span", "practice-dots"), text = make("span"), arrow = make("i", "", "→");
+    dots.append(...Array.from({ length: DAYS }, (_, day) => make("i", day < shown.days.length ? "on" : "")));
+    text.append(make("b", "", words));
+    // Kartu di atasnya bisa bercerita tentang kesalahan yang lain. Tanpa namanya, hari latihannya tampak untuk yang itu.
+    if (plan && !(fresh && isPlanned(plan, { name: fresh.metric, fault: fresh.fault }))) text.append(make("small", "", planTitle(plan)));
+    strip.replaceChildren(dots, text, arrow);
+    strip.ariaLabel = `${words}: ${planTitle(shown)}`;
+    strip.onclick = () => {
+      if (!plan) offer = { plan: fresh, videos };
+      onOpen();
+    };
   }
 
   function storyButton(item, videos, since) {
@@ -400,26 +440,25 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
       arrow.setAttribute("aria-hidden", "true");
       go.replaceChildren(words, arrow);
     };
-    const start = () => {
-      testing = false;
-      write(newPlan(item, videos, since));
-      keepProof("before", videos);
-      onOpen();
-    };
+    const begin = () => { start(newPlan(item, videos, since), videos); onOpen(); };
     if (plan && isPlanned(plan, item.metric)) {
       label("Lanjutkan latihanmu", progress(plan));
       go.addEventListener("click", () => { testing = false; onOpen(); }); // hari latihannya, bukan ujinya
     } else if (plan && !isEnough(verdict(plan).word)) {
       label("Ganti ke latihan ini", `Sekarang: ${planTitle(plan)}`);
-      askTwice(go, "Ketuk lagi untuk mengganti", start);
+      askTwice(go, "Ketuk lagi untuk mengganti", begin);
     } else {
       label(`Latih ini ${DAYS} hari`, "10 menit sehari, lalu uji ulang");
-      go.addEventListener("click", start);
+      go.addEventListener("click", begin);
     }
     return go;
   }
 
   // ---------- HASIL ANALISIS BARU ----------
+  // Hari uji, dan hasilnya belum ada? Layar awal sendiri yang memintanya ("Rekam 3 swing dari samping"), jadi juga
+  // kalau videonya dipilih di sana: yang tidak dihitung dijelaskan.
+  const isAwaited = (plan) => isTestDay(plan) && !verdict(plan).word;
+
   function receive(videos, since) {
     const old = read();
     if (!old || videos.some((entry) => entry.sample)) return null;
@@ -427,7 +466,7 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
     write(plan);
     keepProof("before", videos);
     const tested = videos.filter((entry) => isTested(plan, entry));
-    if (!tested.length) return testing ? nothingToTest(plan, videos, since) : null;
+    if (!tested.length) return testing || isAwaited(plan) ? nothingToTest(plan, videos, since) : null;
 
     const result = verdict(plan), enough = isEnough(result.word);
     if (!result.word && tested.some((entry) => entry.score.lead !== plan.lead)) return askSide(plan);
@@ -443,7 +482,7 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
     ], result.word ? null : plan);
     // Fotonya baru siap sebentar lagi.
     keepProof("after", videos).then((latest) => { shown = latest ?? shown; page.refresh(); });
-    if (result.word === "beres" && verdict(old).word !== "beres") confetti();
+    page.cheer = result.word === "beres" && verdict(old).word !== "beres"; // dirayakan begitu halamannya terlihat
     return page;
   }
 
@@ -468,7 +507,7 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
     (read() ? button(enough ? "story-watch" : "story-next practice-go", "Buka latihanmu", onOpen) : "");
 
   // Ayunannya dinilai untuk sisi yang lain, jadi tidak bisa dibandingkan. Mana yang salah, hanya
-  // penggunanya yang tahu. Jawabannya sama dengan memilih sendiri di bagian "Pegolf".
+  // penggunanya yang tahu. Jawabannya sama dengan memilih sendiri di penutup halaman hasil.
   function askSide(plan) {
     const [seen, trained] = plan.lead === "kanan" ? ["kanan", "kidal"] : ["kidal", "kanan"];
     const sides = make("div", "practice-sides");
@@ -513,8 +552,8 @@ export function practiceScreen(root, { onOpen, onTest, onGuide, onSide, onEnd, k
 
   function wantedView() {
     const plan = read();
-    return plan && (testing || plan.after.length) && !verdict(plan).word ? sameView(plan) : "";
+    return plan && (testing ? !verdict(plan).word : isAwaited(plan)) ? sameView(plan) : "";
   }
 
-  return { show, hide, forgetTest, wantedView, fillCard, storyButton, receive, setHanded };
+  return { show, hide, forgetTest, wantedView, running: read, fillStrip, storyButton, receive, setHanded };
 }

@@ -2,7 +2,8 @@
 // apa pun di layar (itu tugas history-view.js).
 //
 // Yang disimpan: ANGKA (tanggal, skor, sudut kamera, dan nilai setiap ukuran), dan untuk sesi-sesi
-// terbaru satu FOTO KECIL dari kesalahan utamanya. Video dan nama filenya tidak pernah disimpan.
+// terbaru satu FOTO KECIL dari kesalahan utamanya dan JALUR TANGANNYA. Video dan nama filenya tidak pernah
+// disimpan.
 // Tempatnya: localStorage, yaitu penyimpanan milik browser di HP ini saja.
 //
 // Nanti kalau ada akun dan login, hanya loadHistory() dan saveHistory() yang perlu diganti
@@ -10,10 +11,11 @@
 
 import {
   mergeMetrics, penaltyOf, cutOf, scoreFromCut, gradeText, focusList, GOOD_SCORE, SCORING_VERSION,
-} from "./score.js?v=36";
-import { goalTitle } from "./names.js?v=36";
+} from "./score.js?v=38";
+import { NAMED_FAULTS, faultTitle, goalTitle } from "./names.js?v=38";
+import { isSmallPath, smallPath } from "./small-path.js?v=38";
+import { HISTORY_KEY } from "./util.js?v=38";
 
-const HISTORY_KEY = "swing-check-riwayat";
 const FORMAT = 1; // nomor bentuk data; naikkan kalau susunannya berubah
 
 // Perubahan di bawah angka ini dianggap "tetap". Video yang sama selalu mendapat angka yang
@@ -27,7 +29,7 @@ const MIN_SHARED = 3;
 
 // FOTO KECIL (dibuat small-photo.js) disimpan sebagai tulisan "data:image/jpeg;base64,...". Browser
 // hanya memberi beberapa megabita untuk semua sesi, jadi besarnya dibatasi, dan hanya sesi-sesi
-// terbaru yang berfoto.
+// terbaru yang berfoto. JALUR TANGAN (small-path.js) jauh lebih kecil, dan ikut aturan yang sama.
 export const PHOTO_LIMIT = 15000; // huruf
 const PHOTO_SESSIONS = 40;
 export const isSmallPhoto = (value) =>
@@ -81,13 +83,13 @@ export function isDamaged(storage) {
 function saveHistory(storage, sessions) {
   // Kalau isi yang lama rusak, simpan dulu salinannya sebelum ditimpa.
   if (isDamaged(storage)) storage.setItem(HISTORY_KEY + "-rusak", storage.getItem(HISTORY_KEY));
-  // Penyimpanannya penuh? Angkanya lebih penting daripada fotonya: lepas foto yang paling lama, separuh
-  // demi separuh, sampai muat.
-  const photos = sessions.filter((s) => s.photo);
-  for (let keep = photos.length; ; keep = Math.floor(keep / 2)) {
-    const kept = photos.slice(photos.length - keep);
+  // Penyimpanannya penuh? Angkanya lebih penting daripada gambarnya: lepas foto dan jalur tangan yang paling
+  // lama, separuh demi separuh, sampai muat.
+  const pictured = sessions.filter((s) => s.photo || s.path);
+  for (let keep = pictured.length; ; keep = Math.floor(keep / 2)) {
+    const kept = pictured.slice(pictured.length - keep);
     try {
-      return storage.setItem(HISTORY_KEY, toText(sessions.map((s) => (kept.includes(s) ? s : { ...s, photo: undefined }))));
+      return storage.setItem(HISTORY_KEY, toText(sessions.map((s) => (kept.includes(s) ? s : { ...s, photo: undefined, path: undefined }))));
     } catch (err) {
       if (!keep) throw err;
     }
@@ -124,6 +126,31 @@ export const isWord = (value) => isShort(value) && !/\S{30}/.test(value) && !(va
 // kesalahannya, dan momennya, supaya urutan "yang paling perlu dilatih" bisa disusun lagi di layar
 // Riwayat. `depth` = nilai yang boleh di bawah 0 (lihat score.js).
 const WORDS = ["title", "fault", "phase", "when"];
+// Sampai 23 Desember 2026 kesalahannya hanya dicatat sebagai tulisan (`short`), dengan nama yang waktu itu dipakai. Dari
+// tulisan itu kesalahannya dicari lagi, supaya sesi lama juga punya kalimat dan latihannya di layar awal. Yang tidak ada
+// di sini tidak menyebut arahnya: "Postur Address" bisa terlalu tegak, bisa juga terlalu bungkuk. Nama yang sekarang juga
+// dikenali: tab versi lama yang masih terbuka menyimpan lagi hanya tulisannya.
+const NAMES_NOW = NAMED_FAULTS.flatMap((fault) => ["kiri", "kanan"].map((lead) => [faultTitle({ fault, name: "" }, lead).title, fault]));
+const FAULT_CALLED = new Map(NAMES_NOW.concat(Object.entries({
+  "Badan berdiri saat Top": "badan-berdiri", "Badan turun saat Top": "badan-turun", "Bahu terlalu datar": "bahu-datar",
+  "Bahu terlalu curam": "bahu-curam", "Lutut belakang lurus": "lutut-belakang", Overswing: "overswing",
+  "Terlalu dekat ke bola": "dekat-bola", "Terlalu jauh dari bola": "jauh-bola", "Reverse pivot": "reverse-pivot",
+  "Kepala sway": "kepala-sway", "Condong ke target saat Top": "condong-target", "Sway pinggul": "sway",
+  "Early extension": "early-extension", "Pinggul maju (early extension)": "early-extension",
+  "Kehilangan postur": "kehilangan-postur", "Over the top": "over-the-top", "Chicken wing": "chicken-wing",
+  "Kepala bergerak": "kepala-bergerak", "Kepala naik saat Impact": "kepala-naik", "Kepala maju saat Impact": "kepala-maju",
+  "Bahu rata saat Impact": "bahu-rata", "Badan terlalu miring saat Impact": "badan-miring",
+  "Berat badan tertinggal": "berat-tertinggal", "Pinggul terlalu bergeser": "pinggul-geser",
+  "Berat badan tertinggal saat Impact": "berat-tertinggal",
+  "Putaran berhenti sebelum Finish": "putaran-berhenti", "Finish di kaki belakang": "finish-belakang",
+  "Keseimbangan finish": "finish-goyang", "Backswing terburu-buru": "backswing-buru", "Backswing terlalu lambat": "backswing-lambat",
+  "Jeda di Top terlalu lama": "jeda-lama", "Downswing terlalu mendadak": "downswing-mendadak",
+  "Downswing terlalu pelan": "downswing-pelan", "Tempo terburu-buru": "tempo-buru", "Tempo terlalu lambat": "tempo-lambat",
+  // Nama yang sekarang untuk ukuran yang punya nama sendiri (OTHER_NAMES di names.js).
+  "Pinggul maju ke arah bola": "early-extension", "Pinggul tidak memimpin saat turun": "berat-tertinggal",
+  "Lengan kiri menekuk saat Takeaway": "lengan-menekuk", "Lengan kanan menekuk saat Takeaway": "lengan-menekuk",
+  "Lengan kiri menekuk saat setengah backswing": "lengan-menekuk", "Lengan kanan menekuk saat setengah backswing": "lengan-menekuk",
+})));
 const isDepth = (value) => Number.isFinite(value) && Math.abs(value) <= 1000;
 function savedMetric(m) {
   const words = WORDS.filter((key) => isWord(m[key])).map((key) => [key, m[key]]);
@@ -152,16 +179,15 @@ function severalSwings({ seen, hit, penalty }) {
 }
 
 // Isi paling banyak dari sebuah daftar: ukuran dan sudut di sini, ayunan dan hari di practice.js. Yang
-// sungguhan jauh di bawah itu; satu sesi punya paling banyak 25 ukuran.
+// sungguhan jauh di bawah itu: satu sesi punya paling banyak satu ukuran untuk setiap nama di names.js (33).
 export const MOST_ITEMS = 100;
 function cleanSession(s) {
   if (!s || !isShort(s.id) || !isScore(s.total) || !Array.isArray(s.metrics)) return null;
   const time = typeof s.date === "string" ? Date.parse(s.date) : NaN;
   if (!Number.isFinite(time)) return null;
-  // (Sesi lama menyimpan nama kesalahannya di `short`.)
   const metrics = s.metrics.slice(0, MOST_ITEMS)
     .filter((m) => m && isWord(m.name) && isScore(m.score))
-    .map((m) => savedMetric({ title: m.short, ...m }));
+    .map((m) => savedMetric({ title: m.short, fault: FAULT_CALLED.get(m.short), ...m }));
   if (!metrics.length) return null;
   return {
     id: s.id,
@@ -172,6 +198,7 @@ function cleanSession(s) {
     angles: Array.isArray(s.angles) ? s.angles.slice(0, MOST_ITEMS).filter(isWord) : [],
     metrics,
     ...cleanPhoto(s.photo),
+    ...cleanPath(s.path),
   };
 }
 
@@ -180,6 +207,11 @@ function cleanPhoto(photo) {
   if (!photo || !isSmallPhoto(photo.image)) return {};
   const word = (value) => (isWord(value) ? value : "");
   return { photo: { name: word(photo.name), title: word(photo.title), image: photo.image } };
+}
+function cleanPath(path) {
+  if (!isSmallPath(path)) return {};
+  const { way, hit, pace, body, unit } = path;
+  return { path: { way, hit, pace, body, unit } };
 }
 
 // Minta browser untuk tidak membuang riwayat sendiri, misalnya saat memori HP hampir penuh.
@@ -206,6 +238,8 @@ export function makeSession(videos, total, now = new Date()) {
   if (!metrics.length) return null;
   const fine = mergeMetrics(scored.map((v) => ({ metrics: v.score.unlisted ?? [] }))).map(savedMetric);
   metrics.push(...fine.filter((m) => !metrics.some((listed) => listed.name === m.name))); // lihat looksFine
+  // Dari depan jalur tangannya terlihat sampai Finish, dari samping hanya sampai Impact.
+  const path = smallPath(scored.find((v) => v.detected.angle === "depan") ?? scored[0]);
   return {
     id: now.getTime().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
     date: now.toISOString(),
@@ -216,6 +250,7 @@ export function makeSession(videos, total, now = new Date()) {
     total,
     angles: scored.map((v) => v.detected.label),
     metrics,
+    ...(path && { path }),
   };
 }
 
@@ -252,7 +287,7 @@ export function recordSession(storage, session) {
   const saved = replaced ? { ...session, id: replaced.id, date: replaced.date } : session;
   if (replaced) sessions[sessions.indexOf(replaced)] = saved;
   else sessions.push(saved);
-  byDate(sessions);
+  thinOut(byDate(sessions), "path");
   saveHistory(storage, sessions);
   return { session: saved, repeated: replaced?.key === session.key, replaced, sessions };
 }
@@ -264,8 +299,13 @@ export function attachPhoto(storage, id, photo) {
   const session = sessions.find((s) => s.id === id);
   if (!session) return; // sudah dihapus
   session.photo = photo;
-  for (const old of sessions.filter((s) => s.photo).slice(0, -PHOTO_SESSIONS)) delete old.photo;
+  thinOut(sessions, "photo");
   saveHistory(storage, sessions);
+}
+
+// Hanya sesi-sesi terbaru yang tetap punya fotonya, atau jalur tangannya (`what`).
+function thinOut(sessions, what) {
+  for (const old of sessions.filter((s) => s[what]).slice(0, -PHOTO_SESSIONS)) delete old[what];
 }
 
 export function deleteSession(storage, id) {
@@ -294,9 +334,9 @@ function importHanded(storage, handed) {
 }
 
 // Sesi yang sudah ada di HP ini tidak digandakan, tetapi boleh dilengkapi dari cadangan: kalau di sini
-// masih dinilai dengan cara lama, atau kalau skornya sama dan hanya di cadangan fotonya masih ada.
+// masih dinilai dengan cara lama, atau kalau skornya sama dan hanya di cadangan foto atau jalurnya masih ada.
 const completes = (theirs, mine) => (isCurrentScoring(theirs) && scoringOf(mine) < SCORING_VERSION) ||
-  (sameScoring(theirs, mine) && theirs.total === mine.total && Boolean(theirs.photo) && !mine.photo);
+  (sameScoring(theirs, mine) && theirs.total === mine.total && ["photo", "path"].some((what) => theirs[what] && !mine[what]));
 
 // Gabungkan file cadangan dengan riwayat yang ada. Hasilnya jumlah sesi yang ditambahkan atau dilengkapi,
 // atau null kalau filenya bukan cadangan Swing Check.
@@ -345,7 +385,10 @@ export function sharedMetrics(before, after) {
 // Bobot sebuah ukuran bisa berbeda di kedua sesi: lengan saat Top dihitung setengah dari depan dan penuh
 // dari samping, punggung saat Impact setengah kalau siluetnya terbaca. Dengan bobot masing-masing, swing
 // yang sama disebut "turun 11". Jadi di perbandingan keduanya memakai rata-rata bobotnya.
+//   Dua kesalahan yang berbeda tetap memakai bobotnya sendiri, seperti di skor sesinya: pinggul yang tertinggal dihitung
+// setengah, dan pinggul yang sudah pindah atau bergeser terlalu jauh penuh. Kalau tidak, skor 63 lalu 73 disebut "naik 14".
 function evenWeights({ before, after }) {
+  if (before.fault !== after.fault) return { before, after };
   const weight = (before.weight + after.weight) / 2;
   const weighed = (m) => ({ ...m, weight, penalty: penaltyOf(m) * weight / m.weight });
   return { before: weighed(before), after: weighed(after) };
@@ -392,9 +435,19 @@ function compareTwo(previous, session) {
   };
 }
 
-// Kata untuk skor sebuah sesi, misalnya "Baik", sama dengan di layar hasilnya. Sesi yang dinilai dengan
-// cara lama memakai batas yang dulu dilihat pengguna.
-export const sessionGrade = (session) => (isCurrentScoring(session)
+// Naik atau turun berapa sejak sesi sebelumnya dari SUDUT YANG SAMA, pada ukuran yang ada di keduanya. 0 = belum ada
+// pembandingnya, belum tentu berubah (SMALL_CHANGE), atau skor totalnya bergerak ke arah lain: "naik 10" di sebelah
+// angka yang lebih rendah daripada kemarin tidak dipercaya siapa pun.
+export function realChange(sessions, session) {
+  const compared = compareWithPrevious(sessions.filter((s) => viewOf(s) === viewOf(session)), session);
+  const change = compared ? compared.after - compared.before : 0;
+  return Math.abs(change) >= SMALL_CHANGE && change * (session.total - compared.previous.total) > 0 ? change : 0;
+}
+
+// Kata untuk skor sebuah sesi, misalnya "Baik", sama dengan yang waktu itu tampil di layar hasilnya. Sampai cara
+// menilai nomor 4 katanya hanya dari skornya, dengan batas yang lain.
+const LAST_BY_SCORE = 4;
+export const sessionGrade = (session) => (scoringOf(session) > LAST_BY_SCORE
   ? gradeText(session.total, session.metrics.filter((m) => !looksFine(m)))
   : ["Sangat baik", "Baik", "Cukup", "Perlu latihan"][[85, 70, 50, 0].findIndex((low) => session.total >= low)]);
 export const sessionFocus = (session) => focusList(session.metrics);

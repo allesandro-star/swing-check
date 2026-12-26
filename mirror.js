@@ -9,11 +9,11 @@
 // Selebihnya hanya petunjuk supaya bisa dilihat ("Mundur sedikit"), bukan penilaian.
 import {
   NOSE, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=36";
-import { GOOD_SCORE, dist, kneeFlex, mid, poseNear, rangeScore, sideLean } from "./measure.js?v=36";
-import { detectCameraAngle } from "./angle.js?v=36";
-import { ADDRESS_BEND, ADDRESS_KNEES } from "./checks-side.js?v=36";
-import { ADDRESS_STANCE } from "./checks-front.js?v=36";
+} from "./util.js?v=38";
+import { GOOD_SCORE, dist, kneeFlex, mid, poseNear, rangeScore, sideLean } from "./measure.js?v=38";
+import { detectCameraAngle } from "./angle.js?v=38";
+import { ADDRESS_BEND, ADDRESS_KNEES } from "./checks-side.js?v=38";
+import { ADDRESS_STANCE } from "./checks-front.js?v=38";
 
 // ---------- KALIMATNYA ----------
 // [yang besar, yang kecil di bawahnya]. Yang besar harus terbaca dari tiga meter dan enak diucapkan, jadi
@@ -168,8 +168,7 @@ export function mirrorCoach() {
   let nearSince = null;   // sejak kapan ia terlalu dekat
   let upSince = null;     // sejak kapan kedua tangannya di atas
   let quietUntil = 0;     // sampai kapan tanpa petunjuk
-  const jumpTimes = [];   // kapan saja kerangkanya pindah ke orang lain
-  let jumps = 0, crowdUntil = 0;
+  const crowded = crowdCounter();
   let hold = 0, armed = true, leftPose = 0, last = 0;
   const done = { depan: false, samping: false }; // sudah ada fotonya?
   let swingNow = false;   // sudah difoto dari samping: sekarang giliran swing-nya
@@ -248,14 +247,6 @@ export function mirrorCoach() {
     return isStill(aspect) ? "bagus" : "diam";
   }
 
-  // Kerangkanya berkali-kali pindah orang dalam beberapa detik: ada dua orang di depan kamera.
-  function crowded(count, now) {
-    for (; jumps < count; jumps++) jumpTimes.push(now);
-    while (jumpTimes.length && now - jumpTimes[0] > 4) jumpTimes.shift();
-    if (jumpTimes.length >= 3) crowdUntil = now + 2.5;
-    return now < crowdUntil;
-  }
-
   // Petunjuk untuk orang yang terlihat. Yang di bawah menang atas yang di atas.
   function choose(pose, aspect, now, reading, { played = false, jumps: count = 0, friend = false, many = false }) {
     recent.push({ pose, at: now });
@@ -332,20 +323,34 @@ export function mirrorCoach() {
   };
 }
 
+// DUA ORANG: kerangkanya berkali-kali pindah ke orang lain dalam beberapa detik. Dipakai juga oleh perekam
+// swing (swing-watch.js). `count` = berapa kali ia sudah pindah (lihat livingBody di mirror-draw.js).
+export function crowdCounter() {
+  const times = []; // kapan saja ia pindah
+  let known = 0, until = 0;
+  return (count, now) => {
+    for (; known < count; known++) times.push(now);
+    while (times.length && now - times[0] > 4) times.shift();
+    if (times.length >= 3) until = now + 2.5;
+    return now < until;
+  };
+}
+
 // KALIMAT YANG TIDAK BERKEDIP. Petunjuk baru harus bertahan sebentar sebelum tampil, juga yang pertama:
 // gambar kamera yang pertama sering masih hitam. Yang sudah tampil tetap di sana cukup lama untuk dibaca
-// dari jauh. "Bagus" boleh lebih cepat: itu yang ditunggu.
+// dari jauh. "Bagus" boleh lebih cepat: itu yang ditunggu. (swing-watch.js memberi daftarnya sendiri.)
 const WAIT = { bagus: 0.25, kenal: 0, main: 0.1, cari: 1.2, gelap: 1.2, diam: 0.9 };
 const READABLE = 1.7; // detik sebuah kalimat paling sedikit tampil, kecuali kalau yang ini yang datang:
 const SOONER = ["bagus", "kenal", "main"];
-export function steadyWords() {
+const BRIEF = ["diam", "main"]; // yang ini boleh segera diganti: tidak ada yang perlu dibaca lama
+export function steadyWords({ wait = WAIT, sooner = SOONER, brief = BRIEF } = {}) {
   let shown = "", shownAt = 0, next = "", nextAt = 0;
   return {
     see(code, now) {
       if (code === shown) { next = ""; return shown; }
       if (code !== next) { next = code; nextAt = now; }
-      const ready = now - nextAt >= (WAIT[code] ?? 0.55);
-      const read = now - shownAt >= READABLE || SOONER.includes(code) || ["", "diam", "main"].includes(shown);
+      const ready = now - nextAt >= (wait[code] ?? 0.55);
+      const read = now - shownAt >= READABLE || sooner.includes(code) || !shown || brief.includes(shown);
       if (ready && read) { shown = code; shownAt = now; next = ""; }
       return shown;
     },

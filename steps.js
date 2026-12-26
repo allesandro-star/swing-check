@@ -14,7 +14,7 @@
 //
 // Safari MELEWATI catatan yang dipasang lebih dari 10 detik sesudah sentuhan terakhir: satu geseran lalu keluar dari
 // aplikasi. Jadi pasanglah langsung dari ketukannya (lihat onPick di app.js), dan jangan memasang ulang yang sudah ada.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 export function stepKeeper(browser) { // `browser` = window, atau tiruannya di tes
   const { history } = browser;
   const steps = [];    // `back` setiap langkah yang terbuka, yang terakhir paling belakang

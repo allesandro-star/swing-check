@@ -7,32 +7,18 @@
 //   2. irama swing, kalau sudah seperti pemain profesional ("3,6 : 1")
 //   3. berapa hal yang sudah bagus
 // Kekurangannya tidak ditulis di sini: itu urusan pemainnya sendiri.
-import { combineScores, FEW_METRICS } from "./score.js?v=36";
-import { storyStrengths } from "./story.js?v=36";
-import { tempoWord } from "./tempo.js?v=36";
-import { goalTitle } from "./names.js?v=36";
-import { makeSession, compareWithPrevious, isBest, firstSeen, SMALL_CHANGE } from "./history.js?v=36";
-import { num } from "./util.js?v=36";
+import { combineScores, FEW_METRICS } from "./score.js?v=38";
+import { storyStrengths, PROUD, TEMPO } from "./story.js?v=38";
+import { tempoWord } from "./tempo.js?v=38";
+import { goalTitle } from "./names.js?v=38";
+import { makeSession, compareWithPrevious, isBest, firstSeen, SMALL_CHANGE } from "./history.js?v=38";
+import { num } from "./util.js?v=38";
 
 const PROUD_SCORE = 70; // mulai dari sini skornya ditulis (sama dengan yang dirayakan di layar hasil)
 const MANY_GOOD = 3;    // sebanyak ini hal bagus baru pantas dihitung
 const CHOICES = 3;      // judulnya salah satu dari sekian yang paling membanggakan
 
-// Hal bagus yang bisa menjadi judul, yang paling membanggakan dulu. Kuncinya `name` di checks-*.js. Yang
-// namanya bukan pujian ("Lebar kaki", "Pinggul tidak maju ke bola") tidak ikut.
-const TEMPO = "Tempo (backswing : downswing)", PRO_TEMPO = "Irama seperti pemain pro";
-const PROUD = [
-  TEMPO,
-  "Kepala stabil (Address → Impact)",
-  "Badan berputar penuh sampai Finish",
-  "Finish ditahan dengan seimbang",
-  "Sudut punggung terjaga sampai Impact",
-  "Berat badan di kaki depan saat Finish",
-  "Lengan depan lurus setelah Impact",
-  "Lengan depan lurus saat Top",
-  "Sudut punggung terjaga saat Top",
-  "Lutut belakang tetap ditekuk saat Top",
-];
+const PRO_TEMPO = "Irama seperti pemain pro";
 
 // Semua yang tertulis di kartu untuk swing `entry`, salah satu dari `videos`. `sessions` = isi Riwayat.
 //   number : tulisan di cincinnya, atau "" (tanpa cincin)     ring : seberapa penuh cincinnya, 0 sampai 100
@@ -84,12 +70,9 @@ const proTempo = (strength) => strength.metric.name === TEMPO && tempoWord(tempo
 // Judulnya: satu hal yang bagus. Supaya dua kartu tidak selalu berjudul sama, dipilih salah satu dari tiga yang
 // paling membanggakan; untuk swing yang sama selalu yang sama.
 function titleOf(strengths, entry) {
-  const proud = strengths
-    .map((s) => ({ name: s.metric.name, ok: s.metric.name !== TEMPO || proTempo(s) }))
-    .filter(({ name, ok }) => ok && PROUD.includes(name))
-    .sort((a, b) => PROUD.indexOf(a.name) - PROUD.indexOf(b.name));
+  const proud = strengths.filter((s) => PROUD.includes(s.metric.name) && (s.metric.name !== TEMPO || proTempo(s)));
   if (!proud.length) return "Ini swing-ku";
-  const { name } = proud[(entry.phases?.top ?? 0) % Math.min(CHOICES, proud.length)];
+  const { name } = proud[(entry.phases?.top ?? 0) % Math.min(CHOICES, proud.length)].metric;
   // "Bungkuk terjaga" itu pujian di layar hasil, tetapi di gambar untuk teman terbaca seperti keluhan.
   return name === TEMPO ? PRO_TEMPO : goalTitle(name).replace("Bungkuk", "Postur");
 }

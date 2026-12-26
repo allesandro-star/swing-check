@@ -1,6 +1,6 @@
 // Hal-hal kecil yang dipakai bersama oleh beberapa file. Ditulis satu kali di sini, supaya kalau
 // diubah tidak perlu mengubah semuanya satu per satu.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 
 // Berapa frame yang dianalisis untuk setiap 1 detik video.
 // JANGAN diubah begitu saja: semua angka "sekian frame" di phases.js, angle.js, measure.js, dan
@@ -155,6 +155,9 @@ export function appIcon() {
 export const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 export const scrolling = () => (calmMotion.matches ? "auto" : "smooth");
 
+// HP yang direbahkan: videonya selalu terlihat di kiri, dan hasilnya di sebelahnya (ukurannya sama dengan di style.css).
+export const lying = window.matchMedia("(orientation: landscape) and (max-height: 500px) and (min-width: 560px)");
+
 // iPhone atau iPad? (iPad terbaru mengaku sebagai Mac, tapi punya layar sentuh.)
 export const iphoneOrIpad = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -163,6 +166,9 @@ export const iphoneOrIpad = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
 export const clamp = (v, low = 0, high = 1) => Math.max(low, Math.min(high, v)); // tidak keluar dari low..high
 export const mix = (a, b, k) => a + (b - a) * k;                                 // k = 0: a, k = 1: b, di antaranya: campurannya
 export const ease = (k) => { const v = clamp(k); return v * v * (3 - 2 * v); };  // dari 0 ke 1: pelan, cepat, pelan
+
+// Nama Riwayat di penyimpanan browser: dipakai history.js, dan hero.js untuk tahu apakah sudah ada isinya.
+export const HISTORY_KEY = "swing-check-riwayat";
 
 // Tunggu sekian milidetik.
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

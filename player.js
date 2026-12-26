@@ -10,20 +10,20 @@
 //   skeleton.js, trace.js, lines.js, guide-view.js   apa yang digambar di atasnya
 //   landing.js    memutar, menjeda, dan melompat, dan tahu gambar mana yang benar-benar tampil
 //   player.js     kapan diputar, ke mana melompat, dan apa yang digambar saat itu (file ini)
-import { drawSkeleton } from "./skeleton.js?v=36";
-import { drawGuide, guideColor, guideWindow, swingWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=36";
-import { positionStrip } from "./positions-view.js?v=36";
-import { tempoCard } from "./tempo-view.js?v=36";
-import { playerDock } from "./timeline.js?v=36";
-import { zoomer, DOUBLE_MS } from "./zoom.js?v=36";
-import { handPath, trailShapes } from "./trace.js?v=36";
-import { bodyLines, LAYERS, FIRST_LAYERS } from "./lines.js?v=36";
-import { GOOD_SCORE } from "./score.js?v=36";
-import { idealOf, verdictOf } from "./score-view.js?v=36";
-import { checkLanding } from "./landing.js?v=36";
-import { readInSpace } from "./space.js?v=36";
-import { stepIn } from "./steps.js?v=36";
-import { SAMPLES_PER_SECOND, sampleTime, frameAt, poseAt, scrolling, keepUnits, calmMotion } from "./util.js?v=36";
+import { drawSkeleton } from "./skeleton.js?v=38";
+import { drawGuide, guideColor, guideWindow, swingWindow, throughWindow, zoomGuide, WHOLE } from "./guide-view.js?v=38";
+import { positionStrip } from "./positions-view.js?v=38";
+import { tempoCard } from "./tempo-view.js?v=38";
+import { playerDock } from "./timeline.js?v=38";
+import { zoomer, DOUBLE_MS } from "./zoom.js?v=38";
+import { handPath, trailShapes } from "./trace.js?v=38";
+import { bodyLines, LAYERS, FIRST_LAYERS } from "./lines.js?v=38";
+import { GOOD_SCORE } from "./score.js?v=38";
+import { idealOf, verdictOf } from "./score-view.js?v=38";
+import { checkLanding } from "./landing.js?v=38";
+import { readInSpace } from "./space.js?v=38";
+import { stepIn } from "./steps.js?v=38";
+import { SAMPLES_PER_SECOND, sampleTime, frameAt, poseAt, scrolling, keepUnits, calmMotion, lying } from "./util.js?v=38";
 
 // Lebar kanvas kerangka paling kecil (piksel), supaya garisnya tidak pernah terlihat kasar,
 // dan paling besar, supaya tidak memboroskan memori di layar yang sangat tajam.
@@ -166,16 +166,6 @@ export function hidePlayer() {
   stage.hidden = controls.hidden = fullButton.hidden = turnButton.hidden = true;
   strip.judge([]);
 }
-
-// Bingkai kamera dan garis pindai di atas video, selama video dibaca AI.
-export function showScanning(on) {
-  stage.classList.toggle("scanning", on);
-  if (on) strip.judge([]); // pegolf contoh dari hasil sebelumnya pergi
-}
-// Kerangka dari gambar yang baru dibaca AI, supaya prosesnya terlihat. Gambarnya ikut disalin ke
-// kanvas. Kalau tidak, kerangkanya selalu tampak tertinggal: selagi AI membaca gambar berikutnya,
-// videonya sudah pindah.
-export const showPose = (pose) => drawSkeleton(pose, canvas, { picture: video });
 
 // ---------- GARIS BANTU ----------
 // Garis, lingkaran, dan daerah hijau di atas video yang memperlihatkan APA yang diukur sebuah
@@ -335,7 +325,6 @@ video.addEventListener("loadedmetadata", () => {
 });
 // Di sebelah video yang tegak ada tempat untuk pegolf contohnya. Di HP yang direbahkan tempatnya di bawah
 // deretan gambarnya: di sana videonya selalu terlihat, jadi keduanya tetap berdampingan.
-const lying = window.matchMedia("(orientation: landscape) and (max-height: 500px) and (min-width: 560px)"); // = di style.css
 const placeExample = () => strip.place(video.videoWidth <= 0.8 * video.videoHeight && !lying.matches);
 lying.addEventListener("change", placeExample);
 // Kotaknya bisa berubah ukuran, misalnya di layar penuh, atau saat HP diputar dari berdiri ke rebah.

@@ -6,7 +6,7 @@
 //
 // Di bawahnya satu baris tombol: kecepatan, mundur dan maju satu frame, putar, dan "pilihan lain".
 // File ini hanya menampilkan dan meneruskan apa yang ditekan; yang memindahkan videonya player.js.
-import { num } from "./util.js?v=36";
+import { num } from "./util.js?v=38";
 
 const MOMENTS = ["Address", "Top", "Impact", "Finish"];
 // Bagian di antara momen-momen itu: kelas warnanya, namanya untuk pembaca layar, dan lebarnya.

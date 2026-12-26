@@ -7,9 +7,9 @@
 // secepat apa pun yang diminta.
 //
 // Semuanya hanya di memori, dan dilepas begitu layarnya ditutup.
-import { PHOTO_SHAPE, shiftAt, windowAt } from "./evidence.js?v=36";
-import { cameraShift, handPath } from "./trace.js?v=36";
-import { SAMPLES_PER_SECOND } from "./util.js?v=36";
+import { PHOTO_SHAPE, shiftAt, windowAt } from "./evidence.js?v=38";
+import { cameraShift, handPath } from "./trace.js?v=38";
+import { SAMPLES_PER_SECOND } from "./util.js?v=38";
 
 const CELL = [310, Math.round(310 / PHOTO_SHAPE)]; // besar satu prangko (piksel)
 const COLUMNS = 8;

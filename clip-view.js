@@ -7,8 +7,8 @@
 //                  salah satu dari beberapa video yang tidak ikut dinilai
 // Pegolfnya sama dengan yang di tab "Kenapa" (faults-view.js), dicerminkan untuk pegolf kidal.
 
-import { plainPicture } from "./faults-view.js?v=36";
-import { make } from "./util.js?v=36";
+import { plainPicture } from "./faults-view.js?v=38";
+import { make } from "./util.js?v=38";
 
 // ---------- KATA-KATANYA ----------
 // Setiap gambar: [tanda, judul, keterangan, gambarnya]. Gambarnya dijelaskan di bawah (draw).
@@ -22,19 +22,23 @@ const without = (missing) => ["Address", "Top", "Finish"].map((name) => name ===
   ? ["bad missing", `✕ ${name}`, "terpotong", { moment: name.toLowerCase() }]
   : ["", name, "", { moment: name.toLowerCase() }]);
 
-// title : masalahnya, dalam kalimat pendek (dipakai juga di tengah kalimat, lihat showClipNote)
-// mild  : kalimat yang lebih lunak, kalau videonya masih bisa dinilai (`slight` = gambarnya)
-// text  : yang perlu dilakukan (\u00a0 = spasi yang tidak boleh menjadi ganti baris)
-// tab   : versi terpendek, untuk tombol videonya
+// title  : masalahnya, dalam kalimat pendek (dipakai juga di tengah kalimat, lihat showClipNote)
+// mild   : kalimat yang lebih lunak, kalau videonya masih bisa dinilai (`slight` = gambarnya)
+// text   : yang perlu dilakukan (\u00a0 = spasi yang tidak boleh menjadi ganti baris)
+// filmed : yang perlu dilakukan kalau swing-nya direkam di sini ("Rekam swing"), dan `text` tidak cocok: videonya
+//          tidak ada di galeri, dan merekamnya otomatis
+// tab    : versi terpendek, untuk tombol videonya
 export const MESSAGES = {
   "tanpa-orang": {
     tab: "Tidak ada orang", title: "Tidak ada orang yang terbaca",
     text: "Pilih video yang memperlihatkan seluruh badanmu, dan rekam di tempat yang terang.",
+    filmed: "Rekam di tempat yang terang, dengan seluruh badanmu di dalam gambar.",
     pictures: pair("tidak ada pemain", { empty: true }, "kamu terlihat utuh"),
   },
   "terputar": {
     tab: "Terputar", title: "Videonya terputar", mild: "Videonya agak miring", slight: { turn: -20 },
     text: "Buka videonya di aplikasi Foto, ketuk Edit, lalu putar sampai kamu berdiri tegak. Sesudah itu pilih lagi di sini.",
+    filmed: "Sandarkan HP-mu sampai berdiri tegak, tidak miring ke kiri atau ke kanan.",
     pictures: pair("gambarnya miring", { turn: -90 }, "kamu berdiri tegak"),
   },
   "tanpa-swing": {
@@ -49,11 +53,13 @@ export const MESSAGES = {
   "mulai-terlambat": {
     tab: "Awal terpotong", title: "Awal swing terpotong",
     text: "Mulai merekam sebelum kamu mengayun, lalu diam 1\u00a0detik di Address.",
+    filmed: "Diam dulu 1\u00a0detik di depan bolanya, baru mengayun.",
     pictures: without("Address"),
   },
   "berhenti-cepat": {
     tab: "Akhir terpotong", title: "Akhir swing terpotong",
     text: "Terus rekam sesudah bola dipukul. Berhenti kalau kamu sudah diam di Finish.",
+    filmed: "Tahan Finish-mu sebentar sesudah memukul bolanya.",
     pictures: without("Finish"),
   },
   "kaki-terpotong": {
@@ -108,6 +114,7 @@ export function clipProblem({ clip, score }) {
 }
 // Untuk tombol sebuah video yang tidak dinilai: masalahnya dalam dua kata.
 export const clipTab = (entry) => MESSAGES[clipProblem(entry).code].tab;
+const adviceFor = ({ text, filmed }, { recorded }) => (recorded && filmed) || text;
 
 // ---------- KARTUNYA ----------
 // Isi kartunya, atau sembunyikan kalau videonya dinilai. (Tombolnya sudah ada di index.html.)
@@ -115,9 +122,9 @@ export function showClipCard(card, entry, mirror) {
   const problem = clipProblem(entry);
   card.hidden = !problem?.stop;
   if (card.hidden) return;
-  const { title, text, pictures } = MESSAGES[problem.code];
+  const message = MESSAGES[problem.code], { title, pictures } = message;
   card.querySelector("h2").textContent = title;
-  card.querySelector("p").textContent = text;
+  card.querySelector("p").textContent = adviceFor(message, entry);
   card.querySelector(".pair").replaceChildren(...pictures.map(([state, name, words, picture]) => {
     const figure = make("figure", state), caption = make("figcaption");
     figure.innerHTML = draw(picture, mirror);
@@ -137,7 +144,7 @@ export function showClipNote(box, videos, mirror) {
     const { code, stop } = clipProblem(entry), message = MESSAGES[code];
     const title = stop ? message.title : message.mild ?? message.title;
     const inside = title[0].toLowerCase() + title.slice(1); // di tengah kalimat: huruf kecil
-    const [name, rest] = videos.length === 1 ? [`${title}.`, `Beberapa nilai bisa meleset. ${message.text}`]
+    const [name, rest] = videos.length === 1 ? [`${title}.`, `Beberapa nilai bisa meleset. ${adviceFor(message, entry)}`]
       : stop ? [`${entry.label} tidak ikut dinilai:`, `${inside}.`]
       : [`${entry.label}:`, `${inside}, jadi beberapa nilainya bisa meleset.`];
     const [state, , , picture] = message.pictures.find(([look]) => look.startsWith("bad")) ?? message.pictures[0];
@@ -149,7 +156,7 @@ export function showClipNote(box, videos, mirror) {
   }));
 }
 
-// Pegolf di gambarnya kidal? Kalau ada video yang dinilai: sama dengan "Pegolf" di halaman hasilnya,
+// Pegolf di gambarnya kidal? Kalau ada video yang dinilai: sama dengan di penutup halaman hasilnya,
 // karena video yang bermasalah bisa salah terbaca. Kalau tidak ada: `side` = "kanan" atau "kidal", dan
 // kosong kalau itu tidak terbaca dari ayunannya (misalnya videonya berhenti sebelum Impact). Maka dari
 // sisi badan yang dekat ke kamera: dari samping, orang biasanya merekam dari belakang, dan di sana itu

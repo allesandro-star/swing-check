@@ -9,11 +9,11 @@
 // Gambarnya SVG, yaitu gambar yang ditulis sebagai teks. Jadi tidak ada berkas gambar yang perlu
 // diunduh, dan gambarnya tetap tajam di layar apa pun.
 
-import { POSES, HEAD, SHOULDERS, figurePoints, handsOf, lookAt } from "./figure.js?v=36";
-import { guideColor } from "./guide-view.js?v=36";
-import { ruledOut } from "./faults.js?v=36";
-import { fillSides } from "./names.js?v=36";
-import { make } from "./util.js?v=36";
+import { POSES, HEAD, SHOULDERS, figurePoints, handsOf, lookAt } from "./figure.js?v=38";
+import { guideColor } from "./guide-view.js?v=38";
+import { ruledOut } from "./faults.js?v=38";
+import { fillSides } from "./names.js?v=38";
+import { make } from "./util.js?v=38";
 
 // ---------- MENGGAMBAR PEGOLF ----------
 // Dipakai juga oleh film latihan (drill-props.js), supaya pegolfnya persis sama.
@@ -189,6 +189,15 @@ const upright = (point, up, down) => line(shift(point, 0, -up), shift(point, 0, 
 const spine = (q) => line(q.hip, between(q.hip, q.neck, 1.15), "now");
 const toBall = (q) => Math.sign(q.ball[0] - q.hip[0]) || 1;
 
+// Panah ke arah yang dihadap dada atau perutnya, digambar seperti dilihat dari agak atas: yang masih menghadap bola
+// menunjuk ke bawah, yang sudah berputar menunjuk ke samping.
+const facing = (from, q, a, part) => {
+  const [lead, trail] = [`${part}Lead`, `${part}Trail`];
+  const wide = q[lead][0] - q[trail][0], deep = q[lead][2] - q[trail][2];
+  const long = (Math.hypot(wide, deep) || 1) * Math.sign(a[lead][0] - a[trail][0]); // Address: selalu menghadap bola
+  return [{ line: [from, shift(from, (-deep / long) * 0.8, (wide / long) * 0.55)], role: "now", arrow: true }, dot(from)];
+};
+
 const MARKS = {
   // Punggung dibanding garis tegak.
   tegak: (q) => [upright(q.hip, 1.25, 0), spine(q)],
@@ -229,7 +238,14 @@ const MARKS = {
     line(shift(a.head, -0.85, -HEAD), shift(a.head, 0.85, -HEAD), "ref"), ring(q.head, "now"),
   ],
   // Garis tengah pinggul ke tengah bahu, dibanding garis tegak.
-  condongTop: (q) => [upright(q.hip, 1.25, 0), spine(q), dot(q.hip)],
+  condong: (q) => [upright(q.hip, 1.25, 0), spine(q), dot(q.hip)],
+  arahDada: (q, a) => facing(between(q.neck, q.hip, 0.3), q, a, "sh"),
+  arahPinggul: (q, a) => facing(q.hip, q, a, "hip"),
+  // Tangan dilihat dari tengah kedua bahu: sudah melewati kepala, atau belum setinggi bahu.
+  lewatKepala: (q) => [upright(q.neck, 0.95, 0), line(q.neck, q.wrLead, "now"), dot(q.wrLead)],
+  setinggiBahu: (q, a) => [
+    line(q.neck, shift(q.neck, Math.sign(a.shTrail[0] - a.shLead[0]) * 1.1, 0), "ref"), line(q.neck, q.wrLead, "now"), dot(q.wrLead),
+  ],
   // Pinggul dibanding tempatnya saat Address.
   pinggul: (q, a) => [upright(a.hip, 0.55, 0.55), line([a.hip[0], q.hip[1]], q.hip, "now"), dot(q.hip)],
   // Pinggul depan dibanding kaki depan.
@@ -265,12 +281,24 @@ const DASHED = {
   jalurNaik: "garis lurus dari Address ke Top",
   kepala: "tempat kepala saat Address",
   tinggiKepala: "tinggi kepala saat Address",
-  condongTop: "garis tegak",
+  condong: "garis tegak",
+  lewatKepala: "garis tegak di atas leher",
+  setinggiBahu: "setinggi bahu",
   pinggul: "tempat pinggul saat Address",
   kakiDepan: "garis tegak di atas kaki {depan}",
   berdiri: "garis tegak di atas kaki {depan}",
   seimbang: "garis tegak di atas kaki {depan}",
 };
+
+// Arti panahnya.
+const ARROWS = { arahDada: "arah dadamu", arahPinggul: "arah gesper ikat pinggangmu" };
+
+// Kepala panah di ujung sebuah garis: tiga titik, dengan ujungnya di tengah.
+function arrowHead(from, to) {
+  const way = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  const back = (turn) => [to[0] - 9 * Math.cos(way + turn), to[1] - 9 * Math.sin(way + turn)];
+  return [back(0.55), to, back(-0.55)];
+}
 
 function drawMarks(marks, verdict) {
   const stroke = (d, role) => {
@@ -292,7 +320,8 @@ function drawMarks(marks, verdict) {
       return stroke(`M${f}Q${p} ${t}`, mark.role);
     }
     if (mark.ring) return stroke(capsule(at(mark.ring), HEAD * UNIT, at(mark.ring), HEAD * UNIT), mark.role);
-    return stroke(`M${mark.line.map((point) => at(point).map(n1).join(" ")).join("L")}`, mark.role);
+    const ends = mark.line.map(at), path = (points) => `M${points.map((point) => point.map(n1).join(" ")).join("L")}`;
+    return stroke(path(ends) + (mark.arrow ? path(arrowHead(...ends)) : ""), mark.role);
   }).join("");
 }
 
@@ -408,9 +437,11 @@ export function reasonPanel(fault, { view, lead, found = [], metrics = [], onJum
     }
     causes.append(item);
   }
+  const meaning = [["Putus-putus", DASHED[picture.mark]], ["Panah", ARROWS[picture.mark]]]
+    .filter(([, text]) => text).map(([sign, text]) => ` ${sign} = ${fillSides(text, lead)}.`).join("");
   return [
     picturePair(picture, lead === "kanan"),
-    make("p", "pair-note", VIEW_NOTES[picture.view] + (DASHED[picture.mark] ? ` Putus-putus = ${fillSides(DASHED[picture.mark], lead)}.` : "")),
+    make("p", "pair-note", VIEW_NOTES[picture.view] + meaning),
     make("h3", "", "Yang sering terjadi pada bola"), make("p", "reason-effect", fault.effect),
     make("h3", "", "Kemungkinan penyebabnya"), causes,
   ];

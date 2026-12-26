@@ -2,7 +2,7 @@
 //
 // Bawaannya mati. Halaman depan baru mengunduh dan menyalakannya kalau pengunjung menekan tombol suara, lalu
 // pilihannya diingat. Semua bunyinya dibuat di HP (Web Audio), tanpa berkas suara.
-import { dayKey, loadPlay } from "./play.js?v=36";
+import { dayKey, loadPlay } from "./play.js?v=38";
 
 // Layar lain (Jadi pelatih, Adu swing) memakai bunyi yang sama, tapi hanya kalau pengunjung sudah menyalakannya di
 // layar awal. Panggil langsung dari sebuah ketukan. null = tetap diam.
@@ -66,6 +66,9 @@ export function playSound() {
     wake() { if (ctx.state !== "running") ctx.resume().catch(() => {}); },
     sleep() { if (ctx.state === "running") ctx.suspend().catch(() => {}); },
     awake: () => ctx.state === "running",
+    close() { ctx.close().catch(() => {}); },
+    // Nada-nada kecil, untuk layar rekam: [kapan, nadanya, lamanya, kerasnya], dalam detik dan Hertz.
+    notes(list) { for (const [wait, pitch, long, loud] of list) tone(ctx.currentTime + wait, pitch, pitch, long, loud); },
     down(long) { wind(ctx.currentTime, 300, 1900, long + 0.05, 0.32, long * 0.85, 1.1); },
     hit() {
       const at = ctx.currentTime;

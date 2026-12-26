@@ -5,9 +5,9 @@
 // tidak: isinya hanya 7–9 frame, dan merapikannya malah memotong tikungannya.
 //
 // Jalur ini hanya untuk DILIHAT. Angka penilaiannya dihitung sendiri oleh measure.js.
-import { L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, moveShapes } from "./util.js?v=36";
-import { mid, dist, poseNear, gripAt, steadyPath } from "./measure.js?v=36";
-import { trail, ticks } from "./guide-shapes.js?v=36";
+import { L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, moveShapes } from "./util.js?v=38";
+import { mid, dist, poseNear, gripAt, steadyPath } from "./measure.js?v=38";
+import { trail, ticks } from "./guide-shapes.js?v=38";
 
 const LEAD_IN = 8;  // frame sebelum Address yang ikut dirapikan, supaya awal jalurnya juga tepat
 const STILL = 0.1;  // sejauh ini dari tempatnya saat Address, tangannya masih dianggap belum pergi
@@ -106,6 +106,7 @@ export function refineTempoTrail(entry) {
     if (shape.type !== "trail" && shape.type !== "ticks") continue;
     const [from, to] = parts[shape.role];
     const points = shape.type === "ticks" ? path.points.slice(from, to + 1) : path.curve.slice(from * FINE, to * FINE + 1);
+    shape.frames = [address + from, address + to];
     shape.points = points.map(([x, y]) => [x + shift.x, y + shift.y]);
   }
 }

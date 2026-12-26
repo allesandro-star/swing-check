@@ -4,7 +4,7 @@
 // dihitung dari tanggalnya, jadi tidak perlu server. Tiga bola, yang terdekat yang dihitung. Sesudah itu
 // boleh lanjut ke lubang bebas, sebanyak yang dimau.
 // Angka di sini jarak bola ke lubang. Itu bukan skor swing, dan tidak pernah masuk ke Riwayat.
-import { aimAt, fly, inside } from "./ball-flight.js?v=36";
+import { aimAt, fly, inside } from "./ball-flight.js?v=38";
 
 export const BALLS = 3;
 export const PLAY_KEY = "swing-check-lubang";

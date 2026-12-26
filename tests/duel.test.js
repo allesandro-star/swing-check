@@ -74,7 +74,7 @@ const readings = (video) => READINGS[video][1][0][3].map((_, k) => reading(READI
 
 export default async function run(h, fresh) {
   const { test, expectEqual, expectNear } = h;
-  const { playDuel, bestOfEach, brief, reachOf, rollAt, stopsAt, CLEAR, thumbReach, thumbRound, thumbText, TO_TOP } =
+  const { playDuel, tieWords, bestOfEach, brief, reachOf, rollAt, stopsAt, CLEAR, thumbReach, thumbRound, thumbText, TO_TOP } =
     await import("../duel.js" + fresh);
   const { scoreFromCut, GOOD_SCORE } = await import("../score.js" + fresh);
   const { filmFrames, filmPart, makeFilm } = await import("../duel-film.js" + fresh);
@@ -151,6 +151,9 @@ export default async function run(h, fresh) {
     expectEqual("sedikit di atas batas", playDuel(full({ [HEAD]: at + 1 }), full()).winner, null);
     expectEqual("tepat di batas", playDuel(full({ [HEAD]: at }), full()).winner, 1);
     expectEqual("dua-duanya kurang, sama besar", playDuel(full({ [HEAD]: 30 }), full({ [HEAD]: 40 })).winner, null);
+    // Kata di ronde seri itu: yang dua-duanya jauh dari bagus tidak disebut "sama kuat".
+    const says = (a, b) => tieWords(playDuel(full({ [HEAD]: a }), full({ [HEAD]: b })).rounds.find(({ shown }) => shown.metrics.some(({ name }) => name === HEAD)));
+    expectEqual("katanya", [[100, 95], [75, 90], [30, 40]].map(([a, b]) => says(a, b)).join(" | "), "Dua-duanya bagus! | Beda tipis, sama kuat | Dua-duanya belum pas");
   });
 
   // Satu ronde dengan hasil ukur yang ditulis sendiri

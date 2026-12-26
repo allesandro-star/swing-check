@@ -11,7 +11,7 @@
 //
 // Satuannya panjang badan (pangkal leher sampai tengah pinggul = 1, kira-kira setengah meter).
 //   x = ke kanan gambar      y = ke bawah, 0 = tanah      z = menjauhi kamera
-import { median } from "./util.js?v=36";
+import { median } from "./util.js?v=38";
 
 // Nama titik → nomornya di kerangka AI. L = sisi kiri badannya, R = kanan. Namanya sama dengan di golfer.js.
 export const POINTS = {

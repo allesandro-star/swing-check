@@ -4,12 +4,16 @@
 // `pose` di sini x-nya sudah dikali aspect (lebar / tinggi video), jadi x dan y satuannya sama.
 import {
   median, NOSE, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=36";
+} from "./util.js?v=38";
+import { PER_SHOULDERS, PER_HIPS } from "./angle.js?v=38";
 
 // ARTI SEBUAH NILAI, sama di seluruh aplikasi: GOOD_SCORE ke atas "Sudah bagus", di bawah WORK_SCORE
 // "Perlu dilatih", dan di antaranya "Hampir".
 export const GOOD_SCORE = 85;
 export const WORK_SCORE = 70;
+// Sampai sekian frame sesudah Impact membukanya pinggul masih dinilai (checks-hips.js), jadi sampai di sana juga dibaca
+// dua kali (analysis.js). Dibaca sekali saja, ayunan yang sama bisa mendapat 32, dan 100 kalau videonya dicerminkan.
+export const HIPS_UNTIL = 6;
 
 // 100 kalau di dalam [idealLow, idealHigh]; turun lurus ke 0 di zeroLow / zeroHigh, dan terus ke
 // BAWAH 0 di luarnya. Angka di bawah 0 dipakai untuk mengukur kemajuan: kesalahan yang berkurang
@@ -49,7 +53,7 @@ export function detectHanded(poses, phases, aspect) {
   const top = poseNear(poses, phases.top, aspect);
   if (!address || !top) return { handed: "kanan", sure: false };
   const torso = dist(mid(address[L_SHOULDER], address[R_SHOULDER]), mid(address[L_HIP], address[R_HIP]));
-  return guessHanded(address, top, torso);
+  return guessHanded(address, top, torso, farthestAside(poses, phases, aspect));
 }
 
 // Sisi pegolf menurut semua video satu sesi: null kalau tidak ada yang yakin, atau kalau
@@ -70,6 +74,9 @@ export function sessionHanded(guesses) {
 //      Bagus dari DEPAN/BELAKANG: saat Address kedua bahu tampak berjauhan kiri-kanan.
 //      (Dari samping cara ini menyesatkan, karena di gambar tangan bergeser ke belakang
 //      badan, bukan ke kiri atau kanan badan.)
+//      Kalau bahunya tampak benar-benar lebar, yang dipakai tempat TERJAUH tangannya di sepanjang backswing (`aside`),
+//      bukan tempatnya saat Top: di Top tangan sering sudah kembali ke tengah, di atas kepala. Di 1049 pegolf buatan
+//      yang difilmkan dari depan cara ini tidak pernah salah atau ragu. Yang lama 3 kali salah dan 7 kali ragu.
 // Kita pakai cara yang bahunya tampak paling lebar di gambar. Hasil positif = pegolf kanan.
 //
 // Bukti kedua, dijumlahkan: saat Top bahu DEPAN lebih rendah, karena bahu berputar mengelilingi
@@ -79,30 +86,40 @@ export function sessionHanded(guesses) {
 //
 // Kalau buktinya lemah, sisinya tetap menurut buktinya, dengan sure = false (aplikasinya lalu meminta
 // pengguna memilih sendiri). Jangan diganti "selalu kanan": pegolf kidal lalu hampir selalu salah dibaca.
-export function guessHanded(address, top, torso) {
+const WIDE_OPEN = 0.5; // bahu tampak selebar ini (bagian dari panjang badan): pemainnya menghadap kamera, atau membelakanginya
+export function guessHanded(address, top, torso, aside = null) {
   if (!(torso > 0)) return { handed: "kanan", sure: false };
   const handsA = mid(address[L_WRIST], address[R_WRIST]);
   const handsT = mid(top[L_WRIST], top[R_WRIST]);
   const widthAtTop = dist(top[L_SHOULDER], top[R_SHOULDER]);
   const widthAtAddress = Math.abs(address[R_SHOULDER].x - address[L_SHOULDER].x);
+  const towardRight = Math.sign(address[R_SHOULDER].x - address[L_SHOULDER].x);
 
   let evidence;
-  if (widthAtTop >= widthAtAddress) {
+  if (aside && widthAtAddress > WIDE_OPEN * torso) {
+    evidence = (aside * towardRight) / torso;                                                 // cara B, sepanjang backswing
+  } else if (widthAtTop >= widthAtAddress) {
     evidence = (dist(handsT, top[L_SHOULDER]) - dist(handsT, top[R_SHOULDER])) / torso;      // cara A
   } else {
-    const towardRight = Math.sign(address[R_SHOULDER].x - address[L_SHOULDER].x);
-    evidence = ((handsT.x - handsA.x) * towardRight) / torso;                                 // cara B
+    evidence = ((handsT.x - handsA.x) * towardRight) / torso;                                 // cara B, saat Top
   }
   evidence += (top[L_SHOULDER].y - top[R_SHOULDER].y) / torso;                                // bahu depan lebih rendah
   return { handed: evidence < 0 ? "kidal" : "kanan", sure: Math.abs(evidence) >= 0.15 };
 }
 
+// Tempat terjauh kedua tangan ke samping dari tengah bahu, dari Address sampai Top (+ = ke kanan gambar).
+export function farthestAside(poses, phases, aspect) {
+  const aside = (pose) => (mid(pose[L_WRIST], pose[R_WRIST]).x - mid(pose[L_SHOULDER], pose[R_SHOULDER]).x) * aspect;
+  return poses.slice(phases.address, phases.top + 1).filter(Boolean).map(aside)
+    .reduce((far, one) => (Math.abs(one) > Math.abs(far) ? one : far), 0);
+}
+
 // Arah target di gambar, dilihat dari depan atau belakang (+1 = kanan): sisi bahu DEPAN saat
 // Address. Dibaca dari ayunannya sendiri, bukan dari pilihan kanan/kidal pengguna, supaya video
 // yang tercermin (kamera selfie) tetap benar arahnya.
-export function targetSide(address, top, torso) {
+export function targetSide({ poses, phases, aspect, address, top, torso }) {
   const towardRight = Math.sign(address[R_SHOULDER].x - address[L_SHOULDER].x) || 1;
-  return guessHanded(address, top, torso).handed === "kidal" ? towardRight : -towardRight;
+  return guessHanded(address, top, torso, farthestAside(poses, phases, aspect)).handed === "kidal" ? towardRight : -towardRight;
 }
 
 // Sudut siku (180° = lengan lurus). null kalau lengan tidak terlihat jelas.
@@ -122,9 +139,9 @@ export function armAngle(pose, side) {
 //   Goyangannya (derajat, naik dan turun dijumlahkan): paling banyak 30 di semua bacaan video uji yang
 // benar, 56 sampai 107 waktu sikunya jelas-jelas salah tempat.
 const ELBOW_WOBBLE = 45;
-export function armBefore(poses, top, side, aspect) {
+export function armBefore(poses, top, side, aspect, slow = 1) {
   const found = [];
-  for (let i = top - 7; i <= top + 1; i++) {
+  for (let i = top - 7 * slow; i <= top + slow; i += slow) {
     if (!poses[i]) continue;
     const angle = armAngle(poses[i].map((p) => ({ ...p, x: p.x * aspect })), side);
     if (angle !== null) found.push({ angle, frame: i });
@@ -149,10 +166,10 @@ export function jointFlex(pose, [a, b, c]) {
 }
 
 // Sudut siku rata-rata (nilai tengah) di frame `from`..`to`, hanya kalau titik lengan jelas
-// (keyakinan ≥ 0,6) di minimal 3 frame dan angkanya tidak melompat-lompat lebih dari `spread` derajat.
+// (keyakinan ≥ 0,6) di minimal `least` frame dan angkanya tidak melompat-lompat lebih dari `spread` derajat.
 // Hasilnya { angle, frame }: `frame` = frame yang sudutnya paling dekat dengan nilai tengah
 // itu (dipakai garis bantu, supaya gambarnya cocok dengan angkanya).
-export function steadyArm(poses, from, to, side, aspect, spread = 40) {
+export function steadyArm(poses, from, to, side, aspect, spread = 40, least = 3) {
   const angles = [];
   const frames = [];
   for (let i = from; i <= to; i++) {
@@ -164,7 +181,7 @@ export function steadyArm(poses, from, to, side, aspect, spread = 40) {
     angles.push(angleAt(scaled[0], scaled[1], scaled[2]));
     frames.push(i);
   }
-  if (angles.length < 3) return null;
+  if (angles.length < least) return null;
   if (Math.max(...angles) - Math.min(...angles) > spread) return null;
   const angle = median(angles);
   // Frame yang sudutnya paling dekat dengan nilai tengah. Kalau beberapa frame sama dekatnya
@@ -177,38 +194,57 @@ export function steadyArm(poses, from, to, side, aspect, spread = 40) {
   return { angle, frame: frames[closest] };
 }
 
-// Berapa detik tangan diam di posisi Finish. null kalau video berakhir terlalu cepat untuk tahu.
-// Posisi Finish = nilai tengah 10 frame pertama. Tangan boleh bergerak sedikit (sepertiga
+// Berapa detik pegolfnya diam di posisi Finish. null kalau video berakhir terlalu cepat untuk tahu.
+// Posisi Finish = nilai tengah 10 frame pertama. Yang dilihat TANGANNYA: boleh bergerak sedikit (sepertiga
 // panjang badan), dan gangguan 1–2 frame diabaikan.
-// Hasilnya { seconds, anchor, tolerance, last }: selain lamanya, juga posisi Finish itu,
-// batas geraknya, dan frame terakhir tangan masih diam (ketiganya dipakai garis bantu).
+// TANGAN TERSEMBUNYI. Di Finish satu tangan sering di balik kepala. AI lalu menebak letaknya, dan titik tengahnya
+// melompat padahal orangnya diam. (Di lima dari sebelas video dari depan, pegolf yang diam 1,1 sampai 2,3 detik
+// terbaca hanya 0,2 sampai 0,6 detik.) Itu dikenali dari kedua pergelangannya: keduanya memegang satu stik, jadi
+// tidak mungkin berjauhan. Di frame seperti itu ia juga dianggap diam kalau BADANNYA diam: kepala, di antara
+// kedua telinga, dan pinggulnya. (Begitu juga kalau sejak awal tangannya tidak terbaca: tempatnya tidak diketahui.)
+// Hasilnya { seconds, by, anchor, tolerance, last, apart }: selain lamanya, juga tempat tangannya di Finish itu
+// (`by` = "tangan") atau kepalanya, kalau tangannya tidak terbaca (`by` = "kepala"), batas geraknya, frame terakhir
+// ia masih diam, dan jarak kedua pergelangan yang masih masuk akal (semuanya dipakai garis bantu).
+const GRIP_APART = 0.3; // kedua pergelangan paling jauh sekian panjang badan (11 sampai 14 cm)
+const CLEAR_GRIPS = 3;  // sekian dari 10 frame pertama harus begitu, supaya tempat tangannya diketahui
+const HEAD_QUIET = 0.2; // kepala boleh bergerak seperlima panjang badan, ...
+const HIPS_QUIET = 0.15; // ... dan pinggul sedikit lebih sedikit
 export function finishHold(poses, finish, torso, aspect, fps) {
-  const handAt = (i) => poses[i] && {
-    x: ((poses[i][L_WRIST].x + poses[i][R_WRIST].x) / 2) * aspect,
-    y: (poses[i][L_WRIST].y + poses[i][R_WRIST].y) / 2,
-  };
-  const first = [];
-  for (let i = finish; i < Math.min(poses.length, finish + 10); i++) if (handAt(i)) first.push(handAt(i));
+  const between = (pose, a, b) => ({ x: ((pose[a].x + pose[b].x) / 2) * aspect, y: (pose[a].y + pose[b].y) / 2 });
+  const middle = (spots) => ({ x: median(spots.map((p) => p.x)), y: median(spots.map((p) => p.y)) });
+  const within = (share, least = 0.02) => Math.max(least, torso * share); // orangnya kecil di gambar: `least`
+  const apart = within(GRIP_APART, 0.03), reach = within(0.35, 0.03);
+  const grip = (pose) => between(pose, L_WRIST, R_WRIST);
+  const hidden = (pose) => Math.hypot((pose[L_WRIST].x - pose[R_WRIST].x) * aspect, pose[L_WRIST].y - pose[R_WRIST].y) > apart;
+  const head = (pose) => (pose[L_EAR] && pose[R_EAR] ? between(pose, L_EAR, R_EAR) : between(pose, NOSE, NOSE));
+  const hips = (pose) => between(pose, L_HIP, R_HIP);
+
+  const first = poses.slice(finish, finish + 10).filter(Boolean);
   if (!first.length) return null;
-  const anchor = { x: median(first.map((h) => h.x)), y: median(first.map((h) => h.y)) };
-  const tolerance = Math.max(0.03, torso * 0.35);
+  const clear = first.filter((pose) => !hidden(pose)), seen = clear.length >= CLEAR_GRIPS;
+  const hands = middle((seen ? clear : first).map(grip)), face = middle(first.map(head)), seat = middle(first.map(hips));
+  const quiet = (pose) => dist(grip(pose), hands) <= reach || ((hidden(pose) || !seen)
+    && dist(head(pose), face) <= within(HEAD_QUIET) && dist(hips(pose), seat) <= within(HIPS_QUIET));
+
   let lastInside = finish;
-  let misses = 0; // berapa frame berturut-turut tangannya di luar lingkaran
+  let misses = 0; // berapa frame berturut-turut ia di luar batasnya
   let blank = 0;  // berapa frame berturut-turut orangnya tidak terbaca AI
   for (let i = finish + 1; i < poses.length && misses < 3 && blank <= fps / 2; i++) {
-    const h = handAt(i);
-    // Orangnya tidak terbaca di frame ini: kita tidak tahu tangannya bergerak atau tidak, jadi
+    // Orangnya tidak terbaca di frame ini: kita tidak tahu ia bergerak atau tidak, jadi
     // jangan dihitung bergerak. (Dulu dihitung: empat frame kosong saja memotong skor 13–21 poin.)
-    if (!h) { blank++; continue; }
+    if (!poses[i]) { blank++; continue; }
     blank = 0;
-    if (Math.hypot(h.x - anchor.x, h.y - anchor.y) <= tolerance) { lastInside = i; misses = 0; }
+    if (quiet(poses[i])) { lastInside = i; misses = 0; }
     else misses++;
   }
   const seconds = (lastInside - finish) / fps;
-  // Tangannya masih diam sampai videonya habis, atau sampai orangnya tidak terbaca lagi, padahal
+  // Ia masih diam sampai videonya habis, atau sampai orangnya tidak terbaca lagi, padahal
   // belum 1 detik: tidak bisa dinilai.
   if (misses < 3 && seconds < 1) return null;
-  return { seconds, anchor, tolerance, last: lastInside };
+  return {
+    seconds, last: lastInside, apart,
+    ...(seen ? { by: "tangan", anchor: hands, tolerance: reach } : { by: "kepala", anchor: face, tolerance: within(HEAD_QUIET) }),
+  };
 }
 
 // JALUR YANG DIRAPIKAN. Saat tangan bergerak cepat di depan badan, AI sering menaruh titiknya di
@@ -351,6 +387,39 @@ export function sideLean(pose, toward) {
   const hip = mid(pose[L_HIP], pose[R_HIP]);
   return (Math.atan2((neck.x - hip.x) * toward, hip.y - neck.y) * 180) / Math.PI;
 }
+
+// ARAH SEBUAH GARIS TUBUH DILIHAT DARI ATAS, menurut letak titiknya di ruang (`space` dari analysis.js), misalnya garis
+// kedua kaki. Derajat: 0 = sejajar gambarnya, + = ujung `lead` (sisi target) lebih jauh dari kamera daripada `rear`.
+// Rata-rata dari frame `from` sampai `to`. null = letak di ruangnya tidak ada.
+export function seenFromAbove(space, from, to, lead, rear, toTarget) {
+  const angles = (space ?? []).slice(Math.max(0, from), to + 1).filter(Boolean).map((points) => (
+    Math.atan2(points[lead].z - points[rear].z, (points[lead].x - points[rear].x) * toTarget) * 180) / Math.PI);
+  return angles.length ? angles.reduce((sum, angle) => sum + angle, 0) / angles.length : null;
+}
+
+// DI SEBELAH MANA HP-NYA BERDIRI. Derajat: 0 = tepat di depan pemainnya, + = bergeser ke sisi target. HP yang serong
+// mengubah apa yang tampak: punggung yang membungkuk terlihat condong, dan pinggul yang membuka terlihat lebih lebar.
+//   Terbaca di dua tempat, lalu dirata-ratakan, karena masing-masing bisa tertipu:
+//   1. bahu dan pinggul yang satu lebih dekat ke kamera (z titiknya): tertipu bahu yang memang tidak sejajar target;
+//   2. garis kedua kaki dilihat dari atas (`space`): tertipu telapak kaki yang salah terbaca.
+// Angka-angkanya dicocokkan dengan 310 pegolf buatan yang letak HP-nya diketahui: dua dari tiga meleset kurang dari 5°,
+// dan hampir semuanya kurang dari 11°. null = dua-duanya tidak terbaca.
+export function phoneSide({ poses, phases, space, address, shoulderWidth, aspect }, toTarget) {
+  const sides = (left, right) => ((address[left].x - address[right].x) * toTarget > 0 ? [left, right] : [right, left]);
+  const before = poses.slice(Math.max(0, phases.address - 12), phases.address + 1).filter(Boolean);
+  const deeper = (left, right) => {
+    const [lead, rear] = sides(left, right);
+    return median(before.map((pose) => ((pose[lead].z - pose[rear].z) * aspect) / shoulderWidth));
+  };
+  const feet = seenFromAbove(space, phases.address - 15, phases.address + 2, ...sides(L_ANKLE, R_ANKLE), toTarget);
+  const found = [
+    1 - PER_SHOULDERS * deeper(L_SHOULDER, R_SHOULDER) - PER_HIPS * deeper(L_HIP, R_HIP), feet === null ? null : -(feet + 1.3) / 0.59,
+  ].filter(Number.isFinite);
+  return found.length ? found.reduce((sum, one) => sum + one, 0) / found.length : null;
+}
+// Beberapa batas ikut bergeser dengan letak HP-nya. Sampai 4° ia masih dianggap tepat di depan, karena phoneSide sendiri
+// bisa meleset sebanyak itu. `beyond(phone)` = lebihnya ke sisi target, `beyond(-phone)` = lebihnya ke sisi yang lain.
+export const beyond = (phone) => Math.max(0, phone - 4);
 
 // SEBERAPA JAUH BADAN BERPUTAR sesudah bola terpukul, dilihat dari depan: lebar bahu dan pinggul
 // yang tampak, dibanding saat Address. 1 = masih menghadap kamera, 0 = menghadap target, di bawah

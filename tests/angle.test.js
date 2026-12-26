@@ -7,19 +7,20 @@ export default async function run(h, fresh) {
 
   // Orang yang berdiri diam, diputar `degrees` derajat dari posisi menghadap kamera (0 = depan,
   // 90 = samping, 180 = belakang). Lebar bahunya 0,75 kali panjang badan, sama dengan patokan di
-  // angle.js. `near` = sisi badan yang lebih dekat ke kamera; `leg` = panjang kaki dibanding badan.
-  function standing(degrees, { near = "kanan", leg = 1.6, frames = 20 } = {}) {
+  // angle.js. `near` = sisi badan yang lebih dekat ke kamera; `leg` = panjang kaki dibanding badan;
+  // `wide` = lebar bahunya dibanding patokan itu. Kedalaman (z) dilebih-lebihkan 4,5 kali, seperti yang dilakukan AI.
+  function standing(degrees, { near = "kanan", leg = 1.6, frames = 20, wide = 1 } = {}) {
     const turn = (degrees * Math.PI) / 180;
     const torso = 0.2;
-    const half = (0.75 * torso * Math.cos(turn)) / 2;     // menghadap kamera: bahu kiri di kanan gambar
-    const depth = 0.1 * Math.sin(turn) * (near === "kanan" ? 1 : -1); // z kecil = dekat ke kamera
+    const half = (0.75 * torso * Math.cos(turn) * wide) / 2; // menghadap kamera: bahu kiri di kanan gambar
+    const depth = 0.34 * Math.sin(turn) * (near === "kanan" ? 1 : -1); // z kecil = dekat ke kamera
     const pose = [];
     const set = (id, x, y, z = 0) => { pose[id] = { x, y, z, visibility: 1 }; };
     set(0, 0.5, 0.2, -0.1 * Math.cos(turn));              // hidung: di depan bahu kalau menghadap kamera
     set(11, 0.5 + half, 0.3, depth);
     set(12, 0.5 - half, 0.3, -depth);
-    set(23, 0.5 + half * 0.6, 0.3 + torso);
-    set(24, 0.5 - half * 0.6, 0.3 + torso);
+    set(23, 0.5 + half * 0.6, 0.3 + torso, depth * 0.58);
+    set(24, 0.5 - half * 0.6, 0.3 + torso, -depth * 0.58);
     set(27, 0.5, 0.3 + torso + torso * leg);
     set(28, 0.5, 0.3 + torso + torso * leg);
     return Array(frames).fill(pose);
@@ -45,6 +46,17 @@ export default async function run(h, fresh) {
       155: "belakang", 180: "belakang",
     };
     for (const degrees in want) expectEqual(`${degrees}°`, angleAt(Number(degrees)), want[degrees]);
+  });
+
+  test("Sudut kamera: bahu yang sempit atau lebar tidak mengubah depan menjadi serong, atau sebaliknya", () => {
+    const seen = (degrees, wide) => detectCameraAngle(standing(degrees, { wide }), 1, null).angle;
+    expectEqual("dari depan, bahunya sempit", seen(5, 0.8), "depan");
+    expectEqual("dari depan, bahunya sangat sempit", seen(5, 0.7), "depan");
+    expectEqual("dari serong 35°, bahunya lebar", seen(35, 1.2), "serong-depan");
+    expectEqual("dari serong 45°, bahunya lebar", seen(45, 1.4), "serong-depan");
+    // Tanpa kedalaman yang terbaca, lebar bahunya yang menentukan.
+    const flat = standing(5, { wide: 0.8 }).map((pose) => pose.map(({ x, y, visibility }) => ({ x, y, visibility })));
+    expectEqual("tanpa kedalaman", detectCameraAngle(flat, 1, null).angle, "serong-depan");
   });
 
   test("Sudut kamera: sisi yang dekat ke kamera dan video dari atas", () => {

@@ -86,10 +86,10 @@ export default async function run(h, fresh) {
     expectNear("gerak kamera dikurangkan", shifted.shapes[0].a[0], (0.4 - 0.1 - 0.3) / 0.43, 0.0001);
   });
 
-  test("Foto bukti: di foto Address hanya pembanding yang memang dari Address yang digambar", () => {
-    const only = (g) => E.guideOnPhoto(g, frame, 1, { onlyReference: true }).shapes.map((s) => s.type).join();
-    expectEqual("pembanding dari Address, tanpa tulisannya", only(guide), "circle");
-    expectEqual("pembanding lain", only({ ...guide, legend: [["ref", "garis mendatar"]] }), "");
+  test("Foto bukti: pembanding yang memang dari Address dikenali", () => {
+    const fromAddress = (g) => E.guideOnPhoto(g, frame, 1).fromAddress;
+    expectEqual("posisi pinggul saat Address", fromAddress(guide), true);
+    expectEqual("pembanding lain", fromAddress({ ...guide, legend: [["ref", "garis mendatar"]] }), false);
   });
 
   // Swing dari samping, dengan siluet badan di dua momen. Bolanya di kiri, dan bokongnya maju dari
@@ -123,7 +123,7 @@ export default async function run(h, fresh) {
     return `${count} garis bantu`;
   });
 
-  test("Foto bukti: siluet saat Address digambar di kedua foto, di tempat badannya", () => {
+  test("Foto bukti: siluet saat Address digambar di tempat badannya", () => {
     const { guide: hips } = sideScore.metrics.find((m) => m.name === "Pinggul tidak maju ke bola");
     // Letak titik (x, y) dari videonya di dalam foto.
     const inPhoto = ([x, y]) => [(x - sideWin.left) / sideWin.width, (y - sideWin.top) / sideWin.height];
@@ -136,17 +136,13 @@ export default async function run(h, fresh) {
         expectNear(`${what}: titik ${i}, tegak`, shape.points[i][1], py, 0.001);
       });
     };
-    // Foto Address: hanya pembandingnya (siluet dan dinding), tanpa yang dinilai dan tanpa angkanya.
-    const address = E.guideOnPhoto(hips, sideWin, 1, { onlyReference: true });
-    expectEqual("di foto Address", address.shapes.map((s) => s.type).join(), "outline,line");
-    check("foto Address", address);
+    check("kameranya diam", E.guideOnPhoto(hips, sideWin, 1));
     // Kalau kameranya bergeser 0,05 di antara kedua foto, siluetnya ikut bergeser sejauh itu.
     check("foto momennya", E.guideOnPhoto(hips, sideWin, 1, { from: { x: 0, y: 0 }, to: { x: 0.05, y: 0 } }), 0.05);
   });
 
-  // Selama analisis, gambar yang dibaca AI digambar bersama kerangkanya. Safari mengabaikan perintah
-  // "gambar DI BAWAH yang sudah ada" untuk video, jadi yang dites urutannya: gambarnya dulu.
-  test("Kerangka: gambarnya di bawah, kerangkanya di atasnya, dan yang lama terhapus", () => {
+  // Kerangkanya digambar di kanvas sendiri di atas videonya, jadi yang lama harus terhapus dan sisanya bening.
+  test("Kerangka: yang lama terhapus, dan di luar badannya tembus pandang", () => {
     const sheet = (paint) => {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 60;
@@ -160,13 +156,11 @@ export default async function run(h, fresh) {
     pose[11] = { x: 0.2, y: 0.5 }; // garis bahu, mendatar di tengah gambar
     pose[12] = { x: 0.8, y: 0.5 };
     const target = sheet("blue");
-    drawSkeleton(pose, target, { picture: sheet("red") });
-    expectEqual("di luar badan", color(target, 30, 5), "255,0,0,255");
-    if (color(target, 30, 30) === "255,0,0,255") throw new Error("kerangkanya tertutup gambarnya");
     drawSkeleton(pose, target);
-    expectEqual("tanpa gambar: tembus pandang", color(target, 30, 5), "0,0,0,0");
-    drawSkeleton(null, target, { picture: sheet("red") });
-    expectEqual("tidak ada orang: gambarnya saja", color(target, 30, 30), "255,0,0,255");
+    expectEqual("di luar badan", color(target, 30, 5), "0,0,0,0");
+    if (color(target, 30, 30) === "0,0,0,0") throw new Error("kerangkanya tidak tergambar");
+    drawSkeleton(null, target);
+    expectEqual("tidak ada orang: kosong", color(target, 30, 30), "0,0,0,0");
   });
 
   test("Foto bukti: kerangka di antara dua frame", () => {

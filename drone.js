@@ -2,8 +2,8 @@
 //
 // Satu sudut pandang = { x, y, z (meter), pan, tilt (radian), middle (piksel) }, sesuai `aim` di
 // hole-view.js. File ini menghitung sudut pandangnya; perpindahannya dari satu ke yang lain diatur hero.js.
-import { flagHeight } from "./hole-view.js?v=36";
-import { clamp, mix, ease } from "./util.js?v=36";
+import { flagHeight } from "./hole-view.js?v=38";
+import { clamp, mix, ease } from "./util.js?v=38";
 
 const SHORT = 18; // bola yang berhenti sejauh ini (meter) di depan lubang tidak dilihat dari atas green
 const EDGE = 34;  // selama terbang, bolanya paling sedikit sekian piksel dari tepi atas gambar

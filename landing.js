@@ -22,7 +22,7 @@
 // karena jaraknya berubah-ubah. Yang selalu benar: gambar yang bisa DISALIN dari videonya sewaktu dikabarkan
 // memang gambar yang dikabarkan itu. Jadi yang terlihat salinannya, di kanvas tepat di atas videonya, dan
 // kerangkanya digambar pada saat yang sama. Keduanya sampai di layar bersama-sama.
-import { pictureClock } from "./util.js?v=36";
+import { pictureClock } from "./util.js?v=38";
 
 const LATE_MS = 60;         // gambar yang masih di jalan ditunggu paling lama selama ini
 const CHECK_MS = 200;       // gambarnya jelas salah? Sesudah selama ini videonya dibangunkan

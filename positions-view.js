@@ -18,14 +18,14 @@
 // Gambarnya hanya ada di memori, sampai analisis berikutnya dimulai atau halamannya ditutup.
 // Tidak ikut disimpan di riwayat, dan tidak dikirim ke mana pun.
 
-import { POSITIONS } from "./positions.js?v=36";
-import { playerWindow } from "./compare-view.js?v=36";
-import { severity, MARKS } from "./story.js?v=36";
-import { MOMENTS, figurePoints, lookAt } from "./figure.js?v=36";
-import { UNIT } from "./faults-view.js?v=36";
-import { prepareFilm, sceneAt } from "./drill-moves.js?v=36";
-import { drawMoment } from "./drill-props.js?v=36";
-import { make, scrolling, calmMotion, clamp, ease, mix } from "./util.js?v=36";
+import { POSITIONS } from "./positions.js?v=38";
+import { playerWindow } from "./compare-view.js?v=38";
+import { severity, MARKS } from "./story.js?v=38";
+import { MOMENTS, figurePoints, lookAt } from "./figure.js?v=38";
+import { UNIT } from "./faults-view.js?v=38";
+import { prepareFilm, sceneAt } from "./drill-moves.js?v=38";
+import { drawMoment } from "./drill-props.js?v=38";
+import { make, scrolling, calmMotion, clamp, ease, mix } from "./util.js?v=38";
 
 const SHAPE = 3 / 4; // bentuk setiap gambar: lebar ÷ tinggi
 const WIDTH = 240;   // lebar gambar dalam piksel (di layar HP yang tajam: ±75 titik × 3)
@@ -114,7 +114,11 @@ const IN_STEP = "Berayun seirama denganmu.";
 const NO_MARK = "Tidak ada penilaian di sini. Bandingkan dengan contohnya.";
 
 // Nama untuk tombol penilaian, tanpa "saat Top" di belakangnya: momennya sudah terlihat dari gambarnya.
-const chipName = (metric) => metric.title.replace(/ (saat|sampai) (Address|Top|Impact|Finish)$/, "");
+const MOMENT = / (saat|sampai|sebelum|sesudah) (Address|Takeaway|setengah backswing|setengah downswing|Top|Impact|Finish|naik|turun)$/;
+const chipName = (metric) => metric.title.replace(MOMENT, "");
+// Sebanyak ini penilaian selalu tampil di bawah gambarnya, yang paling penting dulu, ditambah semua yang belum bagus.
+// Sisanya, yang semuanya bagus, menunggu di balik satu tombol. Saat Top saja ada tujuh penilaian.
+const FIRST = 3;
 
 // Buat deretannya di dalam `root`, dan di dalam `info`: pegolf contoh, keterangan, dan penilaian di
 // momen yang dibuka. `stageRoom` = pembungkus videonya, tempat pegolf contohnya kalau videonya tegak.
@@ -207,19 +211,34 @@ export function positionStrip(root, info, stageRoom, { onPick, onMetric }) {
   const textFor = (k) => (beside() ? "" : about(k)) +
     (who && verdicts.length && !verdicts[k] ? `<span>${NO_MARK}</span>` : "");
 
-  // Penilaian di momen nomor `k`, satu tombol untuk setiap penilaian. `picked` = yang garisnya
-  // sedang tampil di video.
-  const chipsFor = (k, picked) => (verdicts[k]?.metrics ?? []).map((metric) => {
-    const state = severity(metric.score);
-    const chip = make("button");
-    chip.type = "button";
-    chip.append(make("span", `check ${state}`, MARKS[state][0]), chipName(metric));
-    chip.setAttribute("aria-pressed", metric === picked);
-    chip.addEventListener("click", () => onMetric(metric));
-    return chip;
-  });
-  function fillList(k, picked) {
-    list.replaceChildren(...(open ? chipsFor(k, picked) : []));
+  // Penilaian di momen nomor `k`, satu tombol untuk setiap penilaian. `picked` = yang garisnya sedang tampil di
+  // video. `whole` = semuanya, juga yang bagus.
+  function chipsFor(k, picked, whole = false) {
+    const metrics = verdicts[k]?.metrics ?? [];
+    const first = Math.max(FIRST, metrics.filter(({ score }) => severity(score) !== "good").length);
+    const all = whole || metrics.length < first + 2 || metrics.indexOf(picked) >= first; // satu saja tidak disembunyikan
+    const chip = (state, text, onClick) => {
+      const button = make("button");
+      button.type = "button";
+      button.append(make("span", `check ${state}`, MARKS[state][0]), text);
+      button.addEventListener("click", onClick);
+      return button;
+    };
+    const chips = (all ? metrics : metrics.slice(0, first)).map((metric) => {
+      const button = chip(severity(metric.score), chipName(metric), () => onMetric(metric));
+      button.setAttribute("aria-pressed", metric === picked);
+      return button;
+    });
+    if (!all) {
+      chips.push(chip("good", `${metrics.length - first} lainnya bagus`, () => {
+        fillList(k, picked, true);
+        list.children[first].focus(); // tombol yang ditekan sudah tidak ada
+      }));
+    }
+    return chips;
+  }
+  function fillList(k, picked, whole) {
+    list.replaceChildren(...(open ? chipsFor(k, picked, whole) : []));
     list.hidden = !list.children.length;
   }
 

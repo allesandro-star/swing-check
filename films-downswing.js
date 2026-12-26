@@ -1,7 +1,7 @@
 // FILM LATIHAN untuk DOWNSWING dan IMPACT. Cara menulisnya dijelaskan di drill-moves.js. Langkah-
 // langkah latihannya ada di drills.js, dan filmnya harus memperlihatkan persis langkah itu.
 
-import { CROSSED, STICK_ACROSS, swing } from "./drill-moves.js?v=36";
+import { CROSSED, STICK_ACROSS, swing } from "./drill-moves.js?v=38";
 
 const TOGETHER = { stance: 1.25, footLead: [-0.62, 0, 0] }; // kaki depan masih rapat dengan kaki belakang
 // Berdiri tegak dan melihat lurus ke depan, belum membungkuk ke bola.
@@ -12,6 +12,11 @@ const UPRIGHT = {
 // Letak pinggul yang menjaga kepala tepat di tempatnya saat Address, kalau kedua tangannya menyilang.
 const HEAD_STILL = { top: { hip: [0.026, -0.142] }, half: { hip: [0.076, -0.156] }, impact: { hip: [0.203, -0.137] } };
 const LOOK_AHEAD = { nod: [18, 0], look: [6, 2.4, 1] }; // kepala ikut berputar dan melihat ke target
+
+// Berhenti di tempat bola: gespernya sudah menunjuk ke sisi target dan tumit belakangnya terangkat. Dan yang belum: pinggulnya
+// masih menghadap bola, dengan kedua tumit menapak.
+const OPEN = { hipTurn: -46, heel: 0.16 };
+const CLOSED = { hipTurn: 2, hip: [0.05, -0.17], heel: 0, lean: -7, shoulders: [-2, 18], knees: [20, 22] };
 
 // Ayunan pelan dengan bokong tetap di garis kursinya: dari sisi belakang (Top) pindah ke sisi depan
 // (Impact). Angka `hip` yang kedua membuat bokongnya tepat menyentuh garis itu.
@@ -57,7 +62,7 @@ export const DOWNSWING_FILMS = {
       { pose: "address", change: { ...TOGETHER, hip: [-0.31, -0.16] }, hold: 2, step: 1, say: "Berdiri dengan kedua kaki rapat" },
       { pose: "takeaway", change: { ...TOGETHER, hip: [-0.33, -0.16] }, move: 0.9 },
       { pose: "up", change: { stance: 1.25, footLead: [-0.4, 0.13, 0], hip: [-0.28, -0.16] }, move: 0.5 },
-      { pose: "top", change: { hip: [-0.05, -0.16] }, move: 0.5, hold: 0.25, step: 2, say: "Sebelum Top, langkahkan kaki {depan}" },
+      { pose: "top", change: { hip: [-0.05, -0.16] }, move: 0.5, hold: 0.25, step: 2, say: "Di Top, langkahkan kaki {depan}" },
       { pose: "half", move: 0.3 }, { pose: "impact", move: 0.2, step: 3, say: "Sesudah menapak, baru ayunkan turun" },
       { pose: "after", move: 0.14 }, { pose: "past", move: 0.3 }, { pose: "finish", move: 0.6, hold: 1.6 },
     ] },
@@ -68,6 +73,22 @@ export const DOWNSWING_FILMS = {
       { pose: "top", move: 1.5, hold: 0.4, step: 2, say: "Putar badan ke Top" },
       { pose: "half", change: { hip: [0.275, -0.17], hipTurn: 6 }, move: 1.2, hold: 1.2, step: 2, say: "Geser pinggul, sentuh pelan dindingnya" },
       { pose: "impact", change: { hip: [0.2, -0.18], hipTurn: -52 }, move: 1.1, hold: 1.8, step: 3, say: "Lalu putar pinggul ke belakang" },
+    ] },
+  ],
+  "pinggul-membuka": [
+    { view: "depan", props: ["sabuk", "tempatBola", "bendera"], keys: [
+      { pose: "address", hold: 0.6 },
+      { pose: "takeaway", move: 0.75 }, { pose: "up", move: 0.45 },
+      { pose: "top", move: 0.6, hold: 0.3, step: 1, say: "Naik tenang sampai Top" },
+      { pose: "half", move: 0.9 }, { pose: "low", move: 0.5 },
+      { pose: "impact", change: OPEN, move: 0.5, hold: 0.7, step: 2, say: "Turun pelan, berhenti di bola" },
+    ] },
+    { view: "depan", props: ["sabuk", "tempatBola", ["garis", "bola"], "gesper"], keys: [
+      { pose: "impact", change: OPEN, hold: 2.4, step: 3, say: "Gesper lewat, tumit {belakang} naik" },
+    ] },
+    { view: "depan", props: ["sabuk", "tempatBola", ["garis", "bola"], "gesper"], keys: [
+      { pose: "impact", change: CLOSED, hold: 1.1 },
+      { pose: "impact", change: OPEN, move: 1.3, hold: 1.6, step: 4, say: "Belum? Putar pinggul terus" },
     ] },
   ],
   "bahu-miring": [

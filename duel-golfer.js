@@ -1,8 +1,8 @@
 // PEGOLF KITA DI ADU SWING. Di pojok ia mengayun sendiri di tempat yang videonya belum dipilih, dan di adu jempol
 // ia mengayun untuk pemain yang tidak membawa video. Badannya digambar golfer.js, dari data di hero-data.js.
-import { golferPainter } from "./golfer.js?v=36";
-import { SWING } from "./hero-data.js?v=36";
-import { calmMotion, SAMPLES_PER_SECOND, ease } from "./util.js?v=36";
+import { golferPainter } from "./golfer.js?v=38";
+import { SWING } from "./hero-data.js?v=38";
+import { calmMotion, SAMPLES_PER_SECOND, ease } from "./util.js?v=38";
 
 const ROOM = 46;      // di bawah kakinya ada tombolnya
 const WAIT = 2;       // di pojok: berdiri sekian detik, ...

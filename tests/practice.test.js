@@ -18,7 +18,8 @@ export default async function run(h, fresh) {
   const P = await import("../practice.js" + fresh);
   const H = await import("../history.js" + fresh);
   const { SCORING_VERSION } = await import("../score.js" + fresh);
-  const { getDrill, DRILL_NAMES } = await import("../drills.js" + fresh);
+  const { getDrill, drillOf, DRILL_NAMES } = await import("../drills.js" + fresh);
+  const { NAMED_FAULTS } = await import("../names.js" + fresh);
   const { targetTempo, beatAt, swingSound, tempoTrainer, RATIO, READY } = await import("../tempo-sound.js" + fresh);
   const { trainerPanel } = await import("../trainer-view.js" + fresh);
   const { comparisonBox, showHistory } = await import("../history-view.js" + fresh);
@@ -99,6 +100,13 @@ export default async function run(h, fresh) {
     expectEqual("dua set lalu besoknya satu set: hari ini belum selesai",
       P.addRound(P.addRound(P.addRound(planFor(30), at(1)), at(1)), at(2)).days.length, 0);
     expectEqual("empat hari, boleh berselang", P.testIsDue(ready(planFor(30))), true);
+  });
+
+  test("Latihan: hari uji baru besoknya, kecuali ujinya sudah dimulai", () => {
+    const plan = ready(planFor(30)), on = (...when) => P.isTestDay(plan, at(...when)); // hari keempatnya tanggal 7
+    expectEqual("malam hari keempat, sampai jam 4 pagi", `${on(7, 20)} ${on(8, 3, 59)} ${on(8, 4)}`, "false false true");
+    expectEqual("ia merekam malam itu juga", P.isTestDay(P.takeIn(plan, swings(50, 90)), at(7, 21)), true);
+    expectEqual("masih berlatih", P.isTestDay(planFor(30), at(7)), false);
   });
 
   test("Latihan: harinya menurut jam di HP, bukan jam London", () => {
@@ -285,6 +293,18 @@ export default async function run(h, fresh) {
     const result = (plan, ...depths) => P.verdict(P.takeIn(ready(plan), swings(50, ...depths)));
     expectEqual("sekarang bagus", `${result(old, 90, 90, 90).word} ${result(old, 90, 90, 90).was}`, "bagus null");
     expectEqual("sekarang belum", result(old, 40, 40, 40).word, "belum");
+    // Ujinya belum selesai: di sebelah foto "Sekarang" juga jangan ada foto "Dulu". Kedua angkanya tidak sebanding.
+    expectEqual("baru satu video", JSON.stringify(result(old, 90)), '{"word":null,"need":2,"was":null}');
+    expectEqual("baru satu video, sebanding", JSON.stringify(result(planFor(30), 90)), '{"word":null,"need":2}');
+    // Diuji sebelum cara menilainya diperbarui: yang sudah selesai tetap punya hasilnya, yang setengah jalan mulai lagi.
+    const earlier = (...depths) => {
+      const plan = P.takeIn(ready(planFor(30)), swings(50, ...depths));
+      for (const swing of [...plan.before, ...plan.after]) swing.scoring = SCORING_VERSION - 1;
+      return plan;
+    };
+    expectEqual("sudah selesai", P.verdict(earlier(90, 92, 94)).word, "beres");
+    expectEqual("setengah jalan", P.verdict(earlier(90, 92)).need, 3);
+    expectEqual("lalu diuji lagi dengan cara yang baru", P.verdict(P.takeIn(earlier(90, 92, 94), swings(60, 40, 40, 40))).word, "belum");
     // Tiga video dinilai sebagai pegolf kidal, padahal rencananya untuk pegolf kanan.
     const wrong = [50, 51, 52].map((size) => video(size, [metric(90)], { lead: "kanan" }));
     const once = P.takeIn(ready(planFor(30)), wrong);
@@ -377,6 +397,17 @@ export default async function run(h, fresh) {
     expectEqual("isinya", `${P.roundsToday(plan, at(1))} set, ${plan.proof.before.value}, foto "${plan.proof.before.image}"`, '1 set, 30°, foto ""');
   });
 
+  // Safari dengan semua cookie diblokir. Dulu saran di layar rekam gagal karenanya, dan layarnya gelap.
+  test("Latihan: browser melarang penyimpanan? Maka tidak ada rencana, dan tidak ada yang gagal", () => {
+    const storage = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("dilarang", "SecurityError"); } });
+    try {
+      expectEqual("rencananya", P.savedPlan(), null);
+    } finally {
+      Object.defineProperty(window, "localStorage", storage);
+    }
+  });
+
   test("Latihan: isi yang rusak atau diubah orang tidak merusak aplikasi", () => {
     const load = (value) => P.loadPlan(fakeStorage({ "swing-check-latihan": typeof value === "string" ? value : JSON.stringify(value) }));
     const plan = P.addProof(planFor(30), "before", proofOf(video(1, [metric(30)])), JPEG);
@@ -445,7 +476,7 @@ export default async function run(h, fresh) {
       }
       return withStorage(store.data, () => {
         const root = document.createElement("div");
-        showHistory(root);
+        showHistory(root, ["Rekam swing", () => {}]);
         const row = root.querySelector(".session"); // yang terbaru
         row.dispatchEvent(new Event("toggle"));
         return [...row.querySelectorAll(".proof b")].map((heading) => heading.textContent).join();
@@ -523,7 +554,7 @@ export default async function run(h, fresh) {
     const totals = [78, 79, 61, 62, 70]; // pitanya di sekitar yang terakhir
     totals.forEach((total, i) => H.recordSession(localStorage, H.makeSession([video(i, [metric(50)])], total, at(i + 1))));
     const root = document.createElement("div");
-    showHistory(root);
+    showHistory(root, ["Rekam swing", () => {}]);
     const band = root.querySelector(".band"), number = (element, name) => Number(element.getAttribute(name));
     const top = number(band, "y"), bottom = top + number(band, "height");
     const inside = [...root.querySelectorAll("circle")].map((dot) => number(dot, "cy")).map((y) => y >= top - 0.01 && y <= bottom + 0.01);
@@ -680,7 +711,7 @@ export default async function run(h, fresh) {
     });
     return { root, screen, log };
   };
-  const newCard = () => Object.assign(document.createElement("button"), { innerHTML: '<span class="history-card-text"></span>' });
+  const stripText = (strip) => (strip.hidden ? "tersembunyi" : `${strip.querySelectorAll(".on").length} ${strip.querySelector("b").textContent}`);
   const press = (root, text) => {
     const button = [...root.querySelectorAll("button")].find((b) => b.textContent.includes(text));
     if (!button) throw new Error(`tombol "${text}" tidak ada di: ${root.textContent}`);
@@ -705,7 +736,7 @@ export default async function run(h, fresh) {
   await testLater("Cadangan: berisi yang tersimpan saat tombolnya ditekan, dan namanya memakai tanggal di HP", () => withStorage({}, async () => {
     const root = document.createElement("div");
     H.recordSession(localStorage, session(1, 1));
-    showHistory(root);
+    showHistory(root, ["Rekam swing", () => {}]);
     // Di jendela browser yang lain: satu sesi dicatat, dan satu latihan dimulai.
     H.recordSession(localStorage, session(2, 2));
     P.savePlan(localStorage, planFor(30));
@@ -718,7 +749,7 @@ export default async function run(h, fresh) {
   await testLater("Cadangan: dipulihkan lewat tombolnya, dan file sebesar video tidak dibaca", () => withStorage({}, async () => {
     const root = document.createElement("div"), { scrollIntoView } = Element.prototype;
     const restore = async (...parts) => {
-      showHistory(root);
+      showHistory(root, ["Rekam swing", () => {}]);
       const input = root.querySelector(".backup input"), chosen = new DataTransfer();
       chosen.items.add(new File(parts, "cadangan.json"));
       input.files = chosen.files;
@@ -752,12 +783,54 @@ export default async function run(h, fresh) {
       "1 sesi dipulihkan. Latihanmu tidak ikut: penyimpanan browsernya penuh.");
   }));
 
+  // Ajakan di layar awal: hasilnya sudah ditutup, yang ada hanya catatannya di Riwayat.
+  const kept = {};
+  test("Latihan: rencana dari catatan di Riwayat sama dengan yang dari videonya", () => withFakes(kept, ({ wait }) => {
+    const videos = swings(1, 30), saved = H.recordSession(localStorage, H.makeSession(videos, 60)).session;
+    // Yang tidak tercatat: letak ayunannya di videonya. Dan latihannya dicari dari nama kesalahannya.
+    const words = (plan) => JSON.stringify({ ...plan, drill: "", before: plan.before.map((swing) => ({ ...swing, at: 0 })) });
+    expectEqual("isinya", words(P.planOf(saved, "kiri")), words(planFor(30)));
+    const { root, screen, log } = newScreen(), strip = document.createElement("button");
+    screen.fillStrip(strip, P.planOf(saved, "kiri"));
+    expectEqual("ajakannya", stripText(strip), "0 latih ini 4 hari");
+    // Dilihat dulu: yang hanya ingin tahu apa isinya belum memulai apa pun.
+    const open = () => { strip.click(); screen.show(); };
+    open();
+    has(root, "Latihan 4 hari", DATAR, "Rasakan satu hal", "Mulai latihan 4 hari");
+    press(root, "Mulai latihan 4 hari"); // ketukan ganda di barisnya: yang kedua jatuh di tombol ini
+    screen.hide();
+    expectEqual("dilihat saja: tidak ada yang tersimpan, dan layarnya diminta terbuka", `${KEY in kept} ${log[0]}`, "false buka");
+    open();
+    wait(1000);
+    press(root, "Mulai latihan 4 hari");
+    has(root, "Hari 1 dari 4", DATAR);
+    screen.hide();
+    expectEqual("dimulai", KEY in kept, true);
+    screen.fillStrip(strip, P.planOf(saved, "kiri"));
+    expectEqual("sesudah dimulai", stripText(strip), "0 latihan hari 1 dari 4");
+    expectEqual("tidak ada yang perlu dilatih", P.planOf(H.makeSession(swings(5, 95), 95), "kiri"), null);
+  }));
+
+  test("Latihan: rencana dari Riwayat selalu bisa disimpan, untuk setiap kesalahan yang ada latihannya", () => {
+    let count = 0;
+    for (const fault of NAMED_FAULTS) {
+      const poor = metric(20, { name: fault, title: fault, short: fault, fault });
+      const made = P.planOf(H.makeSession([{ size: 1, duration: 5, detected: { label: "Serong depan" }, score: { metrics: [poor] } }], 40), "kanan");
+      if (!drillOf(fault)) { expectEqual(`${fault}: tanpa latihan`, made, null); continue; }
+      const store = fakeStorage();
+      P.savePlan(store, made);
+      expectEqual(fault, JSON.stringify(P.loadPlan(store)), JSON.stringify(made));
+      count++;
+    }
+    return `${count} kesalahan`;
+  });
+
   test("Layar latihan: dari kartu hasil sampai hari pertama selesai", () => withFakes({}, ({ wait }) => {
     const { root, screen, log } = newScreen();
     const videos = swings(1, 30), item = { entry: videos[0], metric: videos[0].score.metrics[0] };
-    const card = newCard();
-    screen.fillCard(card);
-    expectEqual("belum ada latihan: kartunya tersembunyi", card.hidden, true);
+    const strip = document.createElement("button");
+    screen.fillStrip(strip);
+    expectEqual("belum ada latihan dan tidak ada yang perlu dilatih", stripText(strip), "tersembunyi");
     screen.hide(); // dipanggil setiap kali layar lain dibuka, juga selama analisis
     expectEqual("layar yang ditahan analisis tidak dilepas", log.awake, undefined);
 
@@ -787,10 +860,8 @@ export default async function run(h, fresh) {
     }
     has(root, "Hari 1 dari 4 selesai");
     expectEqual("layar HP dilepas", log.awake, false);
-    screen.fillCard(card);
-    // Namanya, lalu sampai di mana: masing-masing sebaris. Dengan titik di antaranya, baris keduanya "· hari 1".
-    const lines = [...card.querySelector(".history-card-text").childNodes].map((node) => node.textContent);
-    expectEqual("kartu di layar awal", `${card.hidden} ${lines.join(" / ")}`, `false ${DATAR} / hari 1 dari 4 selesai`);
+    screen.fillStrip(strip, P.newPlan({ entry: videos[0], metric: { ...videos[0].score.metrics[0], title: "Yang lain" } }, videos));
+    expectEqual("baris di layar awal", `${stripText(strip)} / ${strip.ariaLabel}`, `1 latihan hari 1 dari 4 selesai / latihan hari 1 dari 4 selesai: ${DATAR}`);
     has(screen.storyButton(item, videos), "Lanjutkan latihanmu");
     wait(5000);
     press(root, "Sampai nanti");
@@ -1039,6 +1110,13 @@ export default async function run(h, fresh) {
         expectEqual("hari yang sama: dibiarkan", root.firstChild === page, true);
         comeBack(1);
         has(root, "Set 1 dari 3");
+        // Malam hari keempat, dan besoknya hari uji.
+        const plan = ready(planFor(30));
+        data[KEY] = JSON.stringify({ ...plan, days: [...plan.days.slice(1), P.practiceDay()] });
+        screen.show();
+        has(root, "Besok hari uji");
+        comeBack(2);
+        has(root, "Hari uji", "Rekam 3 swing baru dari samping");
         screen.hide();
         comeBack(2);
         expectEqual("layarnya sudah ditutup: tetap kosong", root.children.length, 0);
@@ -1095,17 +1173,10 @@ export default async function run(h, fresh) {
     const data = { [KEY]: JSON.stringify(ready(planFor(30))) };
     withFakes(data, () => {
       const { root, screen, log } = newScreen();
-      const card = newCard(), progress = () => { screen.fillCard(card); return card.querySelector(".history-card-text span").textContent; };
-      expectEqual("kartu di layar awal", progress(), "waktunya uji ulang");
+      const strip = document.createElement("button"), progress = () => { screen.fillStrip(strip); return stripText(strip).slice(2); };
+      expectEqual("baris di layar awal", progress(), "hari uji");
       screen.show();
-      has(root, "Waktunya uji ulang", "Rekam 3 swing baru dari samping", "Supaya hasilnya bukan kebetulan");
-      // Baru saja berlatih: gerakannya masih hangat, jadi hasil hari ini terlalu bagus.
-      const cold = data[KEY], warm = JSON.parse(cold);
-      warm.days[P.DAYS - 1] = P.practiceDay();
-      data[KEY] = JSON.stringify(warm);
-      screen.show();
-      has(root, "Waktunya uji ulang", "Hasilnya paling jujur besok");
-      data[KEY] = cold;
+      has(root, "Hari uji", "Rekam 3 swing baru dari samping", "Supaya hasilnya bukan kebetulan");
       press(root, "Pilih videonya");
       expectEqual("galerinya dibuka", log.join(), "uji");
       // Dua video sudah benar, satu lagi dari sudut yang salah.
@@ -1113,7 +1184,7 @@ export default async function run(h, fresh) {
       const first = screen.receive([...swings(50, 90, 92), wrong]);
       expectEqual("judulnya", `${first.eyebrow}: ${first.title}`, "Uji ulang: Kurang 1 swing");
       has(first.content, "Rekam 1 lagi dari samping", "Video 3 tidak dihitung: bukan dari samping.");
-      expectEqual("kartu di layar awal", progress(), "uji ulang: kurang 1 swing");
+      expectEqual("kartu di layar awal", progress(), "hari uji: 1 swing lagi");
       screen.show();
       has(root, "Rekam 1 swing lagi dari samping");
       press(root, "Pilih videonya");
@@ -1146,6 +1217,67 @@ export default async function run(h, fresh) {
       expectEqual("kurang satu", screen.wantedView(), "dari samping");
       screen.receive(swings(52, 94));
       expectEqual("lengkap", screen.wantedView(), "");
+    });
+  });
+
+  test("Layar latihan: malam hari keempat berkata besok hari uji, dan yang mau menguji malam itu juga boleh", () => {
+    const plan = ready(planFor(30)), tonight = [...plan.days.slice(1), P.practiceDay()];
+    withFakes({ [KEY]: JSON.stringify({ ...plan, days: tonight }) }, () => {
+      const { root, screen } = newScreen();
+      const strip = document.createElement("button"), progress = () => { screen.fillStrip(strip); return stripText(strip); };
+      expectEqual("baris di layar awal", progress(), "4 besok hari uji");
+      screen.show();
+      has(root, "Hari 4 dari 4 selesai", "Besok hari uji: 3\u00a0swing dari samping.", "Sampai nanti");
+      const front = video(60, [metric(90)], { angle: "depan" });
+      expectEqual("video dari depan: belum ada yang memintanya dari samping", `${screen.receive([front])} ${screen.wantedView()}`, "null ");
+      press(root, "Uji ulang sekarang");
+      has(root, "Uji ulang", "Rekam 3 swing baru dari samping", "Hasilnya paling jujur besok");
+      // Ia merekam lewat layar awal, tanpa membuka halaman ini: tetap dihitung.
+      expectEqual("dihitung", screen.receive(swings(50, 90)).title, "Kurang 2 swing");
+      expectEqual("baris di layar awal", progress(), "4 hari uji: 2 swing lagi");
+      screen.show();
+      has(root, "Hari uji", "Rekam 2 swing lagi dari samping");
+      press(root, "Ulangi ujinya dari awal");
+      has(root, "Hari 4 dari 4 selesai");
+      screen.hide();
+    });
+  });
+
+  test("Layar latihan: di hari uji, video yang tidak dihitung dijelaskan juga kalau dipilih di layar awal", () => {
+    // Layar awal sendiri yang meminta tiga swing dari samping. Dulu video dari depan mendapat hasil biasa, dan tiga swing
+    // yang sama diminta lagi.
+    const data = { [KEY]: JSON.stringify(ready(planFor(30))) }, front = [video(60, [metric(90)], { angle: "depan" })];
+    withFakes(data, () => {
+      const { screen } = newScreen(), words = () => screen.receive(front)?.title ?? "tidak ada";
+      const page = screen.receive(front);
+      expectEqual("judulnya", `${page.eyebrow}: ${page.title}`, "Uji ulang: Belum bisa diuji");
+      has(page.content, "Rekam swing baru tepat dari samping", "Video ini tidak dihitung: bukan dari samping.", "Buka latihanmu");
+      expectEqual("video tambahannya diminta", screen.wantedView(), "dari samping");
+      screen.receive(swings(50, 90));
+      expectEqual("ujinya belum lengkap", words(), "Belum bisa diuji");
+      screen.receive(swings(51, 92, 94));
+      expectEqual("hasilnya sudah ada", `${words()} ${screen.wantedView()}`, "tidak ada ");
+    });
+    withFakes({ [KEY]: JSON.stringify(planFor(30)) }, () => {
+      const { screen } = newScreen();
+      expectEqual("masih berlatih", `${screen.receive(front)} ${screen.wantedView()}`, "null ");
+    });
+  });
+
+  test("Baris latihan di layar awal: menyebut namanya kalau kartunya bercerita tentang yang lain", () => {
+    withFakes({ [KEY]: JSON.stringify(planFor(30)) }, () => {
+      const { screen } = newScreen(), strip = document.createElement("button");
+      const name = (fresh) => { screen.fillStrip(strip, fresh); return strip.querySelector("small")?.textContent ?? "tanpa nama"; };
+      const other = [video(9, [SWAY], { angle: "depan" })];
+      expectEqual("kekurangan yang sama", name(planFor(40)), "tanpa nama");
+      expectEqual("kekurangan yang lain", name(P.newPlan({ entry: other[0], metric: SWAY }, other)), DATAR);
+      expectEqual("tidak ada kekurangan, atau contoh hasil", name(null), DATAR);
+      expectEqual("katanya sendiri", stripText(strip), "0 latihan hari 1 dari 4");
+    });
+    withFakes({}, () => {
+      const { screen } = newScreen(), strip = document.createElement("button");
+      screen.fillStrip(strip, planFor(30));
+      expectEqual("ajakan: namanya sudah ada di kartunya", strip.querySelector("small"), null);
     });
   });
 
@@ -1190,7 +1322,7 @@ export default async function run(h, fresh) {
       data[KEY] = JSON.stringify(P.addProof(half, "before", proofOf(video(1, [metric(30)])), ""));
       screen.show();
       press(root, "Ulangi ujinya dari awal");
-      has(root, "Waktunya uji ulang", "Rekam 3 swing baru dari samping");
+      has(root, "Hari uji", "Rekam 3 swing baru dari samping");
       expectEqual("bukti yang tersisa", Object.keys(P.loadPlan(localStorage).proof).join(), "before");
       screen.hide();
     });
@@ -1215,7 +1347,7 @@ export default async function run(h, fresh) {
       screen.forgetTest(); // tidak jadi: kembali ke kartu hasil, lalu mengganti pilihan kanan atau kidal
       expectEqual("tidak jadi menguji, lalu hasil yang tadi digambar ulang", screen.receive(swings(1, 30)), null);
       askForTest();
-      screen.fillCard(newCard()); // ada versi baru selagi videonya dipilih: layar awal disegarkan
+      screen.fillStrip(document.createElement("button")); // ada versi baru selagi videonya dipilih: layar awal disegarkan
       screen.receive(swings(50, 90));
       expectEqual("masih untuk uji ulang", tested(), 1);
       screen.forgetTest();
@@ -1352,13 +1484,29 @@ export default async function run(h, fresh) {
         const { root, screen } = newScreen();
         screen.show();
         const count = root.querySelectorAll(".proof figure").length;
-        has(root, scoring === SCORING_VERSION ? "jauh lebih baik daripada dulu" : "tidak bisa dijadikan pembanding");
+        has(root, scoring === SCORING_VERSION ? "jauh lebih baik daripada dulu" : "dinilai dengan cara lain, jadi tidak bisa dijadikan pembanding");
         screen.hide();
         return count;
       });
     };
     expectEqual("dinilai dengan cara yang sama", pictures(SCORING_VERSION), 2);
     expectEqual("dinilai dengan cara yang lama", pictures(SCORING_VERSION - 1), 0);
+  });
+
+  test("Layar latihan: uji yang setengah jalan waktu cara menilainya diperbarui mulai lagi, dan alasannya disebut", () => {
+    const asked = (scoring) => {
+      const plan = P.takeIn(ready(planFor(30)), swings(50, 90, 92));
+      for (const swing of plan.after) swing.scoring = scoring;
+      return withFakes({ [KEY]: JSON.stringify(plan) }, () => {
+        const { root, screen } = newScreen();
+        screen.show();
+        const text = [".practice-how", ".practice-why"].map((part) => root.querySelector(part).textContent).join(" | ");
+        screen.hide();
+        return text.replace(/ (dari|tepat) [^,]*, seperti video yang dulu/, "");
+      });
+    };
+    expectEqual("dinilai dengan cara yang sama", asked(SCORING_VERSION), "Rekam 1 swing lagi. | Supaya hasilnya bukan kebetulan.");
+    expectEqual("cara menilainya diperbarui", asked(SCORING_VERSION - 1), "Rekam 3 swing baru. | Cara menilai sudah diperbarui, jadi ujinya mulai lagi.");
   });
 
   test("Kartu hasil: sesudah latihannya selesai, tombol ke latihan itu tidak tersisa", () => {
@@ -1467,9 +1615,9 @@ export default async function run(h, fresh) {
     for (const name of ["constructor", "__proto__", "toString"]) {
       withStorage({}, () => {
         expectEqual(`kesalahan ${name}`, P.importPlan(localStorage, H.toText([], { ...planFor(30), fault: name })), "pulih");
-        const card = newCard();
-        newScreen().screen.fillCard(card);
-        has(card, "Bahu terlalu datarhari 1 dari 4"); // nama cadangannya (short)
+        const strip = document.createElement("button");
+        newScreen().screen.fillStrip(strip);
+        expectEqual("baris di layar awal", strip.ariaLabel, "latihan hari 1 dari 4: Bahu terlalu datar"); // nama cadangannya (short)
       });
       for (const change of [{ metric: name }, { view: name }, { drill: name }, { fault: name, short: "" }, { fault: "", short: name }]) {
         expectEqual(`ditolak: ${JSON.stringify(change)}`, P.importPlan(fakeStorage(), H.toText([], { ...planFor(30), ...change })), "");

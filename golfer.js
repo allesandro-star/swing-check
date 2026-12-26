@@ -4,9 +4,9 @@
 //   hero.js        animasi di halaman depan
 //   tiles.js       gambar di ketiga kartunya
 //   duel-golfer.js pegolf di Adu swing
-//   sample.js      gambar-gambar untuk "Lihat contoh hasil" (videonya juga dibuat dari sini)
+//   sample.js      gambar-gambar untuk kartu "Contoh hasil" (videonya juga dibuat dari sini)
 // Momen yang mana, dan kapan berganti, diatur oleh pemakainya. File ini hanya menggambarnya.
-import { clamp, ease } from "./util.js?v=36";
+import { clamp, ease } from "./util.js?v=38";
 
 // Warna, diambil dari ikon aplikasi.
 const COLOR = {
@@ -33,18 +33,22 @@ const BONES = [
 const JOINTS = ["shL", "shR", "elL", "elR", "wrL", "wrR", "hipL", "hipR", "knL", "knR", "anL", "anR"];
 
 // `pen` = pena kanvasnya. `swing` = data gerakan, bentuknya seperti SWING di hero-data.js.
-// Hasilnya tiga fungsi:
+// Hasilnya:
 //   fit({ width, height, ratio, scale, left, top, mirror, bare }) : ukuran kanvas, dan letak pegolfnya
 //     ratio            : piksel kanvas untuk satu satuan ukuran (di HP yang tajam: 2 atau 3)
 //     scale, left, top : cara mengubah angka di data menjadi letak di kanvas
 //     mirror           : true = seluruh gambarnya dicerminkan
 //     bare             : true = pegolfnya saja, tanpa lantai dan tanpa bola (halaman depan punya lapangan sendiri)
-//   draw(t, { joints, trail, tail, scan }) : gambar momen `t` (nomor baris data, boleh pecahan)
+//   draw(t, { joints, faint, trail, tail, along, scan }) : gambar momen `t` (nomor baris data, boleh pecahan)
 //     joints : titik sendi yang sudah muncul, 0 (tidak ada) sampai 1 (semua)
+//     faint  : kerangka dan jejaknya memudar, 0 sampai 1 (1 = hilang): ada garis lain yang harus dilihat
 //     trail  : jejak kepala stiknya ikut digambar? ("tail" = hanya ekor terang di belakang kepala stiknya)
 //     tail   : panjang ekor itu, dalam baris data
+//     along  : jejaknya mengikuti baris ini, kalau `t` pose campuran yang tidak ada di rekamannya
 //     scan   : letak garis pindai, 0 (kepala) sampai 1 (kaki); di kedua ujungnya tidak tampil
 //   shape(t) : badannya saja, satu warna, tanpa latar dan stik
+//   at(titik) : letak titik itu ("hipL", "grip", ...) di gambar yang terakhir, [x, y] di kanvas
+//   place(x, y) : letak sebuah titik di data gerakannya, juga di kanvas
 export function golferPainter(pen, swing) {
   const frames = swing.frames;
   const LAST = frames.length - 1;
@@ -169,19 +173,19 @@ export function golferPainter(pen, swing) {
     }
   }
 
-  function drawSkeleton(show) {
-    if (show <= 0) return;
+  function drawSkeleton(show, strong) {
+    if (show <= 0 || strong <= 0) return;
     pen.lineCap = "round";
     pen.lineWidth = Math.max(1, unit * 0.022);
     pen.strokeStyle = COLOR.bone;
-    pen.globalAlpha = 0.9 * clamp(show * 1.5 - 0.3, 0, 1);
+    pen.globalAlpha = 0.9 * strong * clamp(show * 1.5 - 0.3, 0, 1);
     pen.beginPath();
     for (const [a, b] of BONES) {
       pen.moveTo(X(a), Y(a));
       pen.lineTo(X(b), Y(b));
     }
     pen.stroke();
-    pen.globalAlpha = 1;
+    pen.globalAlpha = strong;
 
     const size = Math.max(1.7, unit * 0.043);
     const ring = Math.min(1.3, size / 2); // tepi gelapnya; di gambar kecil ikut tipis, supaya titiknya tidak bergerombol
@@ -199,6 +203,7 @@ export function golferPainter(pen, swing) {
       pen.fillStyle = COLOR.joint;
       pen.fill();
     });
+    pen.globalAlpha = 1;
   }
 
   // Lantai: bayangan di bawah kaki dan garis-garis halus yang menjauh ke arah target.
@@ -280,7 +285,7 @@ export function golferPainter(pen, swing) {
 
   // Jejak kepala stik: garis tipis untuk seluruh ayunan sejauh ini, dan ekor terang untuk
   // gerakan yang baru saja lewat (makin cepat stiknya, makin panjang ekornya).
-  function drawTrail(whole, long) {
+  function drawTrail(whole, long, t) {
     const h = I.head * 2;
     pen.lineCap = "round";
     pen.lineJoin = "round";
@@ -435,7 +440,7 @@ export function golferPainter(pen, swing) {
     measureFloor();
   }
 
-  function draw(moment, { joints = 0, trail = false, tail = 7, scan = 0 } = {}) {
+  function draw(moment, { joints = 0, faint = 0, trail = false, tail = 7, along = moment, scan = 0 } = {}) {
     t = moment;
     pen.clearRect(0, 0, width, height);
     poseAt(t, now);
@@ -452,8 +457,10 @@ export function golferPainter(pen, swing) {
     drawBody(0);
     drawShoes();
 
-    if (trail) drawTrail(trail !== "tail", tail);
-    drawSkeleton(joints);
+    pen.globalAlpha = 1 - faint;
+    if (trail) drawTrail(trail !== "tail", tail, along);
+    pen.globalAlpha = 1;
+    drawSkeleton(joints, 1 - faint);
     drawClub();
     if (!bare) drawBall();
     drawScan(scan);
@@ -467,5 +474,5 @@ export function golferPainter(pen, swing) {
     drawShoes();
   }
 
-  return { fit, draw, shape };
+  return { fit, draw, shape, at: (name) => [X(name), Y(name)], place: (x, y) => [left + x * scale, top + y * scale] };
 }

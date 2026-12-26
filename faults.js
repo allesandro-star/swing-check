@@ -14,10 +14,10 @@
 //
 // Isinya dirangkum dengan kata-kata sendiri dari tulisan para pelatih, dan setiap kalimat dicek ke
 // sumbernya. Yang paling banyak dipakai: GOLF.com, Golf Monthly, TPI (mytpi.com), GOLFTEC,
-// HackMotion, Australian Golf Digest, dan National Club Golfer.
+// HackMotion, Australian Golf Digest, National Club Golfer, MotionEdge, dan Athletic Motion Golf.
 
-import { GOOD_SCORE } from "./measure.js?v=36";
-import { fillSides } from "./names.js?v=36";
+import { GOOD_SCORE } from "./measure.js?v=38";
+import { fillSides } from "./names.js?v=38";
 
 const FAULTS = {
   "postur-tegak": {
@@ -78,6 +78,16 @@ const FAULTS = {
     pictures: [{ view: "samping", pose: "address", mark: "gantung", wrong: "Lengan menjangkau bola", right: "Lengan menggantung bebas",
       change: { hands: [0.12, -1, 0.66], ball: 1.98, bend: 40 } }],
   },
+  "condong-address": {
+    causes: [
+      "Bolanya ditaruh dekat kaki {depan}, misalnya untuk driver, lalu badan atas ikut bergeser ke sana.",
+      "Kedua tangan didorong ke target waktu bersiap, lalu badan atas ikut condong.",
+      "Berdiri seperti untuk pukulan chip. Di sana badan memang sedikit condong ke target.",
+    ],
+    effect: "Stik cenderung datang dari luar: lurus ke {depan} (pull) atau melengkung ke {belakang} (slice). Tanah juga bisa kena duluan, atau bola terpukul tipis.",
+    pictures: [{ view: "depan", pose: "address", mark: "condong", wrong: "Punggung condong ke target", right: "Tegak, atau sedikit menjauhi target",
+      change: { lean: 13, nod: [50, 0], shoulders: [0, -7], hip: [-0.05, -0.16], hands: [-0.15, -1, 0.06] } }],
+  },
   "kaki-rapat": {
     causes: [
       "Memakai lebar kaki untuk iron, padahal memegang driver.",
@@ -96,9 +106,19 @@ const FAULTS = {
     pictures: [{ view: "depan", pose: "address", mark: "lebar", wrong: "Kaki terlalu lebar", right: "Selebar bahu atau sedikit lebih",
       change: { stance: 2.2 } }],
   },
+  "lengan-menekuk": {
+    causes: [
+      { text: "Dada berhenti berputar, tetapi lengan terus naik, jadi sikunya yang menekuk.", fault: "dada-kurang-putar" },
+      "Siku {belakang} menekuk terlalu banyak, lalu lengan {depan} ikut tertarik.",
+      "Naiknya dimulai dengan lengan saja, sementara dada dan pinggul belum ikut berputar.",
+    ],
+    effect: "Lengan harus lurus lagi tepat sebelum bola terpukul. Kalau tidak sempat, stik lewat terlalu tinggi dan bola terpukul tipis.",
+    pictures: [{ view: "depan", pose: "takeaway", mark: "lengan", wrong: "Siku {depan} menekuk", right: "Lengan {depan} tetap panjang",
+      change: { elbow: 75, hands: [-0.55, -0.62, 0.3] } }],
+  },
   overswing: {
     causes: [
-      "Bahu sudah berhenti berputar, tetapi lengan terus naik untuk menambah tenaga.",
+      { text: "Bahu sudah berhenti berputar, tetapi lengan terus naik untuk menambah tenaga.", fault: "dada-kurang-putar" },
       "Siku {belakang} menekuk terlalu banyak, lalu lengan {depan} ikut tertarik.",
       "Gagang stik terlalu dalam di telapak tangan, jadi siku yang menekuk, bukan pergelangan.",
     ],
@@ -106,11 +126,42 @@ const FAULTS = {
     pictures: [{ view: "depan", pose: "top", mark: "lengan", wrong: "Siku {depan} menekuk", right: "Lengan {depan} hampir lurus",
       change: { elbow: 78, hands: [-0.3, 0.66, -0.4], club: [0.72, -0.62, 0.2], shoulders: [84, -30] } }],
   },
+  "naik-terlalu-jauh": {
+    causes: [
+      { text: "Dada sudah berhenti berputar, tetapi lengan dan stik terus naik.", fault: "dada-kurang-putar" },
+      { text: "Siku {depan} menekuk, jadi tangan bisa pergi jauh ke belakang kepala.", fault: "overswing" },
+      "Ingin memukul lebih jauh, jadi ayunannya dibuat sepanjang mungkin.",
+    ],
+    effect: "Stik sulit kembali ke bola tepat waktu, jadi bola sulit kena dengan bersih. Ayunan sepanjang itu juga jarang menambah jarak.",
+    pictures: [{ view: "depan", pose: "top", mark: "lewatKepala", wrong: "Tangan melewati kepala", right: "Tangan di atas bahu {belakang}",
+      change: { shoulders: [84, -30], club: [0.66, -0.7, 0.1], hands: [0.3, 0.78, -0.15], elbow: 74, leadHint: [-1, 0.1, 0], trailHint: [-1, -0.6, 0.2] } }],
+  },
+  "naik-terlalu-pendek": {
+    causes: [
+      { text: "Dada kurang berputar, jadi tangan sudah berhenti di tengah jalan.", fault: "dada-kurang-putar" },
+      { text: "Terburu-buru turun sebelum naiknya selesai.", fault: "backswing-buru" },
+      "Badan kurang lentur. Kalau begitu, ayunan yang sedikit lebih pendek memang wajar.",
+    ],
+    effect: "Stik biasanya sedikit lebih lambat saat mengenai bola, jadi jaraknya berkurang.",
+    pictures: [{ view: "depan", pose: "top", mark: "setinggiBahu", wrong: "Tangan berhenti di bawah bahu", right: "Tangan di atas bahu {belakang}",
+      change: { knees: [25, 18], hipTurn: 30, shoulders: [70, -25], hands: [-0.8, -0.36, 0.05], elbow: 4,
+        leadHint: [-0.3, -1, 0], trailHint: [-0.2, -1, -0.5], club: [-0.3, 0.86, -0.3] } }],
+  },
+  "dada-kurang-putar": {
+    causes: [
+      "Hanya lengan yang naik, sementara dada tetap menghadap bola.",
+      "Kepala ditahan diam sekali, jadi dada tidak bisa berputar.",
+      { text: "Kaki terlalu lebar, jadi badan sulit berputar.", fault: "kaki-lebar" },
+    ],
+    effect: "Lengan bekerja sendirian, jadi pukulannya lemah dan jaraknya berkurang.",
+    pictures: [{ view: "depan", pose: "top", mark: "arahDada", wrong: "Dada baru sedikit berputar", right: "Punggung menghadap target",
+      change: { knees: [23, 20], hipTurn: 12, shoulders: [30, -18], hands: [-0.6, 0.44, 0.3], elbow: 10, trailHint: [-0.2, -1, 0.3] } }],
+  },
   "chicken-wing": {
     causes: [
       "Ingin mengangkat bola atau takut memukul tanah, jadi lengan ditarik masuk.",
       { text: "Berat badan tertinggal, lalu lengan menekuk supaya stik tidak kena tanah.", fault: "berat-tertinggal" },
-      { text: "Badan berhenti berputar, misalnya karena terlalu lama menunduk, jadi lengan kehabisan ruang.", fault: "putaran-berhenti" },
+      { text: "Badan berhenti berputar, misalnya karena terlalu lama menunduk, jadi lengan kehabisan ruang.", fault: "pinggul-tertutup" },
     ],
     effect: "Lengan yang menekuk mengangkat stik, jadi bola terpukul tipis atau di ujung muka stik. Muka stik juga bisa tertahan terbuka, lalu bola melengkung ke {belakang} (slice).",
     pictures: [{ view: "depan", pose: "after", mark: "lengan", wrong: "Siku {depan} menekuk", right: "Kedua lengan memanjang",
@@ -182,10 +233,11 @@ const FAULTS = {
   "condong-target": {
     causes: [
       { text: "Pinggul bergeser menjauhi target, lalu badan atas condong untuk menyeimbangkan.", fault: "sway" },
+      { text: "Punggung sudah condong ke target sejak Address.", fault: "condong-address" },
       "Stik ditarik terlalu lurus menjauhi target, dan putarannya terlalu pendek.",
     ],
     effect: "Stik cenderung turun tegak dan memotong bola: lurus ke {depan} (pull) atau melengkung ke {belakang} (slice).",
-    pictures: [{ view: "depan", pose: "top", mark: "condongTop", wrong: "Punggung condong ke target", right: "Punggung hampir tegak",
+    pictures: [{ view: "depan", pose: "top", mark: "condong", wrong: "Punggung condong ke target", right: "Punggung hampir tegak",
       change: { hip: [-0.14, -0.16], lean: 15, nod: [46, 12] } }],
   },
   sway: {
@@ -197,6 +249,16 @@ const FAULTS = {
     effect: "Titik terendah ayunan ikut bergeser, jadi tanah kena duluan atau bola terpukul tipis. Pijakan untuk mendorong juga hilang.",
     pictures: [{ view: "depan", pose: "top", mark: "pinggul", wrong: "Pinggul bergeser", right: "Pinggul berputar di tempat",
       change: { hip: [-0.36, -0.16], lean: 2, knees: [26, 10] } }],
+  },
+  "pinggul-ke-target": {
+    causes: [
+      "Berat badan tetap di kaki {depan} waktu mulai naik, tidak pindah ke kaki {belakang}.",
+      "Ingin berputar tepat di tempat, tetapi pinggulnya justru terdorong ke target.",
+      "Terlalu cepat pindah ke target: tangan masih naik, pinggul sudah maju.",
+    ],
+    effect: "Saat turun pinggul tidak bisa mendorong lagi, jadi lengan bekerja sendirian. Pukulannya sering lemah, dan tanah mudah kena duluan.",
+    pictures: [{ view: "depan", pose: "up", mark: "pinggul", wrong: "Pinggul maju ke target", right: "Pinggul berputar di tempat",
+      change: { hip: [0.32, -0.16], lean: -18, knees: [30, 10], nod: [46, -8] } }],
   },
   "tangan-dalam": {
     causes: [
@@ -262,7 +324,7 @@ const FAULTS = {
     causes: [
       "Ingin memukul keras, jadi badan atas menerjang ke target lebih dulu.",
       { text: "Kepala bergeser menjauhi target saat naik, lalu kembali terlalu jauh.", fault: "kepala-sway" },
-      "Bahu dan lengan mulai turun lebih dulu daripada pinggul.",
+      { text: "Bahu dan lengan mulai turun lebih dulu daripada pinggul.", fault: "berat-tertinggal" },
     ],
     effect: "Tanah kena terlalu dalam, atau bola kena bagian atasnya. Dengan driver, bola mudah melambung tinggi dan pendek.",
     pictures: [{ view: "depan", pose: "impact", mark: "kepala", wrong: "Kepala maju ke target", right: "Kepala tetap di tempatnya",
@@ -280,7 +342,7 @@ const FAULTS = {
   },
   "bahu-rata": {
     causes: [
-      { text: "Badan atas maju ke target sementara pinggul tertinggal, jadi bahu tidak sempat miring.", fault: "berat-tertinggal" },
+      { text: "Waktu turun pinggul tertinggal, jadi bahu tidak sempat miring.", fault: "berat-tertinggal" },
       { text: "Kepala dan dada naik saat memukul, jadi bahu {belakang} ikut terangkat.", fault: "kepala-naik" },
       "Saat turun, bahu {belakang} didorong ke arah bola, bukan ke bawah.",
     ],
@@ -291,7 +353,7 @@ const FAULTS = {
   "badan-miring": {
     causes: [
       "Bersandar menjauhi target supaya bola naik.",
-      { text: "Berat badan masih di kaki {belakang}, jadi bahu {belakang} jatuh.", fault: "berat-tertinggal" },
+      { text: "Waktu turun pinggul tidak mendorong ke target, jadi bahu {belakang} jatuh.", fault: "berat-tertinggal" },
       { text: "Pinggul meluncur jauh ke arah target, sementara badan atas tertinggal.", fault: "pinggul-geser" },
     ],
     effect: "Titik terendah ayunan ada di belakang bola: tanah kena duluan atau bola terpukul tipis. Bolanya sering tinggi tetapi pendek.",
@@ -302,7 +364,7 @@ const FAULTS = {
     causes: [
       "Ingin mengangkat bola, jadi badan bersandar menjauhi target.",
       "Bahu dan lengan mulai turun lebih dulu, jadi badan bawah tertinggal.",
-      { text: "Kepala sudah ke arah target saat naik, lalu badan jatuh menjauhi target saat turun.", fault: "reverse-pivot" },
+      { text: "Pinggul sudah maju ke target saat naik, jadi saat turun tidak bisa mendorong lagi.", fault: "pinggul-ke-target" },
     ],
     effect: "Tanah kena duluan, atau bola terpukul tipis. Stik juga melambat, jadi jaraknya berkurang.",
     pictures: [{ view: "depan", pose: "impact", mark: "kakiDepan", wrong: "Pinggul tertinggal", right: "Pinggul ke arah kaki {depan}",
@@ -310,19 +372,29 @@ const FAULTS = {
   },
   "pinggul-geser": {
     causes: [
-      "Pinggul hanya didorong ke samping, tidak dilanjutkan dengan putaran.",
+      { text: "Pinggul hanya didorong ke samping, tidak dilanjutkan dengan putaran.", fault: "pinggul-tertutup" },
       { text: "Pinggul bergeser menjauhi target saat naik, lalu kembali terlalu jauh.", fault: "sway" },
-      "Pinggul {depan} kurang lentur untuk berputar, jadi badan bergeser melewatinya.",
+      "Kaki {depan} tidak menahan waktu memukul, jadi pinggul terus bergeser melewatinya.",
     ],
-    effect: "Badan sudah melewati bola, jadi bola mudah terpukul tipis atau kena pangkal stik. Tenaganya juga berkurang, karena pinggul tidak sempat berputar.",
+    effect: "Badan sudah melewati bola, jadi bola mudah terpukul tipis atau kena pangkal stik. Tenaganya juga berkurang, karena terbuang ke samping.",
     pictures: [{ view: "depan", pose: "impact", mark: "kakiDepan", wrong: "Pinggul lewat kaki {depan}", right: "Bergeser sedikit, lalu berputar",
       change: { hip: [0.56, -0.18], lean: -34, knees: [12, 24] } }],
+  },
+  "pinggul-tertutup": {
+    causes: [
+      { text: "Waktu turun pinggul tidak mendorong ke target, jadi sulit ikut berputar.", fault: "berat-tertinggal" },
+      "Pinggul berhenti berputar waktu bola terpukul, dan baru menyusul sesudahnya.",
+      "Lengan mengayun sendiri, dan pinggul tidak ikut berputar.",
+    ],
+    effect: "Lengan kehabisan ruang untuk lewat, jadi sikunya mudah menekuk dan bola terpukul tipis. Jaraknya juga bisa berkurang.",
+    pictures: [{ view: "depan", pose: "after", mark: "arahPinggul", wrong: "Pinggul masih menghadap bola", right: "Pinggul membuka ke target",
+      change: { knees: [14, 20], hip: [0.1, -0.18], hipTurn: 0, heel: 0 } }],
   },
   "putaran-berhenti": {
     causes: [
       "Ayunan berhenti begitu bola terpukul, padahal belum selesai.",
-      { text: "Berat badan masih di kaki {belakang}, jadi badan sulit berputar ke target.", fault: "berat-tertinggal" },
-      "Lengan mengayun sendiri, dan badan tidak ikut berputar.",
+      { text: "Waktu turun pinggul tidak mendorong ke target, jadi badan sulit ikut berputar.", fault: "berat-tertinggal" },
+      { text: "Pinggul belum membuka waktu bola terpukul, jadi dada ikut berhenti terlalu awal.", fault: "pinggul-tertutup" },
     ],
     effect: "Lengan mendahului badan, jadi muka stik mudah menutup: bola sering lurus ke {depan} (pull) atau melengkung ke {depan} (hook). Jaraknya juga bisa berkurang.",
     pictures: [{ view: "depan", pose: "finish", mark: "putaran", wrong: "Dada belum menghadap target", right: "Dada menghadap target",
@@ -415,21 +487,34 @@ const FAULTS = {
 
 export const FAULT_NAMES = Object.keys(FAULTS);
 
-// Satu hal yang sama, meleset ke arah sebaliknya: yang satu ada berarti yang lain tidak. ("tangan-dalam" dan
+// Satu ukuran yang bisa meleset ke dua arah: yang satu ada berarti yang lain tidak. ("tangan-dalam" dan
 // "over-the-top" tidak di sini: tangan yang ditarik ke dalam memang sering kembali lewat luar.)
 export const OPPOSITES = [
   ["postur-tegak", "postur-bungkuk"], ["lutut-lurus", "lutut-tekuk"], ["dekat-bola", "jauh-bola"],
   ["kaki-rapat", "kaki-lebar"], ["badan-berdiri", "badan-turun"], ["bahu-curam", "bahu-datar"],
   ["reverse-pivot", "kepala-sway"], ["early-extension", "kehilangan-postur"], ["badan-miring", "bahu-rata"],
-  ["berat-tertinggal", "pinggul-geser"],
+  ["berat-tertinggal", "pinggul-geser"], ["naik-terlalu-jauh", "naik-terlalu-pendek"],
 ];
+// Dua ukuran yang berbeda, tetapi geraknya berlawanan: pinggul yang maju ke target selagi naik tidak sekaligus bergeser
+// menjauhinya. Di sini hanya yang JELEK yang membantah: pinggul yang tidak sway bisa saja maju ke target.
+const AGAINST = [["sway", "pinggul-ke-target"]];
+// Tempo satu ukuran dengan tujuh kesalahan. Tempo yang pas membantah semuanya.
+const TEMPO_FAULTS = ["jeda-lama", "backswing-lambat", "downswing-mendadak", "backswing-buru", "downswing-pelan", "tempo-lambat", "tempo-buru"];
+const paired = (pairs, a, b) => pairs.some((pair) => pair.includes(a) && pair.includes(b));
 
 // Apakah videonya sendiri membantah kesalahan `name`? Ya, kalau di antara penilaiannya (`metrics`) hal itu
 // sudah bagus, atau melesetnya justru ke arah sebaliknya. Penyebab seperti itu tidak disebut: pinggul yang
 // bergeser terlalu jauh tidak mungkin sekaligus tertinggal. Sebuah perkiraan hanya ikut kalau nilainya jelek:
 // "Berdiri terlalu jauh dari bola (perkiraan)" ada di daftarnya, jadi penyebabnya bukan "terlalu dekat".
-export const ruledOut = (name, metrics) => metrics.some((m) => (!m.experimental || m.score < GOOD_SCORE) &&
-  (m.fault === name ? m.score >= GOOD_SCORE : OPPOSITES.some((pair) => pair.includes(name) && pair.includes(m.fault))));
+//   Satu kesalahan bisa diukur beberapa kali (lengan saat Takeaway dan saat setengah backswing). Baru dibantah
+// kalau SEMUANYA bagus.
+export function ruledOut(name, metrics) {
+  const known = metrics.filter((m) => !m.experimental || m.score < GOOD_SCORE);
+  if (TEMPO_FAULTS.includes(name) && known.some((m) => TEMPO_FAULTS.includes(m.fault) && m.score >= GOOD_SCORE)) return true;
+  const own = known.filter((m) => m.fault === name);
+  if (own.length) return own.every((m) => m.score >= GOOD_SCORE);
+  return known.some((m) => paired(OPPOSITES, name, m.fault) || (m.score < GOOD_SCORE && paired(AGAINST, name, m.fault)));
+}
 
 // Ambil isi satu kesalahan dengan kata kiri/kanan yang benar. `lead` = sisi depan: "kiri" atau
 // "kanan". Hasilnya null kalau namanya tidak dikenal.

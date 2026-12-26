@@ -4,9 +4,9 @@
 // Bunyi dan jamnya dari tempo-sound.js. Gambarnya mengikuti jam yang sama, jadi iramanya tetap terlihat
 // walaupun HP-nya dibisukan.
 
-import { targetTempo, tempoTrainer, beatAt } from "./tempo-sound.js?v=36";
-import { isTooSlow } from "./practice.js?v=36";
-import { make, num, scrolling } from "./util.js?v=36";
+import { targetTempo, tempoTrainer, beatAt } from "./tempo-sound.js?v=38";
+import { isTooSlow } from "./practice.js?v=38";
+import { make, num, scrolling } from "./util.js?v=38";
 
 const SWINGS = 10;
 const SPEEDS = [["Pelan", 2], ["Sedang", 1.4], ["Penuh", 1]]; // 2 = dua kali lebih lama

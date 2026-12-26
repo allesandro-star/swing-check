@@ -12,7 +12,7 @@
 // Satuan dan titik nolnya sama dengan hero-data.js. `rows` berisi satu baris untuk setiap `step` baris di sana:
 // x,y,z sendi pertama, x,y,z sendi kedua, dan seterusnya, urutan sendinya sama, tanpa stiknya. x ke kanan gambar,
 // y ke bawah, dan z menjauhi kamera (ke arah target), 0 = tengah kedua kakinya.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 export const SPACE = {
   step: 4,
   rows: [

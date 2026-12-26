@@ -3,18 +3,21 @@
 //
 // File ini mengatur ALURNYA: layar mana yang tampil, video mana yang giliran dianalisis, dan apa
 // yang terjadi saat sebuah tombol ditekan. Pekerjaannya sendiri ada di file lain:
-//   ai.js, frames.js, analysis.js   membaca video
+//   read-file.js, analysis.js, ai.js   membaca video
 //   clip-check.js                   bisakah videonya dinilai? (kartunya: clip-view.js)
 //   score.js                        menilai (dibantu phases.js, positions.js, tempo.js, ...)
+//   wait-view.js                    layar tunggu: videonya dibaca, titik demi titik
 //   player.js                       pemutar di layar hasil: kerangka dan garis bantu
 //   result-view.js, story-view.js   mengisi layar hasil: skor, kartu kekurangan, dan rinciannya
 //   sample.js, record-guide.js      contoh hasil, dan "Cara merekam"
 //   upload-view.js, history-view.js, compare-view.js, practice-view.js, turn-view.js   layar yang lain
 //   mirror-view.js, coach-view.js, duel-view.js, share-swing.js   Cermin AI, Jadi pelatih, Adu swing, dan
 //                                   Kartu swing: baru diunduh waktu dibuka
+//   record-view.js                  Rekam langsung: kameranya menemukan setiap swing sendiri, lalu menilainya
+//   reveal-view.js                  skornya muncul: diunduh selagi videonya dibaca
 //
 // Alur aplikasi:
-//   1. MULAI : pengguna menekan "Pilih video swing" dan memilih 1 sampai 3 video sekaligus.
+//   1. MULAI : pengguna merekam swing-nya, atau memilih 1 sampai 3 video sekaligus dari galerinya.
 //   2. HASIL : analisisnya langsung mulai, video demi video. Satu video boleh berisi beberapa swing;
 //              setiap swing dinilai sendiri. Setelah semua selesai, semua nilai digabung menjadi satu
 //              skor. Sesudah itu video dari sudut lain masih bisa ditambah.
@@ -22,37 +25,38 @@
 
 // 1. Ambil bagian-bagian aplikasi dari file kita sendiri.
 //    (Library AI-nya, MediaPipe, TIDAK diambil di sini; lihat ai.js.)
-import { aiReady, aiStored, startAi, warmUpAi } from "./ai.js?v=36";
-import { startOffline, fetchFiles, isInstalled, APP_VERSION } from "./offline.js?v=36";
-import { standStill } from "./frames.js?v=36";
-import { hearKnocks } from "./sound.js?v=36";
-import { readSwings } from "./analysis.js?v=36";
-import { splitSwings, nameEntries, MOST_SWINGS } from "./swings.js?v=36";
-import { checkClip } from "./clip-check.js?v=36";
-import { scoreSwing, combineScores } from "./score.js?v=36";
-import { detectHanded, sessionHanded } from "./measure.js?v=36";
+import { aiAwake, aiReady, aiStored, startAi, warmUpAi } from "./ai.js?v=38";
+import { startOffline, fetchFiles, isInstalled, APP_VERSION } from "./offline.js?v=38";
+import { openInto, readFile } from "./read-file.js?v=38";
+import { splitSwings, nameEntries, sourceOf, MOST_SWINGS } from "./swings.js?v=38";
+import { checkClip } from "./clip-check.js?v=38";
+import { scoreSwing, GOOD_SCORE } from "./score.js?v=38";
+import { movingFrames } from "./replay.js?v=38";
+import { detectHanded, sessionHanded } from "./measure.js?v=38";
+import { waitingStage } from "./wait-view.js?v=38";
 import {
-  videoElement, openVideo, closeVideo, hidePlayer, openedEntry, startPlayback, pauseHere,
-  showScanning, showPose, showGuide, closeFullScreen,
-} from "./player.js?v=36";
-import { refineTempoTrail, handPath } from "./trace.js?v=36";
-import { resultScreen } from "./result-view.js?v=36";
-import { clipTab, drawLefty } from "./clip-view.js?v=36";
-import { scoreClass } from "./score-view.js?v=36";
+  videoElement, openVideo, closeVideo, hidePlayer, openedEntry, startPlayback, pauseHere, showGuide, closeFullScreen,
+} from "./player.js?v=38";
+import { refineTempoTrail, handPath } from "./trace.js?v=38";
+import { endWords, resultScreen } from "./result-view.js?v=38";
+import { clipTab, drawLefty } from "./clip-view.js?v=38";
+import { scoreClass } from "./score-view.js?v=38";
 import {
   MAX_VIDEOS, chooseFiles, firstDifferent, buildUploadBoxes, uploadedFiles, forgetUploads, clearThumbs,
-} from "./upload-view.js?v=36";
-import { loadSample } from "./sample.js?v=36";
-import { fillGuide, planPicture } from "./record-guide.js?v=36";
-import { HANDED_KEYS, loadHanded, viewOf } from "./history.js?v=36";
-import { fillHistoryCard, fillScore, showHistory } from "./history-view.js?v=36";
-import { comparable, showCompare } from "./compare-view.js?v=36";
-import { showTurn } from "./turn-view.js?v=36";
-import { practiceScreen } from "./practice-view.js?v=36";
-import { drawSkeleton } from "./skeleton.js?v=36";
-import { make, SAMPLES_PER_SECOND, sampleTime, frameAt, poseAt, wait, iphoneOrIpad } from "./util.js?v=36";
-import { stepTo, stepIn } from "./steps.js?v=36"; // tombol kembali milik HP
-import { rotateTips } from "./fx.js?v=36"; // kalimat yang berganti-ganti saat menunggu
+} from "./upload-view.js?v=38";
+import { loadSample } from "./sample.js?v=38";
+import { fillGuide } from "./record-guide.js?v=38";
+import { HANDED_KEYS, isCurrentScoring, loadHanded, viewOf } from "./history.js?v=38";
+import { fillHistoryRow, readHistory, showHistory } from "./history-view.js?v=38";
+import { planOf } from "./practice.js?v=38";
+import { UNSCORED_LESSON, lessonOf } from "./lesson.js?v=38";
+import { sampleFacts, scoreCard, sessionFacts, unscoredFacts } from "./start-card.js?v=38";
+import { comparable, showCompare } from "./compare-view.js?v=38";
+import { showTurn } from "./turn-view.js?v=38";
+import { practiceScreen } from "./practice-view.js?v=38";
+import { drawSkeleton } from "./skeleton.js?v=38";
+import { make, SAMPLES_PER_SECOND, sampleTime, frameAt, poseAt, wait, iphoneOrIpad } from "./util.js?v=38";
+import { stepTo, stepIn } from "./steps.js?v=38"; // tombol kembali milik HP
 
 // Sudut kamera sebuah video dalam kata yang sama dengan di Riwayat, misalnya "Samping".
 const angleText = (detected) => viewOf({ angles: [detected.label] });
@@ -62,11 +66,7 @@ const statusEl = document.getElementById("status");
 const aiPill = document.getElementById("ai-pill");
 const aiPillText = document.getElementById("ai-pill-text");
 const aiPillPercent = document.getElementById("ai-pill-percent");
-const progressEl = document.getElementById("progress");
-const progressTitle = document.getElementById("progress-title");
-const progressNumber = document.getElementById("progress-number");
-const progressFill = document.getElementById("progress-fill");
-const progressTip = document.getElementById("progress-tip");
+const progressEl = document.getElementById("progress"), stopButton = document.getElementById("stop-button");
 const screens = {
   start: document.getElementById("screen-start"),
   upload: document.getElementById("screen-upload"),
@@ -79,8 +79,9 @@ const screens = {
   mirror: document.getElementById("screen-mirror"),
   coach: document.getElementById("screen-coach"),
   duel: document.getElementById("screen-duel"),
+  record: document.getElementById("screen-record"),
 };
-const sampleButton = document.getElementById("sample-button"), SEE_SAMPLE = sampleButton.textContent;
+const scoreButton = document.getElementById("score-button");
 const guideButton = document.getElementById("guide-button");
 const guideBack = document.getElementById("guide-back");
 const mirrorBack = document.getElementById("mirror-back");
@@ -90,17 +91,17 @@ let coach = null; // permainan "Jadi pelatih", sesudah pertama kali dibuka
 const backButton = document.getElementById("back-button");
 const analyzeButton = document.getElementById("analyze-button");
 const restartButton = document.getElementById("restart-button");
+const endEl = document.getElementById("result-end"), recordAgain = document.getElementById("record-again");
 const nextLabel = document.getElementById("next-video");
 const addLabel = document.getElementById("add-video");
 const videoTabsEl = document.getElementById("video-tabs");
 const handedAsk = document.getElementById("handed-ask");
 const handedFold = document.getElementById("handed-fold");
-const handedButtons = document.querySelectorAll("[data-handed]"); // di pertanyaannya, dan di bagian "Pegolf"
+const endNote = document.getElementById("end-note");
+const handedButtons = document.querySelectorAll("[data-handed]"); // di pertanyaannya, dan di penutup halamannya
 const handedNote = document.getElementById("handed-note");
 const updateButton = document.getElementById("update-button");
 const offlineNote = document.getElementById("offline-note");
-const lastResultButton = document.getElementById("last-result");
-const lastScoreButton = document.getElementById("last-score");
 const historyButton = document.getElementById("history-button");
 const historyBack = document.getElementById("history-back");
 const historyEl = document.getElementById("history");
@@ -108,7 +109,8 @@ const compareButton = document.getElementById("compare-button");
 const shareButton = document.getElementById("share-button");
 const compareBack = document.getElementById("compare-back");
 const compareEl = document.getElementById("compare");
-const practiceButton = document.getElementById("practice-button");
+const practiceStrip = document.getElementById("practice-button");
+const restoreButton = document.getElementById("restore-button");
 const practiceBack = document.getElementById("practice-back");
 const duelButton = document.getElementById("duel-button");
 const duelBack = document.getElementById("duel-back");
@@ -122,15 +124,22 @@ let session = 0;           // naik setiap kali analisis baru dimulai, supaya ana
 let finishedSession = -1;  // sesi terakhir yang semua videonya sudah selesai
 let modelFailed = null;    // kenapa AI-nya gagal dimuat (lihat MODEL_FAILED_TEXT); null = tidak gagal
 let aiPercent = null;      // AI-nya sedang diunduh: sudah berapa persen (null = tidak sedang diunduh)
+let aiSlow = false;        // ... dan sudah beberapa detik tidak ada yang datang
 let appStored = false;     // file aplikasinya sudah tersimpan di HP?
 let newVersion = null;     // cara memakai versi baru yang sudah siap (null = tidak ada)
 let revealed = false;      // skor ini sudah pernah tampil? (perayaannya cukup sekali)
+let reveal = null;         // skornya sedang muncul (playReveal); null = tidak
+let landed = null;         // janji: halaman hasilnya sudah terlihat
 
-// Sama dengan tombol "Pilih video swing" di layar awal: galeri HP terbuka langsung dari ketukan ini.
+// Sama dengan tombol "Dari galeri" di layar awal: galeri HP terbuka langsung dari ketukan ini.
 const pickVideo = () => document.querySelector("#screen-start .pick input").click();
+// Bisa merekam di dalam aplikasi? Kalau tidak, tombol "Rekam swing" tidak ada di mana pun. Ini tebakan cepat, untuk
+// tombol-tombolnya. HP-nya sendiri baru ditanya di layar rekamnya (canRecord di camera-film.js).
+const canRecord = Boolean(navigator.mediaDevices?.getUserMedia && window.VideoEncoder && HTMLVideoElement.prototype.requestVideoFrameCallback);
 const practice = practiceScreen(document.getElementById("practice"), {
   onOpen: openPractice,
   onTest: pickVideo,
+  onRecord: canRecord && (() => openRecorder(() => practice.show())),
   onGuide: openGuide,
   onSide: chooseHanded,
   onEnd: () => practiceBack.click(),
@@ -149,8 +158,8 @@ const result = resultScreen({
 
 // KABAR UNTUK PENGGUNA ada di tiga tempat:
 //   - pil kecil di kanan atas : model AI sedang dimuat, siap, atau gagal   → setPill()
-//   - kartu kemajuan (gelap)  : selama video dianalisis                    → showProgress()
-//   - baris status            : keterangan hasil, atau pesan gagal         → say()
+//   - layar tunggu (gelap)    : selama video dianalisis                    → waiting (wait-view.js)
+//   - baris merah di atas     : ada yang gagal                             → say()
 const PILL_TEXT = { loading: "Menyiapkan AI", download: "Mengunduh AI", ready: "AI siap", error: "AI gagal dimuat" };
 function setPill(state) {
   aiPill.dataset.state = state; // style.css memberi warna titiknya sesuai keadaan ini
@@ -159,56 +168,40 @@ function setPill(state) {
   aiPillPercent.textContent = state === "download" ? `${aiPercent}%` : "";
 }
 
-// `alert` = kabar buruk: tampil merah di bagian atas, di layar mana pun.
-function say(text, alert = false) {
+function say(text) {
   statusEl.textContent = text;
-  statusEl.classList.toggle("alert", alert);
+  statusEl.classList.toggle("alert", Boolean(text));
 }
+// Kabar buruk ini sudah tidak benar lagi.
+const forget = (...texts) => { if (texts.includes(statusEl.textContent)) say(""); };
+const SAMPLE_FAILED_TEXT = "Contohnya gagal dibuka. Periksa internetmu, lalu ketuk lagi.";
 const MODEL_FAILED_TEXT = {
   download: "AI belum bisa diunduh. Periksa internetmu; begitu tersambung, dicoba lagi otomatis.",
   start: "AI tidak bisa dijalankan di browser ini. Perbarui iOS atau browsermu, lalu buka lagi halaman ini.",
 };
 
-// Kalimat yang berganti-ganti di kartu kemajuan, supaya menunggu tidak membosankan.
-const WAITING_TIPS = [ // paling banyak dua baris di HP kecil, supaya kotaknya tidak berubah tinggi
-  "AI menandai 33 titik di badanmu, gambar demi gambar.",
-  "Videomu tidak dikirim ke mana pun. Semuanya dihitung di HP ini.",
-  "Tahukah kamu? Pemain profesional naik 3 kali lebih lama daripada turun.",
-  "Sebentar lagi swing-mu tampil dalam 8 gambar, dari Address sampai Finish.",
-  "Biarkan halaman ini tetap terbuka sampai selesai.",
-  "Paling mudah dibaca: seluruh badan terlihat, dari kepala sampai kaki.",
-];
-let stopTips = null; // fungsi untuk menghentikan pergantian kalimat (null = sedang tidak jalan)
-let firstTip = "";   // kabar yang tampil lebih dulu di sana (kosong = tidak ada)
-
-// Tampilkan kartu kemajuan. `percent` = kemajuan SEMUA video, 0 sampai 100.
-function showProgress(title, percent) {
-  if (progressEl.hidden) {
-    progressEl.hidden = false;
-    document.body.classList.add("analyzing");
-    stopTips = rotateTips(progressTip, firstTip ? [firstTip, ...WAITING_TIPS] : WAITING_TIPS);
-  }
-  progressTitle.textContent = title;
-  progressNumber.textContent = `${percent}%`;
-  progressFill.style.width = `${percent}%`;
+// Layar tunggunya menutupi layar hasil, dan sesudahnya skornya muncul di tempat yang sama (playReveal). Selama itu
+// layar hasil di belakangnya tidak bisa disentuh atau digulir.
+const waiting = waitingStage(progressEl, { rightHanded: () => pictureHanded() === "kanan" });
+stopButton.addEventListener("click", leaveResult);
+function coverResult() {
+  const covered = !progressEl.hidden || Boolean(reveal);
+  document.body.classList.toggle("covered", covered);
+  screens.result.inert = endEl.inert = covered;
+  stopButton.hidden = progressEl.hidden || Boolean(reveal); // skornya sudah ada: tidak ada lagi yang bisa dibatalkan
 }
-
-// Videonya sudah dipilih, tapi AI-nya belum siap.
 function showWaiting() {
-  if (aiPercent === null) showProgress("Menyiapkan AI", 0);
-  else showProgress("Mengunduh AI, cukup sekali ini", aiPercent);
+  waiting.open();
+  coverResult();
+  progressEl.focus({ preventScroll: true });
+  if (!aiReady()) waiting.prepare(aiPercent, aiSlow);
+}
+function hideWaiting() {
+  if (!progressEl.hidden) waiting.close();
+  coverResult();
 }
 
-function hideProgress() {
-  progressEl.hidden = true;
-  document.body.classList.remove("analyzing");
-  showScanning(false);
-  if (stopTips) stopTips();
-  stopTips = null;
-}
-
-// Swing-swing dari satu file memakai link yang sama.
-const fileCount = () => new Set(videos.map((v) => v.url)).size;
+const fileCount = () => new Set(videos.map(sourceOf)).size;
 
 // Kemajuan seluruh antrean: file yang sudah selesai dihitung 100, yang sedang dibaca
 // dihitung sebesar persennya, yang masih menunggu dihitung 0.
@@ -256,27 +249,33 @@ const guessSides = (list) => list.filter((v) => v.phases).map((v) => detectHande
 
 // Hitung penilaian sebuah video, dengan pilihan pegolf yang sekarang kecuali diminta lain. Video yang
 // bermasalah (misalnya terputar, atau kakinya terpotong) tidak dinilai: angkanya bisa jauh meleset.
-function scoreEntry(entry, handed = handedChoice) {
+// `list` = semua video yang dinilai bersama video ini.
+function scoreEntry(entry, handed = handedChoice, list = videos) {
   if (entry.clip?.stop) return null;
-  const sides = guessSides(videos.filter((v) => !v.clip?.stop));
+  const sides = guessSides(list.filter((v) => !v.clip?.stop));
   return scoreSwing(entry.poses, entry.phases, entry.detected, entry.aspect, {
     fps: SAMPLES_PER_SECOND,
     handed: handed === "auto" ? null : handed,
     sessionHanded: sessionHanded(sides), // dipakai kalau video ini sendiri kurang jelas
     camera: entry.camera, // gerak kamera per frame; null kalau tidak bisa diukur
     body: entry.body,     // siluet badan; null kalau bukan dari samping
+    space: entry.space,   // letak titik tubuhnya di ruang
   });
 }
 
-// Nilai semua video yang sudah selesai dibaca. Selalu semuanya, karena video yang baru bisa
-// memperjelas apakah pegolfnya kanan atau kidal di video sebelumnya.
-function scoreAll() {
-  const ready = videos.filter((v) => v.state === "selesai");
-  for (const entry of ready) entry.clip = checkClip(entry);
-  for (const entry of ready) {
-    entry.score = scoreEntry(entry);
+// Nilai semua video di `list`, yang sudah selesai dibaca.
+function scoreList(list) {
+  for (const entry of list) entry.clip = checkClip(entry);
+  for (const entry of list) {
+    entry.score = scoreEntry(entry, handedChoice, list);
     refineTempoTrail(entry); // hanya garisnya yang lebih teliti, nilainya tetap
   }
+}
+
+// Nilai semua yang ada di layar Hasil. Selalu semuanya, karena video yang baru bisa memperjelas apakah
+// pegolfnya kanan atau kidal di video sebelumnya.
+function scoreAll() {
+  scoreList(videos.filter((v) => v.state === "selesai"));
   const sure = videos.find((v) => !v.sample && v.score?.handedSure);
   if (!sure) return;
   lastHanded = sure.score.handed;
@@ -314,6 +313,21 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && wantScreenOn) keepScreenOn(true);
 });
 
+// PERAGAAN DI LAPANGAN (hero.js): beberapa detik sesudah layar awal dibuka, pegolfnya memperagakan satu pelajaran.
+// `run` dikerjakan sesudah itu, sekali; sekarang juga kalau tidak ada peragaannya.
+const hero = document.querySelector(".hero");
+const LONGEST_SHOW = 16000; // milidetik: kabar selesainya tidak datang? Maka tidak ditunggu lebih lama dari ini
+function afterShow(run) {
+  if (!("busy" in hero.dataset)) return run();
+  const late = setTimeout(go, LONGEST_SHOW);
+  hero.addEventListener("free", go);
+  function go() {
+    clearTimeout(late);
+    hero.removeEventListener("free", go);
+    run();
+  }
+}
+
 // 3. MUAT AI-NYA. Dikerjakan sejak awal (di latar belakang), supaya siap saat dibutuhkan. Dipanggil
 //    lagi saat mencoba ulang sesudah gagal, dan kalau AI-nya rusak di tengah analisis (AI yang baru
 //    menggantikan yang rusak).
@@ -321,44 +335,57 @@ async function loadAi({ cpuOnly = false } = {}) {
   modelFailed = null;
   setPill("loading");
   try {
-    if (!(await startAi({ cpuOnly, onProgress: showDownload }))) return; // sudah ada pemuatan yang lebih baru
+    if (!(await startAi({ cpuOnly, onProgress: showDownload, beforeStart }))) return; // sudah ada pemuatan yang lebih baru
   } catch (err) {
     console.error(err);
     modelFailed = err.fromDownload ? "download" : "start";
     aiPercent = null;
     setPill("error");
     giveUpWaiting();
-    say(MODEL_FAILED_TEXT[modelFailed], true);
+    say(MODEL_FAILED_TEXT[modelFailed]);
     return;
   }
   setPill("ready");
   showOfflineNote();
-  if (Object.values(MODEL_FAILED_TEXT).includes(statusEl.textContent)) say(""); // sudah tidak benar lagi
+  forget(...Object.values(MODEL_FAILED_TEXT));
   processQueue(); // kalau sudah ada video yang menunggu, mulai analisis
   if (galleryOpen) warmUp();
 }
 
+// Semua filenya sudah ada: kapan pun dibutuhkan, AI-nya jalan. Tetapi menjalankannya membuat halamannya diam sebentar.
+// Jadi di layar awal itu menunggu peragaannya selesai. Sesudah itu masih sebentar: yang beratnya baru datang sedetik
+// lebih sesudah dimulai, dan saat itu cahaya di kartu hasilnya sudah lewat dan pegolfnya diam. Galerinya dibuka, atau
+// layar lain? Maka sekarang juga: `hurry`.
+const PAUSE_MS = 1500;
+let galleryOpen = false, hurry = () => {};
+const beforeStart = () => new Promise((done) => {
+  setPill("ready");
+  hurry = done;
+  if (galleryOpen || screens.start.hidden) done();
+  else afterShow(() => setTimeout(done, PAUSE_MS));
+});
+
 // Panaskan AI-nya selagi galeri HP terbuka: analisisnya nanti langsung jalan (lihat warmUpAi di ai.js).
-let galleryOpen = false;
 function warmUp() {
   if (!busy) warmUpAi();
 }
 
 // AI-nya sedang diunduh. Itu hanya perlu sekali; sesudahnya sudah tersimpan di HP (ai-files.js).
-function showDownload(percent) {
+function showDownload(percent, slow) {
+  aiSlow = slow;
   aiPercent = percent < 100 ? percent : null; // 100 = sudah sampai semua, tinggal disiapkan
   setPill(aiPercent === null ? "loading" : "download");
-  if (!busy && videos.some((v) => v.state === "antri")) showWaiting();
+  if (!progressEl.hidden && !busy) waiting.prepare(aiPercent, aiSlow);
 }
 
 // AI gagal dimuat padahal ada video yang menunggu. Kalau belum ada yang selesai, tampilkan
 // layar cadangan: pilihan videonya masih ada, jadi cukup menekan "Analisis" lagi. Kalau sebagian
 // sudah selesai, tampilkan hasil yang ada.
 function giveUpWaiting() {
-  const waiting = videos.filter((v) => v.state === "antri");
-  if (!waiting.length) return;
+  const left = videos.filter((v) => v.state === "antri");
+  if (!left.length) return;
   if (videos.some((v) => v.state === "selesai")) {
-    for (const v of waiting) {
+    for (const v of left) {
       failVideo(v, "Tidak dianalisis", modelFailed === "download"
         ? "tidak dianalisis: AI-nya belum bisa diunduh. Periksa internetmu."
         : "tidak dianalisis: AI-nya tidak bisa dijalankan di browser ini.");
@@ -381,14 +408,18 @@ document.addEventListener("visibilitychange", retryDownload);
 // 4. PINDAH LAYAR: tampilkan satu layar, sembunyikan yang lain.
 function showScreen(name) {
   for (const key in screens) screens[key].hidden = key !== name;
-  // style.css membaca ini untuk hal yang berbeda di tiap layar (misalnya letak baris status).
+  // style.css membaca ini untuk hal yang berbeda di tiap layar (misalnya warna di bawah isinya).
   document.body.dataset.screen = name;
   // Baris status berisi kabar analisis; di layar-layar ini tidak ada hubungannya.
   statusEl.hidden = !["start", "upload", "result"].includes(name);
+  forget(SAMPLE_FAILED_TEXT);
+  if (name !== "start") hurry(); // layar lain bisa membutuhkan AI-nya
   if (name !== "practice") practice.hide(); // suara iramanya berhenti bersama layarnya
   if (name !== "mirror") shutMirror();      // kameranya mati bersama layarnya
   if (name !== "duel") shutDuel();          // video kedua pemainnya dilepas
+  if (name !== "record") shutRecorder();    // sama dengan cerminnya
   if (name !== "coach") coach?.hide();
+  if (name !== "result") result.leave();    // foto yang bergerak dilepas dari memori, sampai layarnya dibuka lagi
   if (name === "start") {
     practice.forgetTest(); // video berikutnya belum tentu untuk uji ulang
     refreshStart();
@@ -407,25 +438,27 @@ function showScreen(name) {
 // Di layar Hasil bagian atas aplikasi ikut tergulir, kecuali pita tipis di bawahnya (--tall di style.css).
 // Tingginya diukur, karena huruf yang diperbesar membuatnya jauh lebih tinggi.
 const topbar = document.querySelector(".topbar");
-new ResizeObserver(([{ contentRect }]) => topbar.style.setProperty("--tall", `${contentRect.height}px`)).observe(topbar);
+new ResizeObserver(([{ contentRect }]) => {
+  topbar.style.setProperty("--tall", `${contentRect.height}px`);
+  document.body.style.setProperty("--bar", `${topbar.offsetHeight}px`); // yang menutupi layar hasil mulai di bawahnya
+}).observe(topbar);
 
 // TOMBOL KEMBALI milik HP (atau geser dari tepi layar) menekan tombol "← Kembali" di layar yang tampil. Caranya
 // ada di steps.js.
 function pressBack() {
+  if (reveal) return reveal.skip(); // skornya sedang muncul: langsung ke hasilnya
   const { screen } = document.body.dataset;
   if (screen !== "result" || progressEl.hidden) {
     document.getElementById(BACK_BUTTONS[screen]).click();
     return;
   }
   // Analisis masih berjalan: jangan sampai batal hanya karena layarnya tergeser.
-  stopTips();
-  stopTips = rotateTips(progressTip,
-    ["Analisis masih berjalan. Ketuk \"Batal\" kalau mau menghentikannya.", ...WAITING_TIPS]);
+  waiting.remind("Masih dibaca. Ketuk \"Batal\" kalau mau berhenti.");
 }
 const BACK_BUTTONS = {
   upload: "back-button", result: "restart-button", history: "history-back", compare: "compare-back",
   guide: "guide-back", practice: "practice-back", turn: "turn-back", mirror: "mirror-back", coach: "coach-back",
-  duel: "duel-back",
+  duel: "duel-back", record: "record-back",
 };
 // Berapa langkah sebuah layar dari layar awal?
 function depthOf(name) {
@@ -442,7 +475,8 @@ let trail = [];
 function visit(name, redraw) {
   const { screen } = document.body.dataset;
   if (screen === "start" || screen === "result") trail = [];
-  trail.push({ screen, scroll: window.scrollY, button: document.activeElement, redraw });
+  // Dari layar permainan orang pergi untuk merekam swing-nya, dan permainannya sudah ditutup: pulangnya ke layar sebelumnya.
+  if (!["mirror", "coach", "duel"].includes(screen)) trail.push({ screen, scroll: window.scrollY, button: document.activeElement, redraw });
   pauseHere();
   showScreen(name);
 }
@@ -460,10 +494,10 @@ function goBack() {
 // ---------- LAYAR 4: riwayat ----------
 function openHistory() {
   visit("history");
-  showHistory(historyEl, pickVideo);
+  showHistory(historyEl, canRecord ? ["Rekam swing", () => openRecorder()] : ["Pilih video swing", pickVideo]);
 }
 historyButton.addEventListener("click", openHistory);
-lastScoreButton.addEventListener("click", openHistory);
+restoreButton.addEventListener("click", openHistory);
 historyBack.addEventListener("click", goBack);
 
 // ---------- LAYAR 6: cara merekam ----------
@@ -477,29 +511,41 @@ guideBack.addEventListener("click", goBack);
 // ---------- YANG BARU DIUNDUH WAKTU DIBUKA ----------
 // Kebanyakan orang datang untuk menganalisis video, jadi mereka tidak ikut menunggu yang ini.
 const LATER = {
-  tiles: ["tiles"], // gambar di tiga kartu layar awal (refreshStart)
+  tiles: ["tiles"],   // gambar di tiga kartu layar awal (refreshStart)
+  ending: ["ending"], // lapangan di penutup layar awal dan layar hasil
+  light: ["start-light", "share-light", "share-card"], // cahaya di kartu hasil layar awal
   mirror: ["mirror-view", "mirror", "mirror-draw", "mirror-guide", "mirror-camera", "mirror-sound", "mirror-photo",
-    "mirror-album"],
+    "mirror-album", "voice"],
+  record: ["record-view", "record-flow", "record-words", "record-board", "record-eyes", "record-picture", "record-replay",
+    "record-sound", "voice", "play-sound", "mirror-camera", "mirror-draw", "mirror", "swing-watch", "swing-judge",
+    "camera-film", "reveal", "swing-scene", "share-light", "share-card", "share-photo"],
   coach: ["coach-view", "coach", "play-sound"],
   duel: ["duel-view", "duel", "duel-read", "duel-film", "duel-golfer", "duel-thumbs", "duel-green", "duel-picture",
     "play-sound"],
-  card: ["share-swing", "share-view", "share-facts", "share-light", "share-card", "share-photo", "share-film"],
+  card: ["share-swing", "swing-scene", "share-view", "share-facts", "share-light", "share-card", "share-photo", "share-film"],
+  reveal: ["reveal-view", "reveal", "swing-scene", "share-light", "share-card", "share-photo"],
 };
 // Layarnya langsung tampil, dan isinya menyusul: fetchFiles (offline.js) mengunduhnya, `load` menjalankan filenya,
 // `show` mengisi layarnya. Lama, atau tidak bisa diunduh? Kabarnya ada di layar itu sendiri (.later-news di
 // index.html).
 let latestVisit = 0; // ditinggalkan lalu dibuka lagi? Hanya kunjungan yang terakhir yang mengisi layarnya
-async function visitLater(name, load, show) {
+async function visitLater(name, load, show, redraw) {
   if (!screens[name].hidden) return; // diketuk dua kali
-  visit(name);
+  visit(name, redraw);
+  await fillLater(name, load, show);
+}
+async function fillLater(name, load, show) {
   const mine = ++latestVisit, news = screens[name].querySelector(".later-news");
-  const tell = (text) => {
+  const tell = (text, ...more) => {
     if (mine !== latestVisit) return;
     news.hidden = !text;
-    news.textContent = text;
+    news.replaceChildren(text, ...more);
   };
   tell("");
-  const slow = setTimeout(tell, 1000, "Sebentar, ya");
+  let slow = setTimeout(() => {
+    tell("Sebentar, ya");
+    slow = setTimeout(tell, 6000, "Sinyalnya lambat, masih diunduh");
+  }, 1000);
   try {
     await fetchFiles(LATER[name]);
     const parts = await load();
@@ -507,27 +553,48 @@ async function visitLater(name, load, show) {
     if (mine === latestVisit && !screens[name].hidden) show(parts); // sementara itu bisa sudah ditinggalkan
   } catch (err) {
     console.error(err);
-    tell("Belum bisa dibuka. Periksa internetmu, lalu kembali dan coba lagi.");
-    // Filenya dari versi lain, atau rusak: tombol "Versi baru sudah siap" di layar awal membereskannya (guard.js).
-    if (err.stale) newVersion ??= () => window.repair(true);
+    const offline = "Belum bisa dibuka. Periksa internetmu.";
+    if (err.stale) {
+      const reload = reloadButton("mirror-gold", () => tell(offline, reload));
+      tell(STALE_TEXT, reload);
+      return;
+    }
+    const again = make("button", "mirror-gold", "Coba lagi");
+    again.type = "button";
+    again.addEventListener("click", () => fillLater(name, load, show));
+    tell(offline, again);
   } finally {
     clearTimeout(slow);
   }
 }
+// Filenya dari versi lain, atau rusak (stale, lihat fetchFiles). Dicoba lagi hasilnya sama: seluruh aplikasinya harus
+// diambil lagi (guard.js). `failed()` = itu pun belum bisa.
+const STALE_TEXT = "Ada versi baru. Muat ulang dulu, ya. Riwayatmu tetap ada. ";
+function reloadButton(className, failed) {
+  const button = make("button", className, "Muat ulang");
+  button.type = "button";
+  button.addEventListener("click", async () => { if (!await window.repair(true)) failed(); });
+  newVersion ??= () => window.repair(true); // ditawarkan juga di layar awal
+  return button;
+}
 
 // ---------- LAYAR 9: cermin AI ----------
+// Yang dibutuhkan kedua layar berkamera (ini, dan layar 12) dari file ini.
+const cameraTools = {
+  ai: () => ({ percent: aiPercent, failed: modelFailed }),
+  reloadAi: loadAi,
+  busy: () => busy,
+  lefty: () => pictureHanded() === "kidal",
+  keepScreenOn,
+};
+// iPhone hanya mau berbicara kalau kalimat pertamanya datang langsung dari sebuah ketukan: beri yang kosong.
+const wakeVoice = () => window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
+
 let mirror = null; // dari mirror-view.js, selama layarnya terbuka
 function openMirror() {
-  // iPhone hanya mau berbicara kalau kalimat pertamanya datang langsung dari sebuah ketukan: beri yang kosong.
-  window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
-  visitLater("mirror", () => import("./mirror-view.js?v=36"), ({ showMirror }) => {
-    mirror ??= showMirror(screens.mirror, {
-      ai: () => ({ percent: aiPercent, failed: modelFailed }),
-      reloadAi: loadAi,
-      busy: () => busy,
-      lefty: () => pictureHanded() === "kidal",
-      keepScreenOn,
-    });
+  wakeVoice();
+  visitLater("mirror", () => import("./mirror-view.js?v=38"), ({ showMirror }) => {
+    mirror ??= showMirror(screens.mirror, cameraTools);
   });
 }
 function shutMirror() {
@@ -537,9 +604,43 @@ function shutMirror() {
 document.getElementById("mirror-button").addEventListener("click", openMirror);
 mirrorBack.addEventListener("click", goBack);
 
-// Segarkan layar awal: gambar-gambarnya, tombol versi baru, skor terakhir, latihan, dan petunjuk memasang di
-// layar utama. Lapangan di atasnya diatur sendiri oleh hero.js.
-let picturesFor = null; // gambar di kartunya dibuat untuk pegolf ini
+// ---------- LAYAR 12: rekam langsung ----------
+let recorder = null; // dari record-view.js, selama layarnya terbuka
+function openRecorder(redraw) { // `redraw`: lihat visit()
+  wakeVoice();
+  visitLater("record", () => import("./record-view.js?v=38"), ({ showRecorder }) => {
+    recorder ??= showRecorder(screens.record, { ...cameraTools, judgeFile, showRecorded });
+  }, redraw);
+}
+function shutRecorder() {
+  recorder?.close();
+  recorder = null;
+}
+// Pintunya ada di beberapa layar. Di sebelahnya selalu ada galerinya: "Dari galeri", atau kalau HP ini tidak bisa
+// merekam di sini, tombol besarnya.
+for (const door of document.querySelectorAll(".to-recorder")) {
+  door.hidden = !canRecord;
+  door.addEventListener("click", () => openRecorder());
+  const words = door.nextElementSibling.querySelector("span");
+  if (words && !canRecord) words.textContent = "Pilih video swing";
+}
+recordAgain.addEventListener("click", () => openRecorder());
+document.getElementById("record-back").addEventListener("click", goBack); // sudah ada swing? Lihat record-view.js
+
+// ---------- LAYAR 1: layar awal ----------
+const resultCard = scoreCard(document.getElementById("score-card"), {
+  loadLight: () => fetchFiles(LATER.light).then(() => import("./start-light.js?v=38")),
+  isRightHanded: () => pictureHanded() === "kanan",
+  afterShow,
+});
+// Lapangan saat senja, di penutup layar awal dan layar hasil. Belum sampai? Warnanya tetap ada (style.css).
+fetchFiles(LATER.ending).then(() => import("./ending.js?v=38"))
+  .then(({ showEnding }) => { for (const ground of document.querySelectorAll(".ground")) showEnding(ground); })
+  .catch(() => {});
+
+// Segarkan layar awal: kartu hasilnya, latihan, riwayat, gambar-gambarnya, tombol versi baru, dan petunjuk memasang
+// di layar utama. Lapangan di atasnya diatur sendiri oleh hero.js.
+let picturesFor = null; // gambar di ketiga kartunya dibuat untuk pegolf ini
 function refreshStart() {
   recallHanded();
   // Memakai versi baru = memuat ulang halaman, dan hasil yang masih terbuka ikut hilang. Jadi selama
@@ -547,27 +648,54 @@ function refreshStart() {
   updateButton.hidden = !newVersion || hasResult();
   if (picturesFor !== pictureHanded()) {
     picturesFor = pictureHanded();
-    guideButton.querySelector("span").innerHTML = planPicture("samping", picturesFor === "kidal");
-    fetchFiles(LATER.tiles).then(() => import("./tiles.js?v=36"))
+    fetchFiles(LATER.tiles).then(() => import("./tiles.js?v=38"))
       .then(({ showTiles }) => showTiles(document.querySelector(".tiles"), picturesFor === "kanan"))
       .catch(() => { picturesFor = null; }); // belum sampai: dicoba lagi begitu layar awal dibuka lagi
   }
-  lastResultButton.hidden = !hasResult();
-  if (hasResult()) {
-    const combined = combineScores(videos.map((v) => v.score));
-    fillScore(lastResultButton, combined?.total ?? null, combined?.grade ?? `${fileCount()} video, tanpa skor`);
-  }
-  practice.fillCard(practiceButton);
-  const sessions = fillHistoryCard(historyButton, lastScoreButton);
-  // Contoh hasil: hanya untuk yang belum punya hasil sendiri.
-  sampleButton.hidden = hasResult() || sessions > 0;
-  if (sampleButton.hidden) document.querySelector(".privacy").textContent = "Sampai 3 video. Semuanya tetap di HP-mu.";
-  if (!sampleButton.disabled) sampleButton.textContent = SEE_SAMPLE; // tadi gagal dibuka? Itu sudah lewat
-  if (hasResult()) lastScoreButton.hidden = true; // skor yang sama, dan hasilnya masih bisa dibuka
+  const { sessions, trouble } = readHistory();
+  fillResult(sessions);
+  fillHistoryRow(historyButton, sessions, trouble);
+  restoreButton.hidden = !historyButton.hidden;
   document.getElementById("install").hidden = !iphoneOrIpad || isInstalled();
   // Langkah memindahkan riwayat hanya perlu kalau memang ada riwayatnya.
-  document.getElementById("install-backup").hidden = !sessions;
-  document.getElementById("install-restore").hidden = !sessions;
+  document.getElementById("install-backup").hidden = !sessions.length;
+  document.getElementById("install-restore").hidden = !sessions.length;
+}
+
+// Kartu hasil, baris latihannya, dan pelajaran di lapangan: dari hasil yang masih terbuka, sesi yang terakhir, atau
+// contohnya.
+let openCard = null; // yang terjadi kalau kartunya diketuk
+function fillResult(sessions) {
+  const last = sessions.at(-1), open = hasResult() && result.opened(), running = practice.running();
+  let facts = sampleFacts(), plan = null, detail = null; // `detail` = pelajarannya; null = belum punya hasil sendiri
+  openCard = openSample;
+  if (open) {
+    openCard = openResultAgain;
+    facts = sessionFacts(open.session, sessions, "Buka hasilnya");
+    plan = open.plan;
+    detail = lessonOf(open.session, plan);
+  } else if (hasResult()) { // videonya tidak bisa dinilai
+    openCard = openResultAgain;
+    facts = unscoredFacts(`tanpa skor ${session}`, clipTab(videos.find((v) => v.detected && !v.score)));
+    detail = UNSCORED_LESSON;
+  } else if (last) {
+    openCard = openHistory;
+    facts = sessionFacts(last, sessions, "Buka Riwayat");
+    // Dinilai sebelum cara menilainya diperbarui? Kekurangannya belum tentu masih yang itu, jadi jangan menyuruh melatihnya.
+    plan = isCurrentScoring(last) ? planOf(last, pictureHanded() === "kidal" ? "kanan" : "kiri") : null;
+    detail = lessonOf(last, plan);
+  }
+  if (running) detail = lessonOf(open ? open.session : last, running, true);
+  practice.fillStrip(practiceStrip, plan, videos);
+  // Lewat sebuah kabar: kalau hero.js gagal dimuat, layar ini tetap jalan. Kartunya sesudah itu, karena cahayanya
+  // menunggu peragaannya (afterShow).
+  hero.dispatchEvent(new CustomEvent("lesson", { detail }));
+  resultCard.show(facts);
+}
+scoreButton.addEventListener("click", () => openCard());
+// Kalimatnya membuka latihannya, sama dengan baris di bawah kartu itu. Tidak ada latihannya? Maka sama dengan kartunya.
+for (const id of ["lesson", "lesson-chip"]) {
+  document.getElementById(id).addEventListener("click", () => (practiceStrip.hidden ? openCard() : practiceStrip.click()));
 }
 refreshStart();
 
@@ -581,9 +709,10 @@ dot.fillRect(0, 0, 1, 1);
 function redrawPictures() {
   dot.fillRect(0, 0, 1, 1);
   picturesFor = null; // gambar di kartu-kartu layar awal (refreshStart)
+  resultCard.redraw();
   result.refresh();   // garis bantu di foto kartu hasil
-  // Lapangan, "Putar 3D", dan Adu swing menggambar lagi begitu ukurannya berubah. Satu piksel, sekejap, cukup.
-  for (const { style, offsetHeight } of document.querySelectorAll(".hero, .turn-stage, .duel")) {
+  // Semua lapangan, "Putar 3D", dan Adu swing menggambar lagi begitu ukurannya berubah. Satu piksel, sekejap, cukup.
+  for (const { style, offsetHeight } of document.querySelectorAll(".hero, .ground, .turn-stage, .duel")) {
     style.minHeight = `${offsetHeight + 1}px`;
     requestAnimationFrame(() => requestAnimationFrame(() => { style.minHeight = ""; }));
   }
@@ -605,6 +734,7 @@ document.addEventListener("visibilitychange", () => {
 // pengguna sedang sibuk, versi baru itu ditawarkan lewat tombol di layar awal.
 startOffline({
   idle,
+  first: fetchFiles(LATER.record).catch(() => {}), // tombol utamanya: layar itu paling mungkin segera dibuka
   offer: (use) => { newVersion = use; refreshStart(); },
   ready: () => { appStored = true; showOfflineNote(); },
 });
@@ -636,13 +766,16 @@ shareButton.addEventListener("click", async () => {
   pauseHere();
   try {
     await fetchFiles(LATER.card);
-    const { shareSwing } = await import("./share-swing.js?v=36");
-    if (statusEl.textContent === CARD_FAILED_TEXT) say(""); // sudah tidak benar lagi
+    const { shareSwing } = await import("./share-swing.js?v=38");
+    forget(CARD_FAILED_TEXT);
     // Sementara itu layarnya ditinggalkan, atau sebuah video ditambahkan? Tombolnya lalu tidak terlihat lagi.
     if (shareButton.offsetParent) shareSwing(videos, lastShown);
   } catch (err) {
     console.warn("Kartunya tidak bisa dibuka.", err);
-    if (shareButton.offsetParent) say(CARD_FAILED_TEXT, true);
+    if (shareButton.offsetParent) {
+      say(err.stale ? STALE_TEXT : CARD_FAILED_TEXT);
+      if (err.stale) statusEl.append(reloadButton("link-button", () => say(CARD_FAILED_TEXT)));
+    }
   }
   shareButton.ariaBusy = null;
 });
@@ -653,7 +786,6 @@ function openPractice() {
   visit("practice");
   practice.show();
 }
-practiceButton.addEventListener("click", openPractice);
 practiceBack.addEventListener("click", () => {
   practice.forgetTest(); // tidak jadi memilih video: video yang ditambah nanti bukan untuk uji ulang
   goBack();
@@ -676,7 +808,7 @@ turnBack.addEventListener("click", () => {
 
 // ---------- LAYAR 10: jadi pelatih ----------
 coachButton.addEventListener("click", () => {
-  visitLater("coach", () => import("./coach-view.js?v=36"), ({ createCoach }) => {
+  visitLater("coach", () => import("./coach-view.js?v=38"), ({ createCoach }) => {
     coach ??= createCoach(document.getElementById("coach"), document.getElementById("coach-pick"));
     coach.show(pictureHanded() === "kidal");
   });
@@ -710,9 +842,9 @@ const aiNews = () => ({
 });
 
 let duel = null; // layarnya, selama terbuka
-const ownButton = document.getElementById("duel-own"); // di akhir pertandingan: "Nilai swing-mu"
+const ownButton = document.getElementById("duel-own"); // di akhir pertandingan: "Rekam swing-mu"
 duelButton.addEventListener("click", () => {
-  visitLater("duel", () => import("./duel-view.js?v=36"), ({ showDuel }) => {
+  visitLater("duel", () => import("./duel-view.js?v=38"), ({ showDuel }) => {
     duel ??= showDuel(document.getElementById("duel"), { borrowAi, aiNews, warmUp, keepScreenOn, ownButton });
   });
 });
@@ -722,6 +854,53 @@ duelBack.addEventListener("click", () => {
 function shutDuel() {
   duel?.close();
   duel = null;
+}
+
+// ---------- SWING YANG BARU DIREKAM ----------
+// Dinilai selagi kameranya jalan terus (swing-judge.js), lalu dibuka di layar Hasil.
+// Satu film berisi satu swing: yang dilihat penjaganya, dengan Impact kira-kira di detik `strike`. Tidak ada yang
+// melihatnya ("Ambil yang barusan")? Maka filmnya dicari seluruhnya, seperti video dari galeri.
+const recordedEntry = ({ file, url, fps, from, times }) =>
+  ({ ...newEntry(file, url), recorded: true, fps, strike: times ? times.impact - from : undefined });
+
+// Baca dan nilai satu film di `video`, persis seperti video dari galeri (analyzeVideo), tetapi tanpa menyentuh
+// layar Hasil, daftar `videos`, atau Riwayat. `recorded` = isian dari swing-judge.js. Hasilnya entri yang sudah
+// dinilai, atau null kalau dibatalkan. Videonya tidak bisa dibaca? Maka error.
+async function judgeFile(recorded, video, tools, tries = 2) {
+  const { stillCurrent, report, turn } = tools;
+  try {
+    return await borrowAi(stillCurrent, async () => {
+      await turn(!aiAwake()); // harus dibangunkan dulu? Halamannya lalu diam sebentar: itu jangan di tengah ayunan
+      if (!stillCurrent()) return null;
+      await warmUpAi();
+      const entry = recordedEntry(recorded);
+      const found = await readFile(entry.file, video, {
+        open: () => openInto(video, entry.url, stillCurrent),
+        stillCurrent, turn, report: (task, percent) => report(percent), show() {}, moments: photoMoments, film: filmFrames,
+      });
+      if (found?.problem) throw new Error(`Film swing-nya tidak bisa di${found.problem}.`);
+      if (!found) return null;
+      const list = splitSwings(entry, found);
+      scoreList(list);
+      return list.at(-1); // ada lebih dari satu? Yang barusan
+    });
+  } catch (err) {
+    if (!err.fromModel || tries < 2) throw err;
+    return judgeFile(recorded, video, tools, tries - 1); // dengan AI yang baru, dari borrowAi
+  }
+}
+
+// Buka layar Hasil dengan swing-swing itu (`items` dari swing-judge.js). Mulai sekarang filmnya milik layar Hasil.
+// Skornya sudah dilihat di layar rekam, jadi tidak dirayakan lagi. Yang belum sempat dinilai masuk antrean biasa.
+function showRecorded(items) {
+  const list = items.map((item) => item.entry ?? recordedEntry(item));
+  nameEntries(list);
+  openResults(list);
+  queue = videos.filter((v) => v.state === "antri");
+  revealed = !queue.length;
+  if (queue.length) return startQueue();
+  scoreAll();
+  finishAll();
 }
 
 // ---------- MEMILIH VIDEO ----------
@@ -750,6 +929,7 @@ function onPick(label, use) {
   input.addEventListener("click", () => {
     shut(); // iPhone lama tidak bilang kalau galerinya ditutup tanpa memilih
     galleryOpen = true;
+    hurry();
     // Langkah ke layar Hasil dipasang sekarang, dari ketukan ini. Memilih videonya bisa lama (lihat steps.js).
     stepOut = stepIn(shut);
     setTimeout(warmUp, 400); // sesudah galerinya tampil: selama dipanaskan, halamannya diam
@@ -763,7 +943,7 @@ function onPick(label, use) {
 function offerReload(err) {
   console.error(err);
   showScreen("start");
-  say("Ada yang macet, jadi videomu belum terbuka. ", true);
+  say("Ada yang macet, jadi videomu belum terbuka. ");
   const button = make("button", "link-button", "Muat ulang");
   button.type = "button";
   button.addEventListener("click", () => location.reload());
@@ -783,17 +963,18 @@ backButton.addEventListener("click", () => {
 analyzeButton.addEventListener("click", () => startAnalysis(chooseFiles(uploadedFiles()))); // yang sama: sekali saja
 
 // ---------- MULAI ANALISIS ----------
-function newEntry(file) {
+// `url` = link sementara ke file di HP; tidak ada yang dikirim ke mana pun.
+function newEntry(file, url = URL.createObjectURL(file)) {
   return {
     label: "", // namanya di layar, misalnya "Video 2" (lihat nameEntries di swings.js)
     file, // untuk mendengarkan bunyi bolanya (sound.js)
-    url: URL.createObjectURL(file), // link sementara ke file di HP; tidak ada yang dikirim ke mana pun
+    url,
     size: file.size, // untuk mengenali video yang sama di riwayat
     state: "antri", // "antri" → "analisis" → "selesai" (atau "gagal")
     problem: "",    // kalau gagal: alasan singkat, misalnya "Gagal dibuka" (kabar lengkapnya di `news`)
     progress: 0,
     // Diisi sesudah dianalisis (lihat akhir `analyse` di analysis.js):
-    poses: [], drawn: [], aspect: 1, phases: null, positions: null, pictures: null, photos: null, detected: null,
+    poses: [], drawn: [], aspect: 1, phases: null, positions: null, pictures: null, photos: null, film: null, detected: null,
     space: null, // letak badannya di ruang (space.js)
     clip: null, // masalah di videonya (lihat clip-check.js)
     score: null,
@@ -817,7 +998,7 @@ function openResults(list) {
 }
 
 function startAnalysis(files, tooMany = false) {
-  const list = files.map(newEntry);
+  const list = files.map((file) => newEntry(file));
   nameEntries(list);
   openResults(list);
   startQueue(tooMany);
@@ -825,13 +1006,11 @@ function startAnalysis(files, tooMany = false) {
 
 // Analisis semua yang ada di `queue`. `tooMany` = pengguna memilih lebih banyak dari itu.
 function startQueue(tooMany) {
-  firstTip = tooMany ? `Paling banyak ${MAX_VIDEOS} video untuk satu hasil. Sisanya tidak ikut dianalisis.` : "";
+  fetchReveal();
   if (modelFailed) loadAi(); // tadi gagal: coba lagi
-  restartButton.textContent = "Batal";
-  if (aiReady()) showProgress("Memulai analisis", 0);
-  else showWaiting();
+  showWaiting();
+  if (tooMany) waiting.remind(`Paling banyak ${MAX_VIDEOS} video untuk satu hasil. Sisanya tidak ikut dianalisis.`);
   keepScreenOn(true); // dilepas lagi di finishAll() atau saat dibatalkan
-  updateVideoTabs(); // hasil yang tadi (sebelum "Tambah video") belum bisa dibuka selama analisis
   processQueue();
 }
 
@@ -843,7 +1022,7 @@ function scored() {
 }
 // Masih boleh ditambah berapa? (Satu file bisa muncul beberapa kali kalau isinya beberapa swing.)
 function roomLeft() {
-  return MAX_VIDEOS - new Set(scored().map((v) => v.url)).size;
+  return MAX_VIDEOS - new Set(scored().map(sourceOf)).size;
 }
 
 const TOLD_MS = 6000; // selama ini tombolnya berkata bahwa videonya sudah ada
@@ -858,7 +1037,7 @@ onPick(addLabel, (picked) => {
   }
   hideResults();
   session++;
-  queue = files.slice(0, roomLeft()).map(newEntry);
+  queue = files.slice(0, roomLeft()).map((file) => newEntry(file));
   keepOnly(kept, queue);
   buildVideoTabs();
   showScreen("result"); // dari atas lagi, seperti analisis yang pertama
@@ -884,33 +1063,109 @@ function isSample() {
   return videos.some((v) => v.sample);
 }
 
-// Kabarnya ditulis di tombolnya sendiri, tepat di tempat orang baru saja mengetuk.
-sampleButton.addEventListener("click", async () => {
-  const before = session;
-  sampleButton.disabled = true;
-  sampleButton.textContent = "Menyiapkan...";
+// Dibuka dari kartu hasil di layar awal, atau dari skor contoh di lapangan, selama belum ada hasil sendiri. Kabarnya
+// ditulis di kedua tempat itu: tepat di tempat orang baru saja mengetuk.
+let sampleOpening = false; // ada beberapa pintu ke sini, dan diketuk dua kali pun ia cukup dibuka sekali
+async function openSample() {
+  if (sampleOpening) return;
+  sampleOpening = true;
+  const before = session, tell = (detail) => hero.dispatchEvent(new CustomEvent("news", { detail }));
+  // Sementara itu pengguna memilih videonya sendiri, atau pindah layar? Jangan direbut.
+  const left = () => session !== before || screens.start.hidden;
+  scoreButton.disabled = true;
+  forget(SAMPLE_FAILED_TEXT); // sekarang dicoba lagi
+  resultCard.say("Membuka contoh...");
+  tell("Membuka contoh...");
   try {
     await wait(50); // beri waktu browser menampilkan bahwa kartunya sudah ditekan
+    const scene = fetchReveal();
     const { file, found } = await loadSample(pictureHanded() === "kanan", photoMoments);
-    sampleButton.textContent = SEE_SAMPLE;
-    // Sementara itu pengguna memilih videonya sendiri, atau pindah layar.
-    if (session !== before || screens.start.hidden) return;
-    openResults([{ ...newEntry(file), ...found, label: "Contoh", state: "selesai", sample: true }]);
+    await Promise.race([scene, wait(1000)]); // internetnya lambat? Contohnya tidak ikut menunggu
+    if (left()) return;
+    // Tulisan di tandanya. Belum tahu penggunanya kanan atau kidal? Pegolfnya kidal, dan itu dikatakan: untuk pegolf
+    // kanan, setiap "kiri" dan "kanan" di contohnya terbalik.
+    const sample = pictureHanded() ? "Contoh" : "Contoh: pegolf kidal";
+    const entry = { ...newEntry(file), ...found, label: "Contoh", state: "selesai", sample };
+    if (revealer) {
+      prepareFilm(entry);
+      await Promise.race([film.clip.catch(() => {}), wait(PATIENCE_MS)]); // tidak terbuka? reveal.js memakai fotonya
+      if (left()) return dropFilm();
+      await darken();
+      revealEl.classList.add("already-dark"); // layarnya berganti di baliknya: jangan menggelap sekali lagi
+    }
+    openResults([entry]);
     scoreAll();
     finishAll();
   } catch (err) {
     console.error(err);
-    sampleButton.textContent = "Gagal dibuka. Periksa internetmu.";
+    resultCard.say("Gagal dibuka. Periksa internetmu.");
+    say(SAMPLE_FAILED_TEXT); // dari lapangan, kartunya bisa tidak terlihat
   } finally {
-    sampleButton.disabled = false;
+    tell("");
+    scoreButton.disabled = false;
+    sampleOpening = false;
   }
-});
+}
+
+// ---------- SKORNYA MUNCUL (reveal-view.js) ----------
+// Skor yang baru tidak muncul begitu saja: layarnya menjadi gelap, swing-nya sendiri berjalan sekali, dan dari sana
+// keluar angkanya. Filenya diunduh selagi videonya dibaca. Belum sampai? Maka halaman hasilnya langsung tampil.
+const PATIENCE_MS = 700; // selama ini contohnya masih boleh menunggu videonya terbuka
+const revealEl = document.getElementById("reveal");
+let revealer = null; // isi reveal-view.js, begitu sudah diunduh
+let film = null;     // videonya, sudah dibuka lebih dulu (openFilm di sana)
+const played = new Set(); // adegan yang lengkap cukup sekali: untuk contohnya, dan untuk swing sendiri
+async function fetchReveal() {
+  try {
+    await fetchFiles(LATER.reveal);
+    revealer = await import("./reveal-view.js?v=38");
+  } catch (err) {
+    console.warn("Skornya nanti tampil tanpa adegannya.", err);
+  }
+}
+// Membuka videonya makan waktu. Maka itu dikerjakan lebih dulu, di balik layar yang masih tampil.
+function prepareFilm(entry) {
+  revealEl.hidden = false; // masih bening; iPhone tidak menggambar video yang tersembunyi
+  film = revealer.openFilm(revealEl, entry);
+}
+// Sudah selesai, atau tidak jadi: analisisnya dibatalkan, atau tidak ada skornya.
+function dropFilm() {
+  film?.close();
+  film = null;
+  revealEl.hidden = true;
+}
+// Hasilnya janji: layarnya sudah gelap. (Di halaman yang tersembunyi gerakannya tidak pernah selesai.)
+function darken() {
+  revealEl.hidden = false;
+  revealEl.classList.add("dark");
+  const fading = revealEl.getAnimations({ subtree: true }).map((one) => one.finished.catch(() => {}));
+  return Promise.race([Promise.all(fading), wait(600)]);
+}
+
+// `news` = dari showTotal di result-view.js. Di belakangnya halaman hasilnya sudah terisi; ia belum bisa disentuh.
+// Hasilnya janji: halamannya sudah terlihat.
+async function playReveal(news) {
+  const dark = revealEl.classList.contains("dark"); // contohnya: layar awalnya yang menjadi gelap
+  waiting.progress(100);
+  darken().then(hideWaiting);
+  const kind = isSample() ? "contoh" : "sendiri";
+  reveal = revealer.revealResult(revealEl, news, { short: played.has(kind), clip: film?.clip, dark });
+  played.add(kind);
+  coverResult();
+  await reveal.done.catch((err) => console.warn("Adegan skornya terhenti.", err));
+  reveal = null;
+  revealEl.classList.remove("dark", "already-dark");
+  dropFilm();
+  coverResult();
+  screens.result.focus({ preventScroll: true });
+  result.arrive();
+}
 
 // ---------- LAYAR 3: hasil ----------
 // "Mulai lagi" = pulang ke layar awal. Hasil yang sudah jadi TIDAK dibuang: selama belum ada
-// analisis baru, hasilnya masih bisa dibuka lagi lewat kartu "Hasil terakhir" di layar awal.
-// Jadi salah pencet tidak menghilangkan apa-apa. Selama analisis, tombol yang sama berbunyi "Batal", dan
-// "← Kembali" kalau tidak ada skornya: di sana belum ada yang bisa "diulang".
+// analisis baru, hasilnya masih bisa dibuka lagi lewat kartu hasil di layar awal.
+// Jadi salah pencet tidak menghilangkan apa-apa. Tanpa skor bunyinya "← Kembali": belum ada yang bisa "diulang".
+// Tombol "Batal" selama videonya dibaca juga ke sini.
 let lastShown = null; // video yang penilaiannya terakhir tampil di layar hasil
 function hasResult() {
   return finishedSession === session && !isSample() && videos.some((v) => v.state === "selesai" && v.detected);
@@ -930,11 +1185,11 @@ function leaveResult() {
 }
 restartButton.addEventListener("click", leaveResult);
 
-lastResultButton.addEventListener("click", () => {
+function openResultAgain() {
   showScreen("result");
   const entry = lastShown || videos.find((v) => v.state === "selesai" && v.detected);
   if (entry) showResult(entry);
-});
+}
 
 // Batalkan analisis yang sedang berjalan atau masih menunggu. Video yang sudah selesai dibaca tidak ikut
 // dibuang: menunggunya lama, dan "Batal" di video ketiga biasanya berarti "yang ini tidak usah". Tidak ada
@@ -943,7 +1198,8 @@ function stopAnalysis() {
   const kept = finishedSession === session ? [] : videos.filter((v) => v.state === "selesai");
   session++; // analisis yang masih berjalan akan berhenti sendiri
   keepScreenOn(false);
-  hideProgress();
+  hideWaiting();
+  dropFilm();
   if (!kept.some((v) => v.score)) {
     clearResults();
     return;
@@ -979,7 +1235,8 @@ function hideResults() {
   hidePlayer();
   result.hide();
   lastShown = null;
-  for (const element of [handedAsk, handedFold, compareButton, shareButton, nextLabel, addLabel]) element.hidden = true;
+  for (const element of [handedAsk, compareButton, shareButton, handedFold, endEl]) element.hidden = true;
+  endNote.textContent = "";
 }
 
 // Buat satu tombol untuk setiap video (atau swing) di layar Hasil.
@@ -996,7 +1253,7 @@ function buildVideoTabs() {
       <span class="video-tab-angle"></span>
       <span class="video-tab-note"></span>`;
     tab.addEventListener("click", () => {
-      if (entry.state === "selesai" && progressEl.hidden && openedEntry() !== entry) showResult(entry);
+      if (entry.state === "selesai" && openedEntry() !== entry) showResult(entry);
     });
     entry.tab = tab;
     videoTabsEl.appendChild(tab);
@@ -1004,25 +1261,20 @@ function buildVideoTabs() {
   updateVideoTabs();
 }
 
-// Perbarui tulisan di setiap tombol video sesuai keadaannya.
+// Perbarui tulisan di setiap tombol video sesuai keadaannya. (Selama masih ada yang dibaca, tombolnya tidak terlihat.)
 function updateVideoTabs() {
   for (const entry of videos) {
     let angle = "";
     let note = "";
     let warning = false;
-    if (entry.state === "antri") {
-      angle = "Menunggu";
-    } else if (entry.state === "analisis") {
-      angle = `${entry.progress}%`;
-      note = "Menganalisis...";
-    } else if (entry.state === "gagal") {
+    if (entry.state === "gagal") {
       angle = entry.problem || "Gagal";
       warning = true;
-    } else if (!entry.score) {
+    } else if (entry.state === "selesai" && !entry.score) {
       angle = clipTab(entry); // misalnya "Terputar" atau "Kaki terpotong"
       note = "Tidak dinilai";
       warning = true;
-    } else {
+    } else if (entry.score) {
       // Swing-swing dari satu video sudutnya sama: tidak perlu diulang di setiap tombol.
       angle = videos.some((v) => v !== entry && v.url === entry.url) ? "" : angleText(entry.detected);
       note = `Skor ${entry.score.total}`;
@@ -1033,7 +1285,7 @@ function updateVideoTabs() {
     noteEl.className = `video-tab-note ${entry.score ? scoreClass(entry.score.total) : ""}`;
     entry.tab.classList.toggle("warning", warning);
     markActive(entry.tab, entry === openedEntry());
-    entry.tab.disabled = entry.state !== "selesai" || !progressEl.hidden; // selama analisis pemutarnya dipakai
+    entry.tab.disabled = entry.state !== "selesai";
   }
 }
 
@@ -1060,7 +1312,7 @@ async function processQueue() {
       next.retried = true;
       next.state = "antri";
       next.progress = 0;
-      showProgress("Menyiapkan ulang AI", overallProgress());
+      waiting.say("Menyiapkan ulang AI");
     } else if (current) {
       failVideo(next, "Analisis gagal", "gagal dianalisis. Coba sekali lagi; kalau tetap gagal, muat ulang halaman.");
     }
@@ -1076,16 +1328,20 @@ async function processQueue() {
 
 // Tandai sebuah video sebagai gagal: `problem` untuk tombolnya, `news` untuk kabar di atas hasilnya (tanpa
 // nama videonya).
+const CANNOT_READ = { // menurut `problem` dari read-file.js
+  buka: ["Gagal dibuka", "tidak bisa dibuka. Coba video lain (MP4 atau MOV)."],
+  baca: ["Gagal dibaca", "tidak bisa dibaca: panjang atau gambarnya tidak ada. Coba video lain."],
+};
 function failVideo(entry, problem, news) {
   Object.assign(entry, { state: "gagal", problem, news });
-  say(failNews(), true);
+  say(failNews());
 }
 
 // Kabar tentang semua video yang gagal. Yang alasannya sama disebut bersama: "Video 2 dan Video 3 tidak
 // bisa dibuka. Coba video lain."
 function failNews() {
   const failed = videos.filter((v) => v.state === "gagal");
-  const names = (news) => (fileCount() < 2 ? "Videomu" : failed.filter((v) => v.news === news).map((v) => v.label).join(" dan "));
+  const names = (news) => (videos.length < 2 ? "Videomu" : failed.filter((v) => v.news === news).map((v) => v.label).join(" dan "));
   return [...new Set(failed.map((v) => v.news))].map((news) => `${names(news)} ${news}`).join(" ");
 }
 
@@ -1097,15 +1353,21 @@ function finishAll() {
   if (!videos.length || finishedSession === session) return;
   finishedSession = session;
   keepScreenOn(false); // analisis selesai: layar boleh mati sendiri lagi
-  hideProgress();
-  if (revealed) window.scrollTo(0, 0); // tidak ada skor baru; alasannya ada di paling atas
-  showSummary();
+  window.scrollTo(0, 0); // skornya ada di paling atas, atau alasan kenapa tidak ada skor yang baru
+  const news = showSummary();
+  landed = news && revealer ? playReveal(news) : null;
+  if (!landed) {
+    hideWaiting();
+    dropFilm();
+    screens.result.focus({ preventScroll: true });
+    result.arrive(news);
+  }
   const read = videos.filter((v) => v.state === "selesai");
   const first = read.find((v) => v.score) ?? read[0];
   if (first) {
     showResult(first, failNews());
   } else {
-    say(failNews(), true); // semuanya gagal
+    say(failNews()); // semuanya gagal
     hidePlayer(); // tidak ada yang bisa diputar: jangan sisakan kotak hitam kosong
   }
 }
@@ -1126,44 +1388,30 @@ async function analyzeVideo(entry) {
   const mySession = session;
   const stillCurrent = () => mySession === session; // false kalau pengguna menekan "Batal"
   entry.state = "analisis";
-  // Kabar kemajuan, misalnya "Membaca swing di videomu", "Membaca swing di Video 2 dari 3", atau
-  // "Membaca swing 1 dari 4 di Video 2" (dua kali "dari" membingungkan).
   const files = fileCount();
-  const report = (task, percent = entry.progress) => {
+  const report = (task, percent) => {
     entry.progress = percent;
-    const place = files < 2 ? "videomu" : task.includes(" dari ") ? entry.label : `${entry.label} dari ${files}`;
-    showProgress(`${task} ${place}`, overallProgress());
-    updateVideoTabs();
+    waiting.progress(overallProgress());
   };
-  report("Membuka");
+  waiting.begin(files < 2 ? "" : `${entry.label} dari ${files}`);
+  report("Membuka", 0);
 
-  // Bunyi bolanya didengarkan SEBELUM videonya dibuka. Kalau keduanya bersamaan, Safari kadang berhenti
-  // memberi gambar.
-  const knocks = await hearKnocks(entry.file);
-  if (!stillCurrent()) return;
-  const loaded = await loadIntoPlayer(entry);
-  if (!stillCurrent()) return;
-  if (loaded !== "siap") {
-    failVideo(entry, "Gagal dibuka", "tidak bisa dibuka. Coba video lain (MP4 atau MOV).");
-    return;
-  }
-  await standStill(videoElement);
-  if (!stillCurrent()) return;
-  // Beberapa file (misalnya hasil rekaman layar tertentu) tidak punya info panjang video, dan
-  // file yang isinya hanya suara tidak punya gambar.
-  const { duration, videoWidth } = videoElement;
-  if (!Number.isFinite(duration) || duration <= 0 || !videoWidth) {
-    failVideo(entry, "Gagal dibaca", "tidak bisa dibaca: panjang atau gambarnya tidak ada. Coba video lain.");
-    return;
-  }
-
-  showScanning(true); // dimatikan lagi oleh hideProgress
-  const found = await readSwings(videoElement, {
-    knocks, stillCurrent, report, show: showPose,
-    onPause: () => { progressTitle.textContent = "Dijeda. Buka lagi halaman ini untuk melanjutkan."; },
-    moments: photoMoments,
+  const found = await readFile(entry.file, videoElement, {
+    open: async () => await loadIntoPlayer(entry) === "siap",
+    ready: () => waiting.watch(videoElement),
+    stillCurrent, report, show: waiting.show, onPause: waiting.pause, moments: photoMoments,
+    film: filmFrames,
+    news(what, about) {
+      waiting.news(what, about, what === "photos" && about.detected ? `Direkam dari ${angleText(about.detected).toLowerCase()}.` : "");
+      // Dari beberapa video belum diketahui yang mana yang nanti berjalan di belakang skornya.
+      if (what === "again" && files < 2 && revealer && !film) prepareFilm({ url: entry.url, phases: about.phases });
+    },
   });
   if (!found) return; // dibatalkan
+  if (found.problem) {
+    failVideo(entry, ...CANNOT_READ[found.problem]);
+    return;
+  }
 
   // Setiap swing menjadi "video" sendiri di daftar `videos`, jadi tombol, skor gabungan, dan
   // "Bandingkan" memperlakukannya seperti video lain. Yang pertama tetap entri yang sama: itu yang
@@ -1189,22 +1437,28 @@ async function analyzeVideo(entry) {
   );
 }
 
-// Momen yang dipotret besar untuk kartu hasil: Address, dan momen garis bantu setiap penilaian.
-// Dihitung untuk pegolf kanan DAN kidal, supaya fotonya tetap ada kalau pilihannya diganti nanti.
+// Momen yang dipotret besar untuk kartu hasil: Address, dan momen garis bantu setiap penilaian. Yang tidak diukur dari
+// Address, tetapi dari momen lain, punya `since`: momen itu juga.
 function photoMoments(found) {
   if (checkClip(found)?.stop) return []; // tidak dinilai: tidak ada kartu hasil yang memakainya
-  const frames = new Set([found.phases.address]);
-  for (const handed of ["kanan", "kidal"]) {
-    for (const { guide, experimental } of scoreEntry(found, handed)?.metrics ?? []) {
-      if (guide && !experimental) frames.add(guide.at);
-    }
-  }
-  return [...frames];
+  return [...new Set([found.phases.address, ...metricsWithGuide(found).flatMap(({ guide: { at, since = at } }) => [since, at])])];
 }
 
+// Gambar-gambar yang dibutuhkan supaya foto setiap kekurangan bisa bergerak (replay.js), urut waktu.
+function filmFrames(found) {
+  if (checkClip(found)?.stop) return [];
+  const faults = metricsWithGuide(found).filter(({ score }) => score < GOOD_SCORE);
+  return [...new Set(faults.flatMap(({ guide }) => movingFrames(guide, found.phases)))].sort((a, b) => a - b);
+}
+
+// Dihitung untuk pegolf kanan DAN kidal, supaya fotonya tetap ada kalau pilihannya diganti nanti.
+const metricsWithGuide = (found) => ["kanan", "kidal"]
+  .flatMap((handed) => scoreEntry(found, handed)?.metrics ?? [])
+  .filter(({ guide, experimental }) => guide && !experimental);
+
 // Tampilkan hasil sebuah video yang sudah selesai dianalisis. `trouble` = kabar tentang video lain yang
-// baru saja gagal. Kabar itu tidak ditimpa keterangan video ini: tanpa itu, hasil yang lama tampil
-// lagi begitu saja, dan pengguna tidak tahu kenapa video tambahannya tidak ikut dinilai.
+// baru saja gagal: tanpa itu hasil yang lama tampil lagi begitu saja, dan pengguna tidak tahu kenapa video
+// tambahannya tidak ikut dinilai.
 async function showResult(entry, trouble = "") {
   const opened = loadIntoPlayer(entry);
   showVideo(entry); // penilaiannya langsung ikut berganti, tanpa menunggu videonya terbuka
@@ -1218,44 +1472,53 @@ async function showResult(entry, trouble = "") {
     hidePlayer();
     updateVideoTabs();
     say(`${entry.label} tidak bisa dibuka lagi. ` + (videos.length > 1
-      ? "Ketuk tombol videonya untuk mencoba sekali lagi." : `Ketuk "${restartButton.textContent}", lalu pilih videonya.`), true);
+      ? "Ketuk tombol videonya untuk mencoba sekali lagi." : `Ketuk "${restartButton.textContent}", lalu pilih videonya.`));
     return;
   }
-  if (trouble) say(trouble, true);
-  else if (!entry.sample) say(
-    // Dengan beberapa video, sudutnya sudah tertulis di tombolnya.
-    (entry.score && fileCount() < 2 ? `Sudut kamera: ${angleText(entry.detected).toLowerCase()}.` : "") +
-    (entry.skipped ? ` Masih ada ${entry.skipped} swing lagi, tapi paling banyak ${MOST_SWINGS} yang dinilai.` : "")
-  );
-  startPlayback();
+  say(trouble);
+  await landed; // skornya masih muncul: dua video yang berjalan sekaligus membuat keduanya tersendat
+  if (openedEntry() === entry) startPlayback();
 }
 
+// Hasilnya: bahan untuk memunculkan skor yang baru, atau null (lihat result-view.js).
 function showTotal() {
-  result.showTotal(videos, !revealed);
+  const news = result.showTotal(videos, !revealed);
   revealed = true;
+  return news;
 }
 
 // Bagian layar Hasil yang menyangkut SEMUA videonya: skor gabungan, kartu hasil, dan tombol-tombol
-// yang bergantung pada jumlah videonya.
+// yang bergantung pada jumlah videonya. Hasilnya sama dengan showTotal.
 function showSummary() {
-  showTotal();
+  const news = showTotal();
   handedAsk.hidden = !videos.some((v) => !v.sample && v.score && !sideKnown(v.score));
-  handedFold.open = false;
   compareButton.hidden = comparable(videos).length < 2;
-  // Contohnya bukan swing-mu, jadi tidak ada yang dibagikan. Langkah berikutnya di sana "Coba dengan videomu".
+  // Contohnya bukan swing-mu, jadi tidak ada yang dibagikan.
   shareButton.hidden = isSample() || !videos.some((v) => v.score && handPath(v));
   restartButton.textContent = isSample() || !scored().length ? "← Kembali" : "Mulai lagi";
-  // Tombol besarnya: sesudah contoh hasil, dan kalau tidak satu pun videonya terbaca.
-  nextLabel.hidden = !isSample() && videos.some((v) => v.state === "selesai");
-  nextLabel.firstChild.textContent = isSample() ? "Coba dengan videomu" : "Pilih video lain";
-  // Tidak ada yang dinilai? Tombol "Pilih video lain" ada di kartunya (clip-view.js).
-  addLabel.hidden = isSample() || !videos.some((v) => v.score) || roomLeft() < 1;
-  addLabel.querySelector("span").textContent = addText();
+  showEnd();
+  return news;
+}
+
+// Penutup halamannya: swing berikutnya.
+function showEnd() {
+  const words = endWords({
+    sample: isSample(), judged: scored().length > 0, read: videos.some((v) => v.state === "selesai"),
+    canRecord, add: roomLeft() > 0 ? addText() : "",
+  });
+  document.getElementById("end-title").textContent = words.title;
+  for (const [button, text] of [[recordAgain, words.record], [nextLabel, words.gallery], [addLabel, words.add]]) {
+    button.hidden = !text;
+    button.querySelector("span").textContent = text;
+  }
+  handedFold.open = false;
+  endEl.hidden = !(words.record || words.gallery || words.add);
 }
 function showVideo(entry) {
   lastShown = entry;
   result.showVideo(entry, videos.length > 1);
   showHanded(entry);
+  endNote.textContent = entry.skipped ? `Di videomu masih ada ${entry.skipped} swing lagi, tapi paling banyak ${MOST_SWINGS} yang dinilai.` : "";
 }
 
 // Tandai tombol yang sedang dipilih: warnanya (kelas "active"), dan `aria-pressed` supaya
@@ -1267,8 +1530,8 @@ function markActive(button, on) {
 
 const sideKnown = (score) => score.handedChosen || score.handedSure;
 
-// "Pegolf: Otomatis / Kanan / Kidal" dan keterangannya. Kalau aplikasinya kurang yakin, hal yang sama
-// ditanyakan tepat di bawah skornya. Sesudah dijawab pertanyaannya belum hilang, supaya salah ketuk
+// Baris kecil di penutupnya: "Pegolf kidal · sudut depan", dan di baliknya pilihannya. Kalau aplikasinya kurang yakin,
+// hal yang sama ditanyakan tepat di bawah skornya. Sesudah dijawab pertanyaannya belum hilang, supaya salah ketuk
 // bisa langsung dibetulkan.
 function showHanded(entry) {
   for (const button of handedButtons) markActive(button, button.dataset.handed === handedChoice);
@@ -1278,7 +1541,9 @@ function showHanded(entry) {
   const score = entry.score;
   handedFold.hidden = !score || Boolean(entry.sample); // pegolf di contohnya tidak perlu ditebak
   if (!score) return;
-  handedFold.querySelector("summary span").textContent = `${score.handed}${sideKnown(score) ? "" : " (kurang yakin)"}`;
+  // Dengan beberapa video, sudutnya sudah tertulis di tombolnya.
+  const angle = fileCount() < 2 ? ` · sudut ${angleText(entry.detected).toLowerCase()}` : "";
+  handedFold.querySelector("summary").textContent = `Pegolf ${score.handed}${sideKnown(score) ? "" : " (kurang yakin)"}${angle}`;
   if (score.handedChosen) {
     handedNote.textContent = `Dinilai sebagai pegolf ${score.handed} (pilihanmu).`;
   } else if (score.handedSure) {

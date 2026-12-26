@@ -56,8 +56,9 @@ export default async function run(h, fresh) {
   //   tells  : false = browser lama, yang tidak pernah memberi tahu waktu gambarnya
   //   starts : kalau diputar, gambarnya mulai maju sesudah sekian milidetik
   //   rate   : kecepatan putarnya, yang terakhir dipilih pengguna
+  //   known  : kapan setiap gambarnya mulai tampil (bawaan: 30 gambar per detik)
   // video.restart() : browsernya sendiri yang memutarnya lagi, tanpa disuruh.
-  function fakeVideo(habits, { detour, tells = true, starts = 30, paused = true, rate = 1 } = {}) {
+  function fakeVideo(habits, { detour, tells = true, starts = 30, paused = true, rate = 1, known } = {}) {
     const video = Object.assign(document.createElement("canvas"), { width: 8, height: 8, log: [], listeners: 0, playbackRate: rate });
     const pen = video.getContext("2d");
     const waiting = []; // permintaan "kabari aku gambar berikutnya"
@@ -65,7 +66,8 @@ export default async function run(h, fresh) {
     let time = 0, jump = 0, visits = 0, playing = null, awake = false;
     let start = 0, from = 0; // sejak kapan videonya berjalan, dan dari detik mana
     const paint = (of) => { const shade = Math.round(of * 100); pen.fillStyle = `rgb(${shade}, ${shade}, ${shade})`; pen.fillRect(0, 0, 8, 8); };
-    const tell = (of) => { for (const callback of waiting.splice(0)) callback(0, { mediaTime: Math.floor(of * 30 + 1e-6) / 30 }); };
+    const begins = (of) => (known ? known.filter((start) => start <= of).at(-1) : Math.floor(of * 30 + 1e-6) / 30);
+    const tell = (of) => { for (const callback of waiting.splice(0)) callback(0, { mediaTime: begins(of) }); };
     if (tells) {
       video.requestVideoFrameCallback = (callback) => { waiting.push(callback); return callback; };
       video.cancelVideoFrameCallback = (callback) => { if (waiting.includes(callback)) waiting.splice(waiting.indexOf(callback), 1); };
@@ -132,7 +134,7 @@ export default async function run(h, fresh) {
     const video = fakeVideo(habits, options);
     const shadeNow = () => video.getContext("2d").getImageData(0, 0, 1, 1).data[0];
     const { value, error, ms } = await withClock(async () => {
-      await standStill(video);
+      await standStill(video, options.known);
       const kept = video.listeners; // "emptied", untuk mengikuti gambarnya
       await seekReliably(video, 0, () => true);
       await seekReliably(video, last, () => true);
@@ -237,6 +239,19 @@ export default async function run(h, fresh) {
     expectEqual("gambar yang datang di saat yang salah", stray.seen, "150");
   });
 
+  // Film dari kamera di sini: gambarnya tidak berjarak sama, dan yang sebelumnya (detik 1,46) cukup dekat dengan detik 1,5.
+  const known = [0, 1, 1.3, 1.46, 1.495, 1.52];
+  const oldNear = await read([{ seeked: 20, picture: 20, of: 1.47 }, OK], { known });
+  const slowNear = await read([{ seeked: 20, picture: 110 }], { known, last: 1.47 });
+  const sameNear = await read([OK], { known: known.slice(0, 4), last: 1.47 });
+  const exactly = await read([OK], { known: [0, 1, 1.3, 1.5] });
+  test("Baca gambar: di film yang direkam di sini hanya satu gambar yang benar, juga kalau yang sebelumnya dekat sekali", () => {
+    expectEqual("gambar lama yang terlambat", `${oldNear.log} -> ${oldNear.shade}`, "L1.5 L1.3 L1.5 -> 150");
+    expectEqual("gambar baru yang lama sekali datangnya", `${slowNear.log} -> ${slowNear.seen}`, "L1.5 -> 150");
+    expectEqual("masih gambar yang tadi: tidak perlu melompat", `${sameNear.log} -> ${sameNear.seen}`, " -> 147");
+    expectEqual("sedikit sesudah pergantian gambarnya, tidak tepat di sana", exactly.log, "L1.501");
+  });
+
   // Videonya baru dijeda, dan satu gambar masih di jalan. Tanpa menunggu gambar itu, gambar pertama yang
   // dibaca bisa jadi bukan yang diminta.
   const opened = await withClock(async () => {
@@ -318,7 +333,7 @@ export default async function run(h, fresh) {
   });
 
   test("Baca gambar: tidak ada pendengar yang tertinggal di pemutar", () => {
-    const all = [smooth, late, same, oldPicture, early, nextPicture, stray, stuckTwice, stuckAlways, deepSleep, slowPhone,
+    const all = [smooth, late, same, oldPicture, early, nextPicture, stray, oldNear, slowNear, sameNear, stuckTwice, stuckAlways, deepSleep, slowPhone,
       emptied, emptiedOld, locked, lockedBlind, restarted, restartedLate, stubborn];
     for (const result of [...all, ...Object.values(cancelled)]) expectEqual("pendengar yang tersisa", result.listeners, 0);
   });
@@ -393,8 +408,8 @@ export default async function run(h, fresh) {
   });
   const rest = (at, frames) => go(at, at, frames, even);
   const LOW = { x: 0.5, y: 0.62 }, HIGH = { x: 0.7, y: 0.25 }, END = { x: 0.3, y: 0.28 };
-  const upAndDown = (down = 9) =>
-    [...rest(LOW, 30), ...go(LOW, HIGH, 27, gentle), ...rest(HIGH, 3), ...go(HIGH, LOW, down, faster)];
+  const upAndDown = (down = 9, high = HIGH) =>
+    [...rest(LOW, 30), ...go(LOW, high, 27, gentle), ...rest(high, 3), ...go(high, LOW, down, faster)];
   const swing = (down) => [...upAndDown(down), ...go(LOW, END, 12, slower), ...rest(END, 45)];
   const stroll = (frames) => go({ x: 0.2, y: 0.55 }, { x: 0.8, y: 0.5 }, frames, even); // tangan orang yang berjalan
   const listed = ({ address, top, impact, finish, timing }, minus = 0) =>
@@ -449,10 +464,11 @@ export default async function run(h, fresh) {
   });
 
   // ---------- Gambar Finish ----------
-  // Tangannya berhenti di frame 80. `after` = tempat tangannya di frame-frame sesudahnya. Hasilnya: gambar
-  // Finish diambil berapa frame sesudah tangannya berhenti.
-  const finishAfter = (after, { size, sceneEnd, lost = [], finished = true } = {}) => {
-    const path = [...upAndDown(), ...go(LOW, END, 11, slower)]; // frame 0 sampai 79
+  // Tangannya berhenti di frame 80. `after` = tempat tangannya di frame-frame sesudahnya. `high` = setinggi apa tangannya
+  // di Top (0 = pinggul, 1 = bahu, ayunan penuh = 1,4 atau lebih). Hasilnya: gambar Finish diambil berapa frame sesudah
+  // tangannya berhenti.
+  const finishAfter = (after, { size = 0.2, high = 1.75, sceneEnd, lost = [], finished = true } = {}) => {
+    const path = [...upAndDown(9, { x: HIGH.x, y: 0.6 - high * size }), ...go(LOW, END, 11, slower)]; // frame 0 sampai 79
     const poses = bodies([...path, END, ...after], size);
     for (const frame of lost) poses[frame] = null;
     const phases = { address: 29, top: 59, impact: 68, finish: 80, finished, sceneEnd, timing: { address: 29, top: 59, impact: 68 } };
@@ -466,6 +482,12 @@ export default async function run(h, fresh) {
     expectEqual("videonya habis 3 frame kemudian", finishAfter(rest(END, 3)), 3);
     expectEqual("adegannya habis 2 frame kemudian", finishAfter(rest(END, 10), { sceneEnd: 82 }), 2);
     expectEqual("Finish-nya tidak terekam", finishAfter(rest(END, 10), { finished: false }), null);
+  });
+
+  test("Gambar Finish: di ayunan pendek paling lama 2 frame, karena stiknya berhenti bersama tangannya", () => {
+    for (const high of [0.7, 1, 1.3]) expectEqual(`tangan di Top setinggi ${high}`, finishAfter(rest(END, 10), { high }), 2);
+    expectEqual("ayunan penuh", finishAfter(rest(END, 10), { high: 1.45 }), 5);
+    expectEqual("tangannya langsung turun lagi", finishAfter(drift(0.04), { high: 1 }), 1);
   });
 
   test("Gambar Finish: berhenti sebelum tangannya pergi lebih dari seperempat panjang badan", () => {

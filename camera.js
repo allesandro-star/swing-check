@@ -23,7 +23,7 @@
 //
 // File ini hanya berisi hitungan dan tidak menyentuh halaman, jadi bisa dites sendiri
 // (tests/camera.test.js).
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 
 // Sisi pendek gambar kecil, dalam piksel.
 const VIEW_SHORT = 144;
@@ -300,11 +300,15 @@ function sample(img, w, h, x, y) {
 //               diminta kalau pengukurannya lancar; lebih sempit kalau di tengah jalan
 //               gambarnya tidak bisa diikuti lagi (di luar bagian itu kita tidak tahu apa-apa).
 //               Keduanya -1 kalau frame `anchor` sendiri tidak punya gambar.
-export function trackCamera(views, w, h, shapeAt, from, to, anchor) {
+// Untuk satu swing lamanya sampai sepertiga detik. Tanpa jeda, selama itu halamannya membeku. Jadi setiap beberapa
+// gambar `pause()` ditunggu (boleh tidak ada).
+const AT_ONCE = 8; // gambar
+export async function trackCamera(views, w, h, shapeAt, from, to, anchor, pause) {
   const shifts = new Array(views.length);
   if (!views[anchor]) return { shifts, from: -1, to: -1 };
   shifts[anchor] = [0, 0];
   const reached = { from: anchor, to: anchor };
+  let measured = 0;
   // Berjalan maju dari `anchor` sampai `to`, lalu mundur dari `anchor` sampai `from`.
   for (const step of [1, -1]) {
     let key = anchor;   // gambar pegangan: setiap frame dibandingkan dengan gambar ini
@@ -313,6 +317,7 @@ export function trackCamera(views, w, h, shapeAt, from, to, anchor) {
     let misses = 0;
     for (let i = anchor + step; i >= from && i <= to; i += step) {
       if (!views[i]) continue;
+      if (++measured % AT_ONCE === 0) await pause?.();
       // Perkiraan awal: posisi terakhir, diteruskan dengan kecepatan terakhirnya.
       const expected = [shifts[last][0] + speed[0] * (i - last), shifts[last][1] + speed[1] * (i - last)];
       const compare = (k) => {

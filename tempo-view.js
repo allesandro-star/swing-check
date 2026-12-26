@@ -4,10 +4,10 @@
 // Angka dan kalimatnya dari tempo.js. File ini hanya menggambarnya, dan menggerakkan garis
 // penunjuk di atas garis waktunya selama video diputar.
 
-import { IDEAL_TEMPO, IDEAL_TEXT, PRO_BACK_TEXT, PRO_DOWN_TEXT, tempoLine } from "./tempo.js?v=36";
-import { GOOD_SCORE } from "./score.js?v=36";
-import { trainerPanel } from "./trainer-view.js?v=36";
-import { num, keepUnits } from "./util.js?v=36";
+import { IDEAL_TEMPO, IDEAL_TEXT, PRO_BACK_TEXT, PRO_DOWN_TEXT, tempoLine } from "./tempo.js?v=38";
+import { GOOD_SCORE } from "./score.js?v=38";
+import { trainerPanel } from "./trainer-view.js?v=38";
+import { num, keepUnits } from "./util.js?v=38";
 
 const PARTS = [
   { key: "up", name: "Naik" },

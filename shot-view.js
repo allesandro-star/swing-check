@@ -1,12 +1,13 @@
 // SATU PUKULAN DI LAPANGAN: garis bidik selama jari menahan, jejak emas bola, percikan saat stik
 // mengenai bola, dan garis ukur dari bola ke lubang. Digambar di atas lapangan dari hole-view.js, dengan
 // kamera yang sama; jalur bolanya dihitung oleh ball-flight.js.
-import { TEE } from "./ball-flight.js?v=36";
-import { COLOR } from "./hole-view.js?v=36";
-import { distanceText } from "./play.js?v=36";
-import { SANS, SERIF, clamp } from "./util.js?v=36";
+import { TEE } from "./ball-flight.js?v=38";
+import { COLOR } from "./hole-view.js?v=38";
+import { distanceText } from "./play.js?v=38";
+import { SANS, SERIF, clamp } from "./util.js?v=38";
 
 const TAU = Math.PI * 2;
+const LEFT = 28; // di sini kata-kata di langitnya mulai (.hero-copy di style.css)
 
 export function shotView(pen, view) {
   const { put, trace } = view;
@@ -148,11 +149,16 @@ export function shotView(pen, view) {
   }
 
   // Nama sebuah momen, tepat di tempat terjadinya: "Top" di atas tangannya, "Impact" di samping bolanya.
-  // Digambar di belakang pegolfnya, jadi tidak pernah menutupinya. `grow` lebih dari 1 = baru saja muncul.
+  // Digambar di belakang pegolfnya, jadi tidak pernah menutupinya. `grow` lebih dari 1 = baru saja muncul. Kata yang
+  // panjang ("kena bola") hurufnya lebih kecil kalau tidak muat: mulainya paling jauh di bawah kata-kata di langitnya,
+  // dan selagi membesar ia tidak keluar dari layar.
   function drawMoment(word, x, y, size, alpha, grow = 1) {
     if (alpha <= 0) return;
+    pen.font = `600 ${size}px ${SERIF}`;
+    const room = (edge) => (x - edge) / pen.measureText(word).width;
+    const fit = Math.min(Math.min(1, room(LEFT)) * grow, room(LEFT / 3));
     pen.globalAlpha = alpha;
-    text(word, x, y, COLOR.cream, size * grow, "right", "600", SERIF);
+    text(word, x, y, COLOR.cream, size * fit, "right", "600", SERIF);
     pen.globalAlpha = 1;
   }
 
@@ -250,6 +256,13 @@ export function shotView(pen, view) {
     pen.fillRect(0, Math.min(from, to), width, Math.abs(to - from));
   }
 
+  // Lapangannya meredup selama waktunya berhenti: yang terang tinggal pegolfnya dan garisnya.
+  function drawDim(width, height, strong) {
+    if (strong <= 0) return;
+    pen.fillStyle = `rgba(8, 26, 20, ${0.46 * strong})`;
+    pen.fillRect(0, 0, width, height);
+  }
+
   // Jarak lubangnya, di samping tiang bendera.
   function drawDistance(hole, alpha) {
     if (alpha <= 0) return;
@@ -288,7 +301,7 @@ export function shotView(pen, view) {
   }
 
   return {
-    where, drawShade, drawAim, drawTracer, drawBall, drawTeed, drawHit, drawMoment, drawLanding, drawHoled, drawMeasure, drawDistance,
-    drawLabels,
+    where, drawShade, drawDim, drawAim, drawTracer, drawBall, drawTeed, drawHit, drawMoment, drawLanding, drawHoled, drawMeasure,
+    drawDistance, drawLabels,
   };
 }

@@ -3,7 +3,8 @@
 //
 // Selalu mulai tanpa suara, sampai tombolnya ditekan. Pilihannya diingat di HP ini. Suaranya suara milik HP,
 // dan bunyinya dibuat di HP: tidak ada yang diunduh.
-import { audioSession, tone } from "./tempo-sound.js?v=36";
+import { audioSession, tone } from "./tempo-sound.js?v=38";
+import { phoneVoice } from "./voice.js?v=38";
 
 const KEY = "swing-check-cermin-suara"; // isinya "nyala", atau tidak ada
 
@@ -14,7 +15,7 @@ export function mirrorSound() {
   } catch (err) {
     // Penyimpanannya tidak bisa dibaca (mode privat): mulai tanpa suara.
   }
-  let ctx = null, out = null, later = 0;
+  let ctx = null, out = null;
 
   // Dibuat waktu pertama kali berbunyi. iPhone mengizinkannya tanpa ketukan selama kameranya menyala.
   function ready() {
@@ -38,26 +39,9 @@ export function mirrorSound() {
     }
   }
 
-  // HP tanpa suara Indonesia akan membacanya dengan lidah Inggris, dan itu menggelikan. Lebih baik satu
-  // denting: cukup untuk tahu bahwa tulisannya berganti.
-  function speak(text) {
-    const voices = window.speechSynthesis?.getVoices() ?? [];
-    const voice = voices.find(({ lang }) => /^(id|in)([-_]|$)/i.test(lang));
-    if (!window.speechSynthesis || (voices.length && !voice)) return play([[0, { from: 784, long: 0.25, loud: 0.3 }]]);
-    const words = Object.assign(new SpeechSynthesisUtterance(text), { lang: "id-ID" });
-    if (voice) words.voice = voice;
-    const busy = speechSynthesis.speaking || speechSynthesis.pending;
-    speechSynthesis.cancel();
-    // Safari menelan kalimat yang datang tepat sesudah yang lama dihentikan: beri jeda sebentar.
-    later = setTimeout(() => speechSynthesis.speak(words), busy ? 120 : 0);
-  }
-
-  function hush() {
-    clearTimeout(later);
-    window.speechSynthesis?.cancel();
-  }
+  const voice = phoneVoice(() => play([[0, { from: 784, long: 0.25, loud: 0.3 }]]));
   function close() {
-    hush();
+    voice.hush();
     if (!ctx) return;
     ctx.close().catch(() => {});
     ctx = out = null;
@@ -79,8 +63,8 @@ export function mirrorSound() {
       else close();
       return on;
     },
-    say(text) { if (on && text) speak(text); },
-    hush,
+    say(text) { if (on && text) voice.say(text); },
+    hush: voice.hush,
     close,
     // Kerangkanya muncul: tiga nada yang naik.
     appear: () => play([523, 784, 1047].map((from, n) => [n * 0.09, { from, long: 0.3, loud: 0.16 }])),

@@ -30,7 +30,7 @@
 // Semuanya ditulis untuk pegolf kanan, dengan {depan} dan {belakang} di kalimatnya. Untuk pegolf
 // kidal gambarnya dicerminkan dan kata-katanya ditukar.
 
-import { POSES, PLAIN, add, dot, unit, figurePoints } from "./figure.js?v=36";
+import { POSES, PLAIN, add, dot, unit, figurePoints } from "./figure.js?v=38";
 
 // Dua cara berlatih tanpa mengayunkan stik, untuk `change` di beberapa film.
 export const CROSSED = { noClub: true, arms: "silang" };       // tanpa stik, kedua tangan menyilang di dada
@@ -42,11 +42,6 @@ const SOFT = 0.01; // lihat `soft` di figure.js
 // ---------- POSE TAMBAHAN ----------
 // Pose di antara momen-momen di figure.js, supaya tangan dan stiknya lewat jalur yang benar.
 const MORE = {
-  // Tiga perempat naik: lengan depan mendatar, stiknya menunjuk ke atas dan sedikit ke belakang.
-  up: {
-    ...POSES.top, knees: [25, 18], hipTurn: 32, shoulders: [70, -25], hands: [-0.85, -0.14, 0.02], elbow: 4,
-    leadHint: [-0.3, -1, 0], trailHint: [-0.2, -1, -0.5], club: [-0.22, 0.86, -0.46],
-  },
   // Tangan sudah turun setinggi pinggang dan siku belakang di dekat badan, tetapi punggung masih
   // menghadap target.
   drop: {

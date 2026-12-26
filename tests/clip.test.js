@@ -119,10 +119,33 @@ export default async function run(h, fresh) {
     expectEqual("dahi", verdict(read(crop(side, { top: 0.35, high: 0.65 }))), "kepala-terpotong");
     expectEqual("sampai hidung", verdict(read(crop(side, { top: 0.37, high: 0.63 }))), "kepala-terpotong!");
     expectEqual("sampai leher", verdict(read(crop(side, { top: 0.42, high: 0.58 }))), "kepala-terpotong!");
-    expectEqual("hampir keluar di kiri", verdict(read(crop(front, { left: 0.48, wide: 0.52 }))), "samping-terpotong");
-    expectEqual("hampir keluar di kanan", verdict(read(crop(front, { wide: 0.52 }))), "samping-terpotong");
+    for (const [name, near, out] of [["kiri", { left: 0.48, wide: 0.52 }, { left: 0.49, wide: 0.51 }], ["kanan", { wide: 0.53 }, { wide: 0.51 }]]) {
+      expectEqual(`dari depan, dekat tepi ${name}`, verdict(read(crop(front, near))), "samping-terpotong");
+      expectEqual(`dari depan, keluar di ${name}`, verdict(read(crop(front, out))), "samping-terpotong!");
+    }
     expectEqual("tepi kiri", verdict(read(crop(side, { left: 0.52, wide: 0.48 }))), "samping-terpotong!");
     expectEqual("tepi kanan", verdict(read(crop(side, { wide: 0.54 }))), "samping-terpotong!");
+  });
+
+  test("Video rusak: badan yang terpotong di samping, tetapi ditarik AI kembali ke dalam gambarnya", () => {
+    // Tidak ada satu titik pun di luar. Yang ketahuan hanya dada dan pinggulnya, yang menempel di tepinya.
+    for (const [name, poses] of [["samping", side], ["depan", front]]) {
+      const [chest, hip] = [[11, 12], [23, 24]].map(([a, b]) => ({ x: (poses[0][a].x + poses[0][b].x) / 2, y: (poses[0][a].y + poses[0][b].y) / 2 }));
+      const torso = Math.hypot(chest.x - hip.x, chest.y - hip.y);
+      // `away` = sejauh ini dadanya atau pinggulnya dari tepi kanannya, dalam panjang badan. `turn` = dicerminkan: di tepi kiri.
+      const seen = (away, turn = false) => verdict({
+        ...read(poses),
+        poses: change(poses, (p) => {
+          const x = Math.min(0.999, Math.max(0.001, p.x + 1 - away * torso - Math.max(chest.x, hip.x)));
+          return { x: turn ? 1 - x : x };
+        }),
+      });
+      for (const turn of [false, true]) {
+        const edge = `${name}, tepi ${turn ? "kiri" : "kanan"}`;
+        expectEqual(`${edge}: setengahnya di luar`, seen(0.12, turn), "samping-terpotong!");
+        expectEqual(`${edge}: hanya tersentuh`, seen(0.26, turn), "samping-terpotong");
+      }
+    }
   });
 
   test("Tangan yang keluar dari gambar selama mengayun: tetap dinilai, dengan catatan", () => {
@@ -161,6 +184,9 @@ export default async function run(h, fresh) {
     expectEqual("semuanya terekam, tetapi tidak terbaca", part(side), "tidak-jelas!");
     expectEqual("ayunan setengah", part(sideFigure([...hold(ADDRESS, 30), ...move(ADDRESS, half, 15), ...move(half, ADDRESS, 7), ...hold(ADDRESS, 20)])), "tanpa-swing!");
     expectEqual("hanya diam di atas", part(sideFigure(hold(TOP, 40))), "tanpa-swing!");
+    // Latihan backswing: turunnya secepat pukulan, tetapi tangannya berhenti di bola. (Dulu: "swing-nya kurang jelas".)
+    const practice = [...hold(ADDRESS, 30), ...move(ADDRESS, TOP, 30), ...hold(TOP, 3), ...move(TOP, ADDRESS, 9), ...hold(ADDRESS, 60)];
+    expectEqual("hanya melatih backswing", part(sideFigure(practice)), "tanpa-swing!");
     // Stiknya diangkat, diturunkan pelan-pelan, lalu digoyang cepat di dekat bola: itu bukan pukulan.
     const lowered = [...hold(ADDRESS, 30), ...move(ADDRESS, TOP, 30), ...hold(TOP, 10), ...move(TOP, ADDRESS, 70)];
     expectEqual("diangkat lalu diturunkan pelan", part(sideFigure([...lowered, ...move(ADDRESS, low, 4), ...move(low, ADDRESS, 4), ...hold(ADDRESS, 10)])), "tanpa-swing!");
@@ -281,6 +307,19 @@ export default async function run(h, fresh) {
     }
     showClipCard(card, clip("kaki-terpotong", false), false);
     expectEqual("video yang dinilai", card.hidden, true);
+  });
+
+  test("Swing yang direkam di sini: sarannya tidak tentang galeri atau tombol rekam", () => {
+    const box = make("div"), filmed = (code, stop) => ({ ...clip(code, stop), recorded: true });
+    const advice = (code) => {
+      showClipCard(card, filmed(code), false);
+      showClipNote(box, [filmed(code, false)], false);
+      return `${card.querySelector("p").textContent} ${box.textContent}`;
+    };
+    const wrong = Object.keys(MESSAGES).filter((code) => /pilih|aplikasi Foto|(mulai|terus|berhenti) (me)?rekam/i.test(advice(code)));
+    expectEqual("salah alamat", wrong.join(), "");
+    showClipCard(card, clip("terputar"), false);
+    expectEqual("dari galeri: di aplikasi Foto", card.querySelector("p").textContent, MESSAGES.terputar.text);
   });
 
   test("Catatan: video yang agak miring tidak digambar seperti pegolf yang tergeletak", () => {

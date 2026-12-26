@@ -17,8 +17,15 @@
 //     - Membelakangi kamera: bahu kiri tampak di sisi kiri gambar.
 //     - Bukti kedua: model juga memperkirakan kedalaman (z). Kalau pemain menghadap
 //       kamera, hidung lebih dekat ke kamera daripada bahu (z hidung lebih kecil).
+//
+//  3. Kalau menghadap kamera: DEPAN atau SERONG DEPAN?
+//     - Lebar bahu saja sering keliru. Orang yang bahunya sempit tampak serong padahal HP-nya di depannya, dan
+//       orang yang bahunya lebar tampak dari depan padahal HP-nya 35° ke samping.
+//     - Jadi dilihat juga seberapa jauh bahu dan pinggul yang satu lebih dekat ke kamera daripada yang lain (z).
+//       Diuji dengan 487 pegolf buatan yang letak HP-nya diketahui: dari depan tapi dikira serong tinggal 5 (dulu 26
+//       dari 427), dari serong tapi dikira depan tinggal 1 (dulu 8 dari 60).
 
-import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=36";
+import { median, NOSE, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_ANKLE, R_ANKLE } from "./util.js?v=38";
 
 // Batas-batas angka (bisa disetel ulang setelah dicoba dengan lebih banyak video):
 // Kaki lebih pendek dari ini (dibanding badan) = dilihat dari atas.
@@ -32,6 +39,12 @@ const FULL_RATIO = 0.75;
 // jelas, dan semua ukuran samping memberi angka yang wajar. Di 125° jarak mendatar tampak 82%
 // dari aslinya: bungkuk punggung 35° terbaca 30°, masih cukup teliti untuk dinilai.
 const SIDE_UNTIL = 125;
+// "Depan" berlaku sampai 30°. Kalau lebar bahunya bilang lebih dari 50°, itu dipercaya; di bawahnya yang menentukan z-nya.
+const FRONT_UNTIL = 30;
+const DEPTH_UNTIL = 50;
+// Beda z kedua bahu dan kedua pinggul (bagian dari lebar bahu) → derajat. Dicocokkan dengan pegolf buatan itu: AI
+// melebih-lebihkan kedalaman, jadi angkanya bukan rumus sudut yang biasa.
+export const PER_SHOULDERS = 16.2, PER_HIPS = -3.7; // juga dipakai phoneSide di measure.js
 
 // Hasil:
 //   degrees = 0° (persis dari depan) ... 90° (persis dari samping) ... 180° (persis dari belakang)
@@ -51,6 +64,7 @@ export function detectCameraAngle(poses, aspect, phases) {
   let facingVotes = 0; // +1 = menghadap kamera, -1 = membelakangi (dari urutan kiri-kanan bahu)
   let depthVotes = 0;  // +1 = hidung lebih dekat ke kamera daripada bahu, -1 = sebaliknya
   let sideVotes = 0;   // +1 = bahu kanan lebih dekat ke kamera, -1 = bahu kiri lebih dekat
+  const turnedBy = []; // derajat menurut z kedua bahu dan pinggul (lihat nomor 3 di atas)
   let count = 0;
 
   for (let i = from; i <= to; i++) {
@@ -76,6 +90,9 @@ export function detectCameraAngle(poses, aspect, phases) {
       if (p[NOSE].z !== undefined) depthVotes += p[NOSE].z < (ls.z + rs.z) / 2 ? 1 : -1;
       // z lebih kecil = lebih dekat ke kamera.
       sideVotes += rs.z < ls.z ? 1 : -1;
+      if (shoulderWidth > 0 && lh.z !== undefined && rh.z !== undefined) {
+        turnedBy.push(((ls.z - rs.z) * PER_SHOULDERS + (lh.z - rh.z) * PER_HIPS) * aspect / shoulderWidth);
+      }
     }
     count++;
   }
@@ -94,15 +111,20 @@ export function detectCameraAngle(poses, aspect, phases) {
   // 2. Dari depan atau dari belakang? Urutan bahu adalah bukti utama;
   //    kedalaman hidung dipakai kalau urutan bahu ragu-ragu.
   const frontScore = Math.abs(facing) >= 0.5 ? facing : facing + depth;
-  const degrees = Math.round(frontScore >= 0 ? turn : 180 - turn);
+  let degrees = Math.round(frontScore >= 0 ? turn : 180 - turn);
+  // 3. Depan atau serong depan?
+  if (degrees < DEPTH_UNTIL && turnedBy.length) {
+    const byDepth = Math.round(Math.abs(median(turnedBy)));
+    if (byDepth < FRONT_UNTIL !== degrees < FRONT_UNTIL) degrees = Math.min(byDepth, 64);
+  }
 
-  // 3. Sisi mana dari pemain yang lebih dekat ke kamera.
+  // 4. Sisi mana dari pemain yang lebih dekat ke kamera.
   const side = sideScore >= 0 ? "kanan" : "kiri";
 
   let angle, label;
   if (leg < OVERHEAD_LEG) {
     angle = "atas"; label = "Dari atas";
-  } else if (degrees < 30) {
+  } else if (degrees < FRONT_UNTIL) {
     angle = "depan"; label = "Depan";
   } else if (degrees < 65) {
     angle = "serong-depan"; label = `Serong depan-${side}`;

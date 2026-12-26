@@ -29,7 +29,7 @@
 //     hasil pencarian; halamannya sendiri tidak bisa dibuka.)
 // Rata-ratanya berbeda karena cara mengukurnya berbeda. Daerah ideal di bawah mencakup semuanya.
 
-import { num } from "./util.js?v=36";
+import { num } from "./util.js?v=38";
 
 export const IDEAL_TEMPO = [2.5, 4]; // daerah ideal: nilai 100
 export const ZERO_TEMPO = [1.5, 6];  // di sini nilainya habis (0)

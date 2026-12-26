@@ -8,7 +8,7 @@
 // Browser tidak bisa menguraikan suara dari video iPhone (.mov) kalau filenya diberikan utuh, dan
 // file itu bisa ratusan MB. Jadi di sini daftar isi filenya dibaca sendiri, lalu yang diambil hanya
 // potongan-potongan suaranya (kira-kira 1 MB per menit).
-import { wait } from "./util.js?v=36";
+import { wait } from "./util.js?v=38";
 
 // Paling lama mendengarkan sekian milidetik, lalu analisisnya jalan terus tanpa bunyi. Biasanya
 // selesai dalam 0,2 detik, tapi pernah 59 detik di iPhone (simulator) yang sedang sibuk.

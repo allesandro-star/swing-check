@@ -188,6 +188,19 @@ export default async function run(h, fresh) {
       JSON.stringify(guessHanded(body([0.6, 0.4], [0.5, 0.6]), body([0.5, 0.5], [0.8, 0.3]), 0)), '{"handed":"kanan","sure":false}');
   });
 
+  test("Ukur: tangan yang di Top sudah kembali ke tengah tetap menunjukkan sisi pemainnya", () => {
+    // Dari depan. Tangannya jauh ke samping di tengah backswing, dan di Top tepat di atas kepala.
+    for (const [handed, side] of [["kanan", -1], ["kidal", 1]]) {
+      const body = (handX, handY, wide) => pose({
+        [L_SHOULDER]: [0.5 + wide, 0.4], [R_SHOULDER]: [0.5 - wide, 0.4], [L_HIP]: [0.5, 0.6], [R_HIP]: [0.5, 0.6],
+        [L_WRIST]: [handX, handY], [R_WRIST]: [handX, handY],
+      });
+      const video = [...list(3, () => body(0.5, 0.6, 0.09)), ...list(6, () => body(0.5 + 0.2 * side, 0.4, 0.05)), ...list(4, () => body(0.5, 0.2, 0.03))];
+      const seen = detectHanded(video, { address: 1, top: 11 }, 1);
+      expectEqual(`pegolf ${handed}`, `${seen.handed} ${seen.sure}`, `${handed} true`);
+    }
+  });
+
   test("Ukur: sisi pemain satu sesi hanya dari video yang yakin dan tidak bertentangan", () => {
     const right = { handed: "kanan", sure: true }, left = { handed: "kidal", sure: true };
     const maybe = { handed: "kanan", sure: false };

@@ -3,7 +3,7 @@
 //
 // File ini hanya menggambar satu saat. Kapan bolanya berangkat dan sejauh mana ia sampai ditentukan oleh
 // duel-view.js dan duel.js.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 
 // Warna kedua pemain: emas dan mint, sama dengan --gold dan --mint di style.css.
 export const PLAYER_COLORS = ["#e9b858", "#a9ecc9"];

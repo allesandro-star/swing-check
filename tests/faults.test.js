@@ -7,14 +7,16 @@
 
 export default async function run(h, fresh) {
   const { test, expectEqual } = h;
-  const { getFault, FAULT_NAMES, OPPOSITES } = await import("../faults.js" + fresh);
+  const { getFault, FAULT_NAMES, OPPOSITES, ruledOut } = await import("../faults.js" + fresh);
   const { POSES, figurePoints, lookAt } = await import("../figure.js" + fresh);
   const { pictureFigure, reasonPanel } = await import("../faults-view.js" + fresh);
   const { scoreSwing, GOOD_SCORE, WORK_SCORE } = await import("../score.js" + fresh);
+  const { drillOf } = await import("../drills.js" + fresh);
   const { readTempo, tempoFault } = await import("../tempo.js" + fresh);
   const { NAMED_FAULTS, NAMED_GOALS, goalTitle, faultTitle, fillSides } = await import("../names.js" + fresh);
   const readFile = (file) => fetch(`../${file}${fresh}`).then((r) => r.text());
-  const checks = (await Promise.all(["checks-common.js", "checks-side.js", "checks-front.js"].map(readFile))).join("\n");
+  const CHECKS = ["checks-common.js", "checks-side.js", "checks-front.js", "checks-backswing.js", "checks-hips.js"];
+  const checks = (await Promise.all(CHECKS.map(readFile))).join("\n");
   const source = `${checks}\n${await readFile("tempo.js")}`;
   // Semua nama kesalahan di sebuah berkas. Sebagian barisnya memilih satu dari dua nama.
   const faultsIn = (text) => new Set([...text.matchAll(/^\s*fault: (.*),$/gm)]
@@ -42,7 +44,14 @@ export default async function run(h, fresh) {
   // Satu swing lengkap. `picture` = gambar yang posenya salah; kosong = semua posenya benar.
   function swing(view, mirror, picture = null) {
     const right = (name) => lookAt(figurePoints(POSES[name]), view, mirror);
-    const pose = (name) => (picture && picture.pose === name ? pictureFigure(picture, picture.change, mirror).q : right(name));
+    // Yang dinilai saat dadanya PALING jauh berputar. Jadi dada yang salah saat Top tidak boleh berputar lebih jauh
+    // sebelum dan sesudahnya.
+    const [most] = picture?.name === "dada-kurang-putar" ? picture.change.shoulders : [Infinity];
+    const pose = (name) => {
+      if (picture?.pose === name) return pictureFigure(picture, picture.change, mirror).q;
+      const [turn, slope] = POSES[name].shoulders;
+      return turn > most ? lookAt(figurePoints({ ...POSES[name], shoulders: [most, slope] }), view, mirror) : right(name);
+    };
     const key = Object.fromEntries(Object.keys(POSES).map((name) => [name, landmarks(pose(name), mirror)]));
     key.steady = landmarks(right("finish"), mirror);
     // Pose Top dan Impact ditahan beberapa frame, karena score.js memakai nilai tengah 5 frame.
@@ -51,9 +60,12 @@ export default async function run(h, fresh) {
     // Goyang adalah soal gerakan, bukan pose: badannya sampai di pose yang salah itu, lalu harus
     // bergerak lagi supaya tidak jatuh.
     const sways = picture && picture.name === "finish-goyang";
+    // Setengah backswing hanya dinilai dari depan. Dari samping yang dinilai jalur tangannya: pose yang benar di
+    // tengah jalan akan menghapus tangan yang ditarik terlalu ke dalam.
     const stops = [
-      [29, "address"], [43, "takeaway"], [58, "top"], [60, "top"], [65, "half"], [69, "impact"], [after - 1, "impact"],
-      [after, "after"], [78, "after"], [88, "finish"], ...(sways ? [[92, "finish"], [100, "steady"], [140, "steady"]] : [[140, "finish"]]),
+      [29, "address"], [43, "takeaway"], ...(view === "depan" ? [[50, "up"]] : []), [58, "top"], [60, "top"],
+      [65, "half"], [69, "impact"], [after - 1, "impact"], [after, "after"], [78, "after"], [88, "finish"],
+      ...(sways ? [[92, "finish"], [100, "steady"], [140, "steady"]] : [[140, "finish"]]),
     ];
     const poses = Array.from({ length: 30 }, () => key.address);
     for (let s = 1; s < stops.length; s++) {
@@ -150,6 +162,8 @@ export default async function run(h, fresh) {
         const who = `${picture.name} (${picture.view}, ${hand})`;
         const found = swing(picture.view, mirror, picture).metrics.filter((m) => m.fault === picture.name);
         const worst = Math.min(...found.map((m) => m.score));
+        // Riwayat hanya mencatat nama kesalahannya. Latihannya harus bisa ditemukan lagi dari nama itu.
+        for (const m of found) if (m.drill && drillOf(m.fault) !== m.drill) missed.push(`${who}: latihannya ${m.drill}, dari namanya ${drillOf(m.fault)}`);
         if (!(worst < WORK_SCORE)) {
           missed.push(`${who}: ${found.map((m) => `${m.score}, ${m.value}`).join("; ") || "kesalahannya tidak ditemukan"}`);
         }
@@ -193,7 +207,7 @@ export default async function run(h, fresh) {
     return lines.join(", ");
   });
 
-  test("Gambar: seluruh badan ada di dalam gambarnya, dan garis putus-putus dijelaskan kalau ada", () => {
+  test("Gambar: seluruh badan ada di dalam gambarnya, dan garis putus-putus dan panahnya dijelaskan", () => {
     // Jari-jari bagian badan yang paling luar (panjang badan = 1). Stiknya boleh keluar dari gambar.
     const WIDTH = { head: 0.2, wrLead: 0.08, wrTrail: 0.08, elLead: 0.1, elTrail: 0.1, hip: 0.25, toLead: 0.06, toTrail: 0.06, heLead: 0.08, heTrail: 0.08 };
     for (const picture of bodies) {
@@ -215,6 +229,7 @@ export default async function run(h, fresh) {
         const dashed = drawings.some((svg) => svg.innerHTML.includes("stroke-dasharray"));
         const note = box.querySelector(".pair-note").textContent;
         expectEqual(`${picture.name}: garis putus-putusnya dijelaskan`, note.includes("Putus-putus = "), dashed);
+        expectEqual(`${picture.name}: panahnya dijelaskan`, note.includes("Panah = "), picture.mark.startsWith("arah"));
         if (/[{}]|undefined/.test(note)) throw new Error(`${picture.name}: "${note}"`);
       }
     }
@@ -229,7 +244,9 @@ export default async function run(h, fresh) {
 
   test("Gambar: garis waktu tempo yang salah mendapat nama kesalahan yang sama", () => {
     for (const { name, bars: [wrong, right] } of pictures.filter((p) => p.bars)) {
-      expectEqual(name, tempoFault(tempoOf(wrong, onlySlow(name))).fault, name);
+      const found = tempoFault(tempoOf(wrong, onlySlow(name)));
+      expectEqual(name, found.fault, name);
+      expectEqual(`${name}: latihannya, dari namanya saja`, drillOf(name), found.drill);
       const good = tempoOf(right, false);
       expectEqual(`${name}: tempo yang benar`, good.cause === null && good.ratio >= 2.5 && good.ratio <= 4, true);
     }
@@ -268,12 +285,32 @@ export default async function run(h, fresh) {
     // "Semua penilaian": di sana "Berdiri terlalu jauh dari bola", di sini "Berdiri terlalu dekat ke bola".
     expectEqual("perkiraan yang bagus", causes("bahu-rata", [m("berat-tertinggal", 100, { experimental: true })]), 1);
     expectEqual("perkiraan yang jelek, ke arah sebaliknya", causes("bahu-rata", [m("pinggul-geser", 9, { experimental: true })]), 0);
+    // Satu kesalahan yang diukur beberapa kali baru dibantah kalau semuanya bagus.
+    const arm = [m("lengan-menekuk", 100), m("lengan-menekuk", 40)];
+    expectEqual("lengan lurus saat Takeaway, tetapi menekuk sesudahnya", ruledOut("lengan-menekuk", arm), false);
+    expectEqual("lengan lurus di keduanya", ruledOut("lengan-menekuk", arm.map(({ fault }) => m(fault, 90))), true);
+    // Pinggul yang bergeser menjauhi target tidak sekaligus maju ke target. Itu dua ukuran: yang bagus tidak membantah apa-apa.
+    expectEqual("pinggul sway", ruledOut("pinggul-ke-target", [m("sway", 30)]), true);
+    expectEqual("pinggul maju ke target", ruledOut("sway", [m("pinggul-ke-target", 30)]), true);
+    expectEqual("pinggul tidak sway", ruledOut("pinggul-ke-target", [m("sway", 100)]), false);
+    // Kalau satu ukuran bisa meleset ke dua arah, arahnya sudah terjawab walaupun nilainya bagus.
+    expectEqual("ayunan naik yang cukup panjang", ruledOut("naik-terlalu-pendek", [m("naik-terlalu-jauh", 95)]), true);
     // Daftarnya tidak pernah kosong: selalu ada penyebab yang tidak punya penilaian sendiri.
     expectEqual("bisa habis", FAULT_NAMES.filter((name) => getFault(name, "kiri").causes.every((c) => c.fault)).join(), "");
     // Pasangannya sama dengan di checks-*.js: satu penilaian yang bisa meleset ke dua arah.
     const pairs = [...checks.matchAll(/^\s*fault: .* \? "([^"]+)" : "([^"]+)",$/gm)].map(([, a, b]) => [a, b].sort().join(" "));
     expectEqual("pasangannya", OPPOSITES.map((pair) => [...pair].sort().join(" ")).sort().join(),
       pairs.filter((pair) => pair !== "over-the-top tangan-dalam").sort().join());
+  });
+
+  test("Penyebab: tidak ada yang berputar kembali ke kesalahan yang sama", () => {
+    // Dari tautan ke tautan, pengguna sampai di penyebab yang paling awal, bukan di kartu yang tadi.
+    const next = (name) => getFault(name, "kiri").causes.map((cause) => cause.fault).filter(Boolean);
+    const longest = (name, path) => {
+      if (path.includes(name)) throw new Error([...path, name].join(" → "));
+      return Math.max(0, ...next(name).map((cause) => 1 + longest(cause, [...path, name])));
+    };
+    return `paling banyak ${Math.max(...FAULT_NAMES.map((name) => longest(name, [])))} tautan berturut-turut`;
   });
 
   test("Akibat: dua kesalahan yang bisa muncul bersama tidak menjanjikan bola ke arah yang berlawanan", () => {
@@ -296,7 +333,7 @@ export default async function run(h, fresh) {
   });
 
   test("Nama: setiap penilaian punya nama sasaran, dan tidak ada nama yang tidak terpakai", () => {
-    const used = new Set([...checks.matchAll(/^\s*name: "([^"]+)",$/gm)].map((m) => m[1]));
+    const used = new Set([...checks.matchAll(/^\s*name: "([^"]+)",/gm)].map((m) => m[1]));
     expectEqual("tanpa nama", [...used].filter((name) => !NAMED_GOALS.includes(name)).join(), "");
     expectEqual("tidak terpakai", NAMED_GOALS.filter((name) => !used.has(name)).join(), "");
     return `${used.size} penilaian`;
@@ -328,7 +365,10 @@ export default async function run(h, fresh) {
     const hips = faultTitle({ name: "Pinggul tidak maju ke bola", fault: "early-extension" }, "kiri");
     const back = faultTitle({ name: "Sudut punggung terjaga sampai Impact", fault: "early-extension" }, "kiri");
     expectEqual("istilah golfnya sama", hips.term, back.term);
-    const all = [...goals, ...faults, hips.title];
+    // Semua ukuran yang kesalahannya punya nama sendiri (OTHER_NAMES di names.js). Yang terpanjang untuk pegolf kidal.
+    const others = NAMED_GOALS.map((name) => faultTitle({ name, short: "" }, "kanan").title).filter(Boolean);
+    if (!others.includes(hips.title)) throw new Error(`nama sendiri: ${others.join(", ")}`);
+    const all = [...goals, ...faults, ...others];
     expectEqual("nama yang kembar", all.filter((name, i) => all.indexOf(name) !== i).join(), "");
     for (const name of all) {
       if (!name || name.length > 44 || /[{}.]|undefined/.test(name)) throw new Error(`"${name}"`);
@@ -340,7 +380,7 @@ export default async function run(h, fresh) {
     expectEqual("sasaran yang terbaca seperti suruhan, atau menjanjikan terlalu banyak",
       goals.filter((name) => /^(Geser|Putar|Jaga|Tahan) |di tempat|diam|sampai Impact/.test(name)).join(), "");
     // Dari depan "maju" = ke target, dari samping = ke bola. Dua video dalam satu sesi, jadi arahnya selalu disebut.
-    expectEqual("maju ke mana?", [...goals, ...faults, hips.title].filter((name) => /maju(?! ke)/.test(name)).join(), "");
+    expectEqual("maju ke mana?", all.filter((name) => /maju(?! ke)/.test(name)).join(), "");
     // Nama sasaran berlaku untuk semua pemain, jadi tidak menyebut kiri atau kanan.
     expectEqual("sasaran yang menyebut sisi", goals.filter((name) => /kiri|kanan|depan|belakang/.test(name)).join(), "");
     return `${all.length} nama`;
@@ -364,14 +404,15 @@ export default async function run(h, fresh) {
     expectEqual("pegolf kanan", fillSides("Bahu {depan}, kaki {belakang}, lengan {depan}", "kiri"), "Bahu kiri, kaki kanan, lengan kiri");
     expectEqual("pegolf kidal", fillSides("Bahu {depan}, kaki {belakang}, lengan {depan}", "kanan"), "Bahu kanan, kaki kiri, lengan kanan");
     expectEqual("tanpa sisi", fillSides("Kepala naik saat Impact", "kanan"), "Kepala naik saat Impact");
-    for (const [fault, right, left] of [
+    for (const [fault, right, left, name = ""] of [
       ["overswing", "Lengan kiri menekuk saat Top", "Lengan kanan menekuk saat Top"],
       ["chicken-wing", "Lengan kiri menekuk sesudah Impact", "Lengan kanan menekuk sesudah Impact"],
       ["bahu-curam", "Bahu kiri turun terlalu dalam", "Bahu kanan turun terlalu dalam"],
       ["lutut-belakang", "Lutut kanan lurus saat Top", "Lutut kiri lurus saat Top"],
+      ["lengan-menekuk", "Lengan kiri menekuk saat Takeaway", "Lengan kanan menekuk saat Takeaway", "Lengan depan lurus saat Takeaway"],
     ]) {
-      expectEqual(`${fault}, pegolf kanan`, faultTitle({ name: "", fault }, "kiri").title, right);
-      expectEqual(`${fault}, pegolf kidal`, faultTitle({ name: "", fault }, "kanan").title, left);
+      expectEqual(`${fault}, pegolf kanan`, faultTitle({ name, fault }, "kiri").title, right);
+      expectEqual(`${fault}, pegolf kidal`, faultTitle({ name, fault }, "kanan").title, left);
     }
   });
 

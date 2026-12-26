@@ -1,18 +1,17 @@
-// Tampilan Riwayat Latihan: kartu di layar awal, kotak "dibanding sesi lalu", dan layar
+// Tampilan Riwayat Latihan: barisnya di layar awal, kotak "dibanding sesi lalu", dan layar
 // riwayat. Penyimpanan dan perhitungannya ada di history.js.
 
 import {
   loadHistory, isDamaged, loadHanded, deleteSession, importHistory, attachPhoto, toText, compareWithPrevious,
   sessionGrade, sessionFocus, looksFine, SMALL_CHANGE, sameScoring, isCurrentScoring, shareVideo, viewOf,
-} from "./history.js?v=36";
-import { faultList } from "./score.js?v=36";
-import { goalTitle } from "./names.js?v=36";
-import { dayOf, importPlan, loadPlan } from "./practice.js?v=36";
-import { scoreClass } from "./score-view.js?v=36";
-import { isInstalled } from "./offline.js?v=36";
-import { smallPhoto } from "./small-photo.js?v=36";
-import { pictureRow } from "./verdict-view.js?v=36";
-import { askTwice, handOver, make, scrolling } from "./util.js?v=36";
+} from "./history.js?v=38";
+import { faultList } from "./score.js?v=38";
+import { goalTitle } from "./names.js?v=38";
+import { dayOf, importPlan, loadPlan } from "./practice.js?v=38";
+import { isInstalled } from "./offline.js?v=38";
+import { smallPhoto } from "./small-photo.js?v=38";
+import { pictureRow } from "./verdict-view.js?v=38";
+import { askTwice, handOver, make, scrolling } from "./util.js?v=38";
 
 const CHART_SESSIONS = 12; // grafik menampilkan paling banyak sekian sesi terakhir
 
@@ -22,44 +21,43 @@ const timeText = (iso) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-d
 // Tanggal sesi pembanding. Di hari yang sama, jamnya yang membedakan.
 const dateFor = (iso, other) =>
   dateText(iso) === dateText(other) ? `sesi pukul ${timeText(iso)}` : dateText(iso);
-const shortDate = (iso) => dateText(iso, { day: "numeric", month: "short" });
+export const shortDate = (iso) => dateText(iso, { day: "numeric", month: "short" });
 
-// Baca riwayat. Hasilnya { sessions, trouble }: `trouble` = kabar kalau riwayatnya tidak bisa dibaca (`short`
-// untuk baris di layar awal, `full` untuk layar riwayat), dan `sessions` = null kalau browser melarang penyimpanan.
+// Baca riwayat. Hasilnya { sessions, trouble }: `trouble` = kabar kalau riwayatnya tidak bisa dibaca atau dicatat:
+// `short` untuk baris di layar awal, `full` untuk layar riwayat, `closed` = browser melarang penyimpanan.
 const FORBIDDEN = {
-  short: "tidak bisa dicatat",
+  closed: true, short: "tidak bisa dicatat",
   full: "Browser ini tidak mengizinkan penyimpanan (mungkin mode privat), jadi riwayat tidak bisa dicatat.",
 };
 const DAMAGED = { short: "tidak terbaca", full: "Riwayat di HP ini rusak dan tidak terbaca. Kalau punya cadangan, pulihkan di sini." };
-function readHistory() {
+export function readHistory() {
   try {
     const sessions = loadHistory(localStorage);
     return { sessions, trouble: !sessions.length && isDamaged(localStorage) ? DAMAGED : null };
   } catch (err) {
-    return { sessions: null, trouble: FORBIDDEN };
+    return { sessions: [], trouble: FORBIDDEN };
   }
 }
 
 // ---------- Di layar awal ----------
-// Baris "Riwayat" (`row`), dan kartu "Skor terakhir" (`card`; tersembunyi selama belum ada sesi).
-// Hasilnya jumlah sesi yang tercatat.
-export function fillHistoryCard(row, card) {
-  const { sessions, trouble } = readHistory();
-  const count = sessions?.length ?? 0, last = sessions?.[count - 1];
-  row.querySelector(".history-card-text").textContent = count ? `${count} sesi` : trouble?.short ?? "";
-  card.hidden = !last;
-  if (last) fillScore(card, last.total, shortDate(last.date));
-  return count;
-}
-
-// Cincin kecil dengan skornya, dan satu baris di sebelahnya. `total` null = tanpa skor, jadi tanpa cincin.
-export function fillScore(card, total, words) {
-  const ring = card.firstElementChild;
-  ring.hidden = total === null;
-  ring.className = `ring ${scoreClass(total)}`;
-  ring.style.setProperty("--p", total);
-  ring.firstElementChild.textContent = total;
-  card.querySelector(".history-card-text").textContent = words;
+// Baris "Riwayat": hanya kalau ada isinya, atau kabar buruk tentangnya. Garis kecilnya sungguhan: skor-skor terakhir
+// dari sudut kamera yang sama. Titik kosong di ujungnya menunggu swing yang berikutnya.
+const ROW_SCORES = 5;
+const ROW_SPAN = 24; // selisih skor yang memenuhi tinggi garisnya: naik-turun yang kecil juga tampak kecil
+export function fillHistoryRow(row, sessions, trouble) {
+  row.hidden = !sessions.length && !trouble;
+  row.querySelector(".history-card-text").textContent = sessions.length ? `${sessions.length} sesi` : trouble?.short ?? "";
+  const last = sessions.at(-1);
+  const scores = sessions.filter((s) => sameScoring(s, last) && viewOf(s) === viewOf(last)).slice(-ROW_SCORES).map((s) => s.total);
+  const low = Math.min(...scores), span = Math.max(ROW_SPAN, Math.max(...scores) - low), middle = (low + Math.max(...scores)) / 2;
+  const gap = Math.min(14, 48 / scores.length), x = (i) => 33 + (i - scores.length / 2) * gap;
+  const y = (score) => 22 - ((score - middle) / span) * 22;
+  const points = scores.map((score, i) => [x(i), y(score)]);
+  const picture = row.querySelector("svg");
+  picture.toggleAttribute("hidden", !scores.length);
+  if (!scores.length) return;
+  picture.replaceChildren(svg("path", { d: `M${points.join("L")}` }), ...points.map(([cx, cy]) => svg("circle", { cx, cy, r: 2.6 })),
+    svg("circle", { class: "next", cx: x(scores.length), cy: points.at(-1)[1], r: 3.6 }));
 }
 
 // Susulkan foto kecil dari kekurangan yang pertama ke sesi yang baru dicatat. Dikerjakan di belakang:
@@ -78,7 +76,7 @@ export function comparisonBox(result) {
   const box = make("div", "compare");
   const compared = compareWithPrevious(result.sessions, result.session);
   // Video yang dulu dinilai dengan cara lama: jelaskan kenapa skornya sekarang berbeda.
-  const rescored = result.replaced && !sameScoring(result.replaced, result.session);
+  const rescored = result.replaced && !sameScoring(result.replaced, result.session) && result.replaced.total !== result.session.total;
   if (rescored) {
     box.append(make("p", "compare-note",
       `Video ini dulu tercatat dengan skor ${result.replaced.total}. Sekarang lebih banyak hal yang ` +
@@ -86,10 +84,9 @@ export function comparisonBox(result) {
     if (!compared) return box;
   }
   if (!compared) {
-    const older = result.sessions.some((s) => s.id !== result.session.id && !sameScoring(s, result.session));
     box.append(make("p", "compare-note", result.repeated
       ? "Video ini sudah pernah dicatat. Catatannya diperbarui."
-      : older
+      : isJudgedBefore(result)
         ? "Cara menilai sudah diperbarui, jadi skor ini tidak dibandingkan dengan sesi lama. Sesi berikutnya akan dibandingkan dengan yang ini."
         : "Tersimpan di Riwayat. Sesi berikutnya akan dibandingkan dengan yang ini."));
     return box;
@@ -123,8 +120,13 @@ export function comparisonBox(result) {
 // Kemajuannya dalam beberapa kata, untuk ringkasan di baris yang terlipat.
 export function progressWords(result) {
   const compared = compareWithPrevious(result.sessions, result.session);
-  return compared ? verdict(compared.after - compared.before) : "tersimpan";
+  return compared ? verdict(compared.after - compared.before) : isNewWay(result) ? "cara menilai baru" : "tersimpan";
 }
+
+// Catatan yang dulu dinilai dengan cara lama, dan belum ada satu pun yang bisa dibandingkan dengan yang ini? Itu harus
+// dikatakan: video yang dulu 81 dan sekarang 52 tampak seperti salah hitung.
+export const isNewWay = (result) => !compareWithPrevious(result.sessions, result.session) && isJudgedBefore(result);
+const isJudgedBefore = ({ replaced, sessions, session }) => [replaced, ...sessions].some((s) => s && !sameScoring(s, session));
 
 function verdict(difference) {
   if (Math.abs(difference) < SMALL_CHANGE) return "kurang lebih tetap";
@@ -134,12 +136,12 @@ function verdict(difference) {
 // ---------- Layar Riwayat ----------
 let message = ""; // kabar singkat setelah memulihkan cadangan
 
-// `onPick` = pengguna mau memilih video. Tombolnya hanya ada selama riwayatnya masih kosong.
-export function showHistory(root, onPick) {
-  const again = () => showHistory(root, onPick); // sesudah sesi dihapus atau cadangan dipulihkan
+// `first` = tombol untuk swing yang pertama, [tulisannya, yang dilakukannya]. Hanya ada selama riwayatnya masih kosong.
+export function showHistory(root, first) {
+  const again = () => showHistory(root, first); // sesudah sesi dihapus atau cadangan dipulihkan
   const { sessions, trouble } = readHistory();
   root.replaceChildren(...(trouble ? [make("p", "notes", trouble.full)] : []));
-  if (!sessions) return;
+  if (trouble?.closed) return;
   const note = message && make("p", "notes", message);
   if (note) {
     note.setAttribute("role", "status");
@@ -160,10 +162,10 @@ export function showHistory(root, onPick) {
       "jadi skornya tidak sebanding dan tidak ikut di grafik."));
   }
   if (!sessions.length && !trouble) {
-    const pick = make("button", "primary-button", "Pilih video swing");
-    pick.type = "button";
-    pick.addEventListener("click", onPick);
-    root.append(make("p", "history-empty", "Belum ada sesi. Hasil videomu otomatis tercatat di sini."), pick);
+    const button = make("button", "primary-button", first[0]);
+    button.type = "button";
+    button.addEventListener("click", first[1]);
+    root.append(make("p", "history-empty", "Belum ada sesi. Hasilnya otomatis tercatat di sini."), button);
   }
 
   const list = make("ul", "score-list");

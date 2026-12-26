@@ -1,7 +1,7 @@
 // FILE-FILE AI: library MediaPipe dan modelnya, bersama-sama 13 MB (25 MB sesudah dibuka). Diunduh sekali
 // saja, lalu disimpan di HP, supaya aplikasi bisa menganalisis tanpa internet (di driving range sinyalnya
 // sering jelek). Yang menjalankannya: ai.js.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 //
 // Kenapa tidak MediaPipe sendiri yang mengambilnya?
 //   - Browser hanya mengingat modelnya 1 jam (aturan server Google). Sesudah itu ia bertanya lagi
@@ -48,11 +48,13 @@ export const AI_FILES = {
 const STORE_PREFIX = "swing-check-ai-";
 const STORE = STORE_PREFIX + "1.4.0-full";
 
+const QUIET_MS = 4000;               // tidak ada data selama ini = internetnya lambat. Itu dikabarkan; mengunduhnya jalan terus
 const STALL_MS = 15000;              // tidak ada data selama ini = sambungannya dianggap putus
 const RETRY_MS = [1000, 3000, 8000]; // jeda sebelum mencoba lagi; sesudah yang ketiga: menyerah
 
 // Ambil semua file AI: dari simpanan di HP, dan yang belum ada (atau rusak) dari internet.
-// onProgress(persen) dipanggil selama mengunduh, jadi tidak pernah kalau semuanya sudah tersimpan.
+// onProgress(persen, lambat) dipanggil selama mengunduh, jadi tidak pernah kalau semuanya sudah tersimpan.
+// lambat = sudah beberapa detik tidak ada yang datang, juga karena sambungannya putus dan sedang dicoba lagi.
 // Hasilnya { blobs: { library, loader, wasm, model }, stored }. stored = semuanya sudah tersimpan di
 // HP, jadi lain kali tidak butuh internet.
 export async function getAiFiles({ onProgress = () => {}, files = AI_FILES } = {}) {
@@ -64,19 +66,27 @@ export async function getAiFiles({ onProgress = () => {}, files = AI_FILES } = {
   const missing = names.filter((name) => !blobs[name]);
   const arrived = Object.fromEntries(names.map((name) => [name, blobs[name] ? 1 : 0])); // 0 sampai 1
   const total = names.reduce((sum, name) => sum + files[name].wire, 0);
-  const report = () => {
+  let quiet = 0;
+  const listen = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => report(true), QUIET_MS);
+  };
+  const report = (slow) => {
     const wire = names.reduce((sum, name) => sum + arrived[name] * files[name].wire, 0);
-    onProgress(Math.floor((100 * wire) / total));
+    onProgress(Math.floor((100 * wire) / total), slow);
+    listen();
   };
 
   let stored = Boolean(store);
+  if (missing.length) listen();
   // "allSettled" = tunggu semuanya selesai, juga kalau ada yang gagal. Yang berhasil sudah tersimpan,
   // jadi percobaan berikutnya tinggal mengunduh sisanya.
   const downloads = await Promise.allSettled(missing.map(async (name) => {
-    const blob = await download(files[name], (part) => { arrived[name] = part; report(); });
+    const blob = await download(files[name], (part) => { arrived[name] = part; report(false); });
     if (!(await writeStore(store, files[name], blob))) stored = false;
     blobs[name] = blob;
   }));
+  clearTimeout(quiet);
   const failed = downloads.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;
   if (stored) removeOldStores();

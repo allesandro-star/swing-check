@@ -187,7 +187,7 @@ export default async function run(h, fresh) {
       expectNear("kepala stik sampai bola", Math.hypot(...clubHead.map((v, i) => v - ball[i])), 0, 0.1);
     }
     // Yang menghitung lamanya diam: satu kata setiap detik.
-    for (const name of ["postur-tegak", "bahu-miring", "finish", "putaran-berhenti", "finish-depan"]) {
+    for (const name of ["postur-tegak", "bahu-miring", "finish", "putaran-berhenti", "finish-depan", "punggung-target"]) {
       const { counts } = prepareFilm(FILMS[name]).scenes[0];
       counts.slice(1).forEach((count, i) => expectNear(`${name}: jarak ke "${count.word}"`, count.at - counts[i].at, 1, 0.001));
     }
@@ -293,7 +293,7 @@ export default async function run(h, fresh) {
     expectEqual("film dengan tangan di balik kepala", hiddenIn.join(), "tangan-dalam,over-the-top");
   });
 
-  test("Film: dinding dan kursi disentuh tepat saat langkahnya berkata begitu", () => {
+  test("Film: dinding, kursi, dan tas disentuh tepat saat langkahnya berkata begitu", () => {
     const always = (name, wanted) => {
       const [scene] = prepareFilm(FILMS[name]).scenes;
       momentsOf(scene, 1 / 30).forEach((moment, i) => {
@@ -306,6 +306,7 @@ export default async function run(h, fresh) {
       ["postur-tegak", "Tumit", false], ["postur-tegak", "Dorong bokong", true], ["postur-tegak", "Biarkan", true],
       ["pinggul-geser", "Kaki", false], ["pinggul-geser", "Putar badan", false], ["pinggul-geser", "Geser pinggul", true],
       ["pinggul-geser", "Lalu putar", false],
+      ["pinggul-ke-target", "Tas", false], ["pinggul-ke-target", "Putar", false], ["pinggul-ke-target", "Turun", true],
     ]) expectEqual(`${name}, "${start}": menyentuh`, touches(draw(atSay(name, start))), wanted);
   });
 
@@ -387,13 +388,14 @@ export default async function run(h, fresh) {
     };
     const both = ["sarung", "sabuk", "bola", "tempatBola", "koin", "bendera", "bunyi", ["garis", "kepala"]];
     drawAll("depan", [...both, ["dindingSamping", "depan"], ["dindingSamping", "belakang"], ["selotip", "kepala"], ["selotip", "hidung"],
-      ["garis", "bahu"], ["garis", "tubuh"], ["garis", "lengan"], ["garis", "wajah"], "stikTanah", "punggung", "berat"], { clubFlip: true });
+      ["garis", "bahu"], ["garis", "tubuh"], ["garis", "lengan"], ["garis", "wajah"], ["garis", "tengah"], ["garis", "bola"],
+      "stikTanah", "tas", "punggung", "berat"], { clubFlip: true });
     drawAll("atas", [...both, ["garis", "bahu"], "stikTanah", "berat"]);
     drawAll("samping", [...both, "dindingBelakang", "dindingDahi", "kursi", ["garis", "bokong"], ["garis", "sepatu"],
       ["garis", "paha"], ["garis", "gantung"], ["garis", "kaki"]], { noCap: true });
     drawAll("depan", ["stikDada"], { noClub: true, arms: "menahan" });
     drawAll("samping", ["stikPunggung"], { noClub: true, arms: ["tengkuk", "pinggang"] });
-    drawAll("depan", ["punggung", "berat", "perut", "pandangan", ["kaca", "koin"], ["kaca", "titik"]]);
+    drawAll("depan", ["punggung", "berat", "perut", "gesper", "pandangan", ["kaca", "koin"], ["kaca", "titik"]]);
     drawAll("samping", ["pandangan", ["kaca", "koin"]]);
   });
 
@@ -477,6 +479,24 @@ export default async function run(h, fresh) {
     const line = (moment) => draw(moment).match(/<g opacity="([\d.]+)"><path [^>]*stroke-dasharray="4 3.6"/)[1];
     expectEqual("garis setinggi kepala saat melihat koin", line(until[until.length - 1]), "1");
     expectEqual("garis setinggi kepala saat melihat ke target", line(last), "0");
+  });
+
+  test("Film: di tempat bola stiknya berhenti, gespernya sudah lewat, dan tumit belakangnya terangkat", () => {
+    const [swung, checked, repaired] = prepareFilm(FILMS["pinggul-membuka"]).scenes;
+    const stateOf = (scene, seconds) => {
+      const { hip, hipLead, hipTrail, heTrail, clubHead, ball } = figurePoints(sceneAt(scene, seconds).pose);
+      const [x, , z] = hipLead.map((v, i) => v - hipTrail[i]), buckle = hip[0] - (z / Math.hypot(x, z)) * 0.25;
+      expectNear(`kepala stiknya di detik ${round(seconds)}`, Math.hypot(...clubHead.map((v, i) => v - ball[i])), 0, 0.1);
+      return `${buckle > ball[0] + 0.1 ? "lewat" : "belum"}, ${heTrail[1] > 0.15 ? "terangkat" : "menapak"}`;
+    };
+    expectEqual("waktu ia berhenti", stateOf(swung, swung.until - 0.1), "lewat, terangkat");
+    for (const share of [0, 0.5, 1]) {
+      expectEqual("waktu diperiksa", stateOf(checked, checked.from + (checked.until - checked.from) * share), "lewat, terangkat");
+    }
+    expectEqual("yang belum", stateOf(repaired, repaired.from), "belum, menapak");
+    expectEqual("sesudah pinggulnya diputar terus", stateOf(repaired, repaired.captions[0].at), "lewat, terangkat");
+    // Selama pinggulnya diputar, stiknya menunggu di tempat bola.
+    momentsOf(repaired, 1 / 30).forEach(({ seconds }) => stateOf(repaired, seconds));
   });
 
   test("Film: di Finish perutnya menghadap target, dan beratnya di kaki depan", () => {

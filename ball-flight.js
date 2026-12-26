@@ -6,7 +6,7 @@
 //
 // Arah dan satuan (meter, detik): x ke kanan, y ke atas, z menjauh ke arah lubang. Bola mulai di tee
 // (x 0, z 0) setinggi TEE di atas lembah; lubangnya ada di x 0, z = hole.distance, setinggi 0.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 
 export const TEE = 10.5;        // tee-nya di bukit kecil, supaya lapangannya terlihat dari atas
 export const SHORTEST = 0.2;    // tahan lebih singkat dari ini dianggap ketukan, bukan pukulan

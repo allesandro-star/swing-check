@@ -12,17 +12,17 @@
 // SATUAN GAMBARNYA sama dengan gambar Salah/Benar di faults-view.js: satu panjang badan = UNIT.
 // "Kameranya" adalah viewBox gambar SVG-nya: bagian tempat yang sedang terlihat.
 
-import { POSES, figurePoints, lookAt } from "./figure.js?v=36";
-import { UNIT, COLORS, n1, at, golfer } from "./faults-view.js?v=36";
-import { sceneAt } from "./drill-moves.js?v=36";
-import { guideColor } from "./guide-view.js?v=36";
-import { confetti } from "./fx.js?v=36";
-import { soundIfOn } from "./play-sound.js?v=36";
-import { calmMotion, make, scrolling, clamp, mix, ease } from "./util.js?v=36";
+import { POSES, figurePoints, lookAt } from "./figure.js?v=38";
+import { UNIT, COLORS, n1, at, golfer } from "./faults-view.js?v=38";
+import { sceneAt } from "./drill-moves.js?v=38";
+import { guideColor } from "./guide-view.js?v=38";
+import { confetti } from "./fx.js?v=38";
+import { soundIfOn } from "./play-sound.js?v=38";
+import { calmMotion, make, scrolling, clamp, mix, ease } from "./util.js?v=38";
 import {
   FLIGHTS, PARTS, ROUND, SNAP, ballAt, beats, closingWords, getGolfer, handleOf, jointOf, kindWord, partAt, partName,
   pickGolfers, poseBetween, pullOf, pulled, rememberBest, rememberGolfer, remembered, rightSwing, wrongSwing,
-} from "./coach.js?v=36";
+} from "./coach.js?v=38";
 
 const GOLD = COLORS.shaft, CREAM = "#fffdf8", BAD = guideColor("now", "bad");
 const settle = (u) => 1 - (1 - u) ** 3;            // cepat, lalu memelan
@@ -125,7 +125,7 @@ function tryStorage(act) {
 
 // ---------- LAYARNYA ----------
 //   root : kotak kosong untuk permainannya
-//   pick : tombol "Pilih video swing" (sebuah <label> dari index.html). Baru tampil di akhir babak
+//   pick : jalan ke swing-nya sendiri: "Rekam swing-mu", atau galerinya (dari index.html). Baru tampil di akhir babak
 // Hasilnya { show(mirror), hide() }.
 const EDGE = 16; // piksel: jarak tombolnya dari tepi bawah (.coach-end di style.css)
 export function createCoach(root, pick) {
@@ -237,8 +237,10 @@ export function createCoach(root, pick) {
     const scale = Math.min((w - left) / wide, free / tall, BIGGEST);
     // Di layar yang tinggi pegolfnya berdiri sedikit lebih ke tengah.
     const ground = low + (free - tall * scale) / 4;
+    // Di setengah backswing stiknya tegak di sisi belakang: di HP yang tegak kepala stiknya terpotong kalau tidak digeser.
+    const aside = name === "dekat" && man.picture.pose === "up" ? 5 : 0;
     return {
-      x: CENTER[crew ? "depan" : man.picture.view][name] * side - (left + (w - left) / 2) / scale, y: (ground - h) / scale, w: w / scale, h: h / scale,
+      x: (CENTER[crew ? "depan" : man.picture.view][name] - aside) * side - (left + (w - left) / 2) / scale, y: (ground - h) / scale, w: w / scale, h: h / scale,
       sky: (low + free - ground) / scale - 6, // dari tanah sampai tepat di bawah tulisannya
     };
   }

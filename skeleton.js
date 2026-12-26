@@ -1,7 +1,7 @@
 // KERANGKA di atas video: garis tulang dan titik sendi. Setiap titik punya x dan y dari 0 sampai 1
 // (bagian dari lebar dan tinggi gambar), jadi kita kalikan dengan ukuran kanvas untuk dapat
 // pikselnya. Dipakai di mana pun ada foto atau video pemainnya: pemutar, kartu hasil, Bandingkan, Adu swing.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 
 // Titik dengan tingkat keyakinan di bawah ini tidak digambar (0 sampai 1).
 const MIN_VISIBILITY = 0.5;
@@ -22,11 +22,12 @@ const SKELETON = { bone: "#d6f7e6", joint: "#f5c970", edge: "rgba(9, 26, 20, 0.7
 // `target` = kanvas yang digambar. Pilihannya:
 //   size    = ukuran yang menentukan tebal garis (di foto kartu hasil kerangkanya lebih tipis)
 //   alpha   = seberapa jelas kerangkanya (1 = penuh; lebih kecil = redup, saat garis bantu tampil)
-//   picture = gambar di bawah kerangkanya (tanpa ini kanvasnya tembus pandang)
-export function drawSkeleton(landmarks, target, { size = Math.min(target.width, target.height), alpha = 1, picture = null } = {}) {
+//   keep    = jangan kosongkan kanvasnya dulu: di sana sudah ada gambarnya
+export function drawSkeleton(landmarks, target, {
+  size = Math.min(target.width, target.height), alpha = 1, keep = false,
+} = {}) {
   const pen = target.getContext("2d");
-  pen.clearRect(0, 0, target.width, target.height);
-  if (picture) pen.drawImage(picture, 0, 0, target.width, target.height);
+  if (!keep) pen.clearRect(0, 0, target.width, target.height);
   if (!landmarks) return;
   pen.globalAlpha = alpha;
 

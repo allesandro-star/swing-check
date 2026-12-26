@@ -23,7 +23,7 @@ export default async function run(h, fresh) {
     expectEqual("file yang hilang", files.filter((file) => texts.get(file) === null).join(), "");
     // Beberapa file dari ujung yang berbeda. Kalau salah satunya tidak ketemu, pencarian di atas yang
     // rusak, dan tes-tes di bawah diam-diam tidak memeriksa apa-apa.
-    const known = ["app.js", "hero.js", "hero-data.js", "util.js", "score.js", "checks-side.js", "names.js", "landing.js", "camera.js", "fx.js"];
+    const known = ["app.js", "hero.js", "hero-data.js", "util.js", "score.js", "checks-side.js", "checks-hips.js", "names.js", "landing.js", "camera.js", "fx.js"];
     expectEqual("tidak ketemu", known.filter((file) => !texts.has(file)).join(), "");
     return `${files.length} file`;
   });
@@ -136,7 +136,7 @@ export default async function run(h, fresh) {
   // tiruan: internetnya menunggu sampai dijawab di sini, dan jamnya baru maju dengan second().
   const appText = texts.get("app.js") ?? "";
   const loader = appText.slice(appText.indexOf("let latestVisit"), appText.indexOf("// ---------- LAYAR 9"));
-  const lateCode = `export default (LATER, screens, visit, fetchFiles, setTimeout, clearTimeout, console) => {
+  const lateCode = `export default (LATER, screens, visit, fetchFiles, setTimeout, clearTimeout, console, make, window) => {
     let newVersion = null; ${loader}
     return { visitLater, offered: () => Boolean(newVersion) }; }`;
   const borrow = (await import(URL.createObjectURL(new Blob([lateCode], { type: "text/javascript" })))).default;
@@ -146,9 +146,10 @@ export default async function run(h, fresh) {
     news.hidden = screen.hidden = true;
     screen.append(news);
     const scene = {
-      screen, filled: 0,
+      screen, filled: 0, online: true,
       news: () => (news.hidden ? "" : news.textContent),
-      second() { for (const [id, run] of timers) { timers.delete(id); run(); } },
+      second() { for (const [id, run] of [...timers]) { timers.delete(id); run(); } },
+      again: () => news.querySelector("button")?.click(),
       // Internetnya menjawab permintaan yang paling lama, atau putus.
       async answer(good = true, stale = false) {
         const { yes, no } = asked.shift();
@@ -160,7 +161,9 @@ export default async function run(h, fresh) {
     };
     const { visitLater, offered } = borrow({ mirror: ["mirror-view"] }, { mirror: screen }, () => { screen.hidden = false; },
       () => new Promise((yes, no) => asked.push({ yes, no })),
-      (run, ms, ...rest) => timers.set(timers.size + 1, () => run(...rest)).size, (id) => timers.delete(id), { error() {} });
+      (run, ms, ...rest) => timers.set(timers.size + 1, () => run(...rest)).size, (id) => timers.delete(id), { error() {} },
+      (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text }),
+      { repair: async () => scene.online }); // guard.js: false = internetnya putus, jadi belum dimuat ulang
     scene.offered = offered; // "Versi baru sudah siap" di layar awal
     scene.open = () => { visitLater("mirror", async () => "isinya", () => { scene.filled++; }); };
     return scene;
@@ -170,16 +173,28 @@ export default async function run(h, fresh) {
   seen.first = slow.news();
   slow.second();
   seen.slow = slow.news();
+  slow.second();
+  seen.slower = slow.news();
   await slow.answer(false);
   seen.broken = slow.news();
-  slow.screen.hidden = true; // kembali, lalu dicoba lagi
-  slow.open();
+  slow.again(); // "Coba lagi"
   seen.again = slow.news();
+  await slow.answer(false);
+  slow.screen.hidden = true; // kembali, lalu dibuka lagi
+  slow.open();
+  seen.reopened = slow.news();
   await slow.answer();
   quick.open();
   await quick.answer();
   stale.open();
   await stale.answer(false, true);
+  seen.stale = stale.news();
+  for (const online of [true, false]) {
+    stale.online = online;
+    stale.again(); // "Muat ulang"
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    seen[online ? "reloading" : "unreachable"] = stale.news();
+  }
   left.open();
   left.screen.hidden = true;
   await left.answer();
@@ -192,11 +207,16 @@ export default async function run(h, fresh) {
   test("Proyek: layar yang lama diunduh mengabarkannya", () => {
     expectEqual("baru dibuka", seen.first, "");
     expectEqual("sesudah satu detik", seen.slow, "Sebentar, ya");
-    expectEqual("internetnya putus", seen.broken.split(".")[0], "Belum bisa dibuka");
+    expectEqual("masih lama", seen.slower, "Sinyalnya lambat, masih diunduh");
+    expectEqual("internetnya putus", seen.broken, "Belum bisa dibuka. Periksa internetmu.Coba lagi");
     expectEqual("dicoba lagi", seen.again, "");
+    expectEqual("ditinggalkan, lalu dibuka lagi", seen.reopened, "");
     expectEqual("akhirnya terbuka", `${slow.filled} ${slow.news()}`, "1 ");
     expectEqual("versi baru ditawarkan karena internetnya putus", slow.offered(), false);
-    expectEqual("versi baru ditawarkan karena filenya dari versi lain", stale.offered(), true);
+    expectEqual("filenya dari versi lain", seen.stale, "Ada versi baru. Muat ulang dulu, ya. Riwayatmu tetap ada. Muat ulang");
+    expectEqual("sedang dimuat ulang", seen.reloading, seen.stale);
+    expectEqual("belum bisa dimuat ulang", seen.unreachable, "Belum bisa dibuka. Periksa internetmu.Muat ulang");
+    expectEqual("ditawarkan juga di layar awal", stale.offered(), true);
     expectEqual("yang cepat tidak berkata apa-apa lagi", `${quick.filled} ${quick.news()} ${quick.waiting()}`, "1  0");
     expectEqual("yang ditinggalkan tidak diisi", left.filled, 0);
     expectEqual("unduhan lama yang gagal di belakang yang baru", seen.older, "");

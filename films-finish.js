@@ -1,7 +1,7 @@
 // FILM LATIHAN untuk FINISH. Cara menulisnya dijelaskan di drill-moves.js. Langkah-langkah latihannya
 // ada di drills.js, dan filmnya harus memperlihatkan persis langkah itu.
 
-import { swing } from "./drill-moves.js?v=36";
+import { swing } from "./drill-moves.js?v=38";
 
 const HOLD = { hold: 3, count: ["satu", "dua", "tiga"] };
 const TRAIL_LIFTED = { footTrail: [0.2, 0.3, 0] }; // kaki belakang tidak menyentuh tanah

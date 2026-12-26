@@ -1,7 +1,7 @@
 // FILM LATIHAN untuk posisi ADDRESS. Cara menulisnya dijelaskan di drill-moves.js. Langkah-langkah
 // latihannya ada di drills.js, dan filmnya harus memperlihatkan persis langkah itu.
 
-import { swing } from "./drill-moves.js?v=36";
+import { swing } from "./drill-moves.js?v=38";
 
 // Berdiri tegak dengan lengan di samping badan.
 const UPRIGHT = {
@@ -20,6 +20,14 @@ const CATCHING = { ...SOFT_KNEES, arms: "menangkap" };                     // se
 // supaya panjang stiknya tetap sama, dan kepala stiknya tetap di bola selama kakinya melangkah maju.
 const TOO_FAR = { hip: [0, -0.58], bend: 42, nod: [54, -4], hands: [0.12, -1, 0.396], footLead: [0, 0, -0.42], footTrail: [0, 0, -0.42] };
 const LET_GO = { arms: ["stik", "gantung"] }; // tangan belakang lepas dari gagangnya
+
+// Stik menempel di tulang dada: kedua tangan memegang gagangnya di sana, dan kepala stiknya di antara kedua lutut. `club`
+// persis lawan arah punggungnya (`lean` dan `bend`), jadi stiknya ikut miring bersama badannya.
+const ON_CHEST = {
+  bend: 30, lean: 0, shoulders: [0, 0], nod: [46, 0], hands: [0, -0.323, 0.16], elbow: 123, club: [0, -0.866, -0.5], clubLong: 1.6,
+  leadHint: [0.8, -1, -0.2], trailHint: [-0.8, -1, -0.2],
+};
+const TILTED = { lean: -8, shoulders: [0, 9], nod: [50, -6] }; // badan atasnya sedikit menjauhi target
 
 // Berdiri tegak di ujung dua stik di tanah. Kakinya mulai `far` di luar (+) atau di dalam (-) stiknya, lalu
 // melangkah satu per satu sampai tengah sepatunya segaris dengan stiknya. Badannya condong ke kaki yang menapak.
@@ -81,6 +89,14 @@ export const ADDRESS_FILMS = {
       { pose: "address", change: { hip: [0, -0.22], bend: 36, hands: [0.12, -1, 0.098], footLead: [0, 0.1, -0.21] }, move: 0.4 },
       { pose: "address", move: 0.35, hold: 0.5, step: 3, say: "Harus menjangkau? Maju sedikit" },
       { pose: "address", change: LET_GO, move: 0.7, hold: 1.8, step: 4, say: "Ulangi: tangan di samping gagang" },
+    ] },
+  ],
+  "punggung-address": [
+    { view: "depan", props: ["tempatBola", ["garis", "tengah"], "bendera"], keys: [
+      { pose: "address", change: ON_CHEST, hold: 2, step: 1, say: "Stik menempel di tulang dada" },
+      { pose: "address", change: { ...ON_CHEST, ...TILTED, hands: [0.045, -0.319, 0.16], club: [0.121, -0.86, -0.496] }, move: 1.3, hold: 1.8, step: 2, say: "Miring sedikit menjauhi target" },
+      { pose: "address", change: { ...ON_CHEST, ...TILTED, bend: 32, hands: [0.1, -0.5, 0.38], elbow: 80, club: [0.02, -0.75, 0.66] }, move: 0.9 },
+      { pose: "address", change: { ...TILTED, hands: [0.18, -1, 0.06] }, move: 0.8, hold: 2, step: 3, say: "Pegang stiknya, tetap miring" },
     ] },
   ],
   "kaki-rapat": [

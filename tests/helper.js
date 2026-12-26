@@ -160,46 +160,73 @@ export function sideFigure(path, {
   });
 }
 
-// Dilihat dari DEPAN: pemain menghadap kamera. Tangan mengikuti swingPath() (kecepatan
-// normal): saat Top tangan ada di KANAN gambar, jadi target ada di KIRI gambar.
-// Semua pergeseran ditulis dalam kelipatan lebar bahu (0,12 dari lebar gambar):
+// Dilihat dari DEPAN: pemain menghadap kamera. Tangan mengikuti swingPath(): saat Top tangan ada di KANAN gambar, jadi
+// target ada di KIRI gambar, dan pemainnya kidal. Pilihan bawaannya pemain yang BAIK. Letak pinggul, putaran badan, dan
+// lengannya ditiru dari pemain tur (Sportsbox AI, GOLFTEC).
+// Pergeseran, dalam kelipatan lebar bahu (0,12 dari lebar gambar):
 //   stance : lebar kaki
-//   sway   : pinggul bergeser menjauhi target saat Top (lalu kembali saat Impact)
-//   shift  : pinggul bergeser ke arah target saat Impact (dan tetap di sana)
-//   finish : tambahan geser pinggul ke arah target sesudah Impact, sampai Finish
 //   head   : kepala bergeser ke arah target saat Top (negatif = menjauhi target)
 //   ahead  : kepala bergeser ke arah target saat Impact (dan tetap di sana)
-// Ukuran lain (dalam derajat, atau dalam kelipatan panjang badan = bahu ke pinggul, 0,19):
-//   tilt   : kemiringan garis bahu saat Impact, dalam derajat (+ = bahu belakang lebih rendah).
-//            Saat Address selalu 8° dan saat Top -25° (bahu depan yang lebih rendah), seperti
-//            pemain yang baik. Pemain tur: ±39° saat Impact (data GOLFTEC).
-//   stand  : kepala naik saat Top (badan berdiri), dalam kelipatan panjang badan
-//   lift   : kepala naik saat Impact, dalam kelipatan panjang badan
-//   lean   : badan atas condong ke arah target saat Top, dalam derajat (reverse spine)
-//   turn   : sejauh apa bahu dan pinggul berputar sesudah Impact, sampai Finish, dalam derajat.
-//            Pemain yang baik berakhir menghadap target (90°): dari depan bahu dan pinggulnya
-//            tampak makin sempit, sampai berimpit. 0 = badannya berhenti menghadap kamera.
-// Derajat di sini dihitung dengan x dan y yang sama besar, jadi tepat untuk video persegi
-// (aspect 1, seperti di tes).
-// Pergeserannya berubah pelan-pelan mengikuti nomor frame di swingPath(): 30 frame diam,
-// 30 frame backswing (frame 30–59), 3 frame Top (60–62), 9 frame downswing (63–71, tangan
-// sampai di bola pada frame 71), 10 frame follow-through.
+//   drift  : pinggul bergeser ke arah target saat setengah backswing. Pemain yang baik: sedikit menjauhinya
+//   sway   : pinggul bergeser MENJAUHI target saat Top (lalu kembali saat Impact)
+//   shift  : pinggul bergeser ke arah target saat Impact (dan tetap di sana)
+//   finish : tambahan geser pinggul ke arah target sesudah Impact, sampai Finish
+// Naiknya kepala, dalam kelipatan panjang badan (bahu ke pinggul, 0,19):
+//   stand  : saat Top (badan berdiri)
+//   lift   : saat Impact
+// Sudut, dalam derajat (tepat untuk video persegi, aspect 1 seperti di tes):
+//   spine  : punggung condong ke arah target, sejak Address dan selama ayunannya
+//   lean   : tambahannya saat Top (reverse spine)
+//   chest  : putaran dada saat Top. 90 = punggungnya menghadap target. Dari depan, dada yang berputar tampak makin sempit.
+//            Pinggulnya berputar setengahnya
+//   hands  : tempat tangan saat Top, dilihat dari tengah kedua bahu. 90 = setinggi bahu di sisi belakang, 180 = tepat di
+//            atas kepala, lebih dari itu = sudah melewatinya. Kosong = menurut `path` (152)
+//   bend, bendTop : tekukan siku depan selagi naik (dari Takeaway sampai setengah backswing), dan saat Top. 0 = lurus
+//   tilt   : kemiringan garis bahu saat Impact (+ = bahu belakang lebih rendah). Saat Address selalu 8, dan saat Top -25
+//            (bahu depan yang lebih rendah). Pemain tur saat Impact: 39 (GOLFTEC)
+//   open   : putaran pinggul ke arah target 0,1 sampai 0,2 detik sesudah Impact. Pemain tur: dari 56 sampai 76
+//   turn   : putaran bahu dan pinggul saat Finish. 90 = menghadap target, 0 = berhenti menghadap kamera
+// Waktu:
+//   late   : pinggul baru mulai maju sekian frame sesudah tangan turun (tangannya turun dalam 9 frame)
+// Semuanya berubah pelan-pelan menurut nomor frame di swingPath(): 30 frame diam, backswing (frame 30-59, setengahnya di
+// frame 44), Top (60-62), downswing (63-71, setengahnya di frame 68, tangan sampai di bola pada frame 71), 10 frame
+// follow-through. Di swingPath(4) semuanya empat kali lebih lambat: itu terbaca dari lama diamnya di awal.
+// Di sekitar momen yang diukur gerakannya sengaja berhenti sebentar: aplikasinya memakai nilai tengah dari 5 frame, dan
+// dengan begitu angka yang benar tepat sama dengan pilihannya. Karena itu juga pinggulnya baru membuka 3 frame sesudah
+// Impact.
 export const FRONT_SHOULDER_WIDTH = 0.12;
 export const FRONT_TORSO = 0.19; // bahu (y 0,45) ke pinggul (y 0,64)
 export function frontFigure(path, {
-  stance = 1.2, sway = 0, shift = 0.2, finish = 0.3, head = 0, ahead = 0, tilt = 35, stand = 0, lift = 0, lean = 0,
-  turn = 90,
+  stance = 1.2, head = 0, ahead = 0, drift = -0.1, sway = 0, shift = 0.2, finish = 0.3, stand = 0, lift = 0,
+  spine = 0, lean = 0, chest = 90, hands = null, bend = 0, bendTop = 0, tilt = 35, open = 75, turn = 90, late = 0,
 } = {}) {
   const width = FRONT_SHOULDER_WIDTH;
   const target = -1; // target di kiri gambar
   const ramp = (i, from, to) => Math.max(0, Math.min(1, (i - from) / (to - from)));
   const rad = (deg) => (deg * Math.PI) / 180;
-  return path.map((hands, i) => {
-    const back = ramp(i, 30, 60) - ramp(i, 63, 71); // 0 → 1 saat Top → 0 lagi saat Impact
-    const down = ramp(i, 63, 71);                   // 0 sampai Top → 1 saat Impact (frame 71)
-    const through = ramp(i, 72, 82);                // 0 sampai Impact → 1 saat Finish
-    const hipX = 0.5 + (-target * sway * back + target * (shift * down + finish * through)) * width;
-    const seen = Math.cos(rad(turn * through)); // bagian lebar badan yang masih tampak: 1 → 0
+  const slant = (deg) => target * Math.tan(rad(deg)) * FRONT_TORSO; // sejauh ini bahunya bergeser kalau punggungnya condong
+  const still = path.findIndex((point) => point.y !== ADDRESS.y), slow = still > 0 ? still / 30 : 1;
+  // Tangan saat Top bergeser sejauh ini dari yang di `path`.
+  const reach = Math.hypot(TOP.x - 0.5, TOP.y - 0.45);
+  const moved = hands === null ? { x: 0, y: 0 } : {
+    x: 0.5 + slant(spine) + slant(lean) - target * reach * Math.sin(rad(hands)) - TOP.x,
+    y: 0.45 + reach * Math.cos(rad(hands)) - TOP.y,
+  };
+  return path.map((point, i) => {
+    const f = i / slow;
+    const back = ramp(f, 30, 60) - ramp(f, 63, 71);     // 0 sampai Address, 1 saat Top, 0 lagi saat Impact
+    const half = ramp(f, 30, 42) - ramp(f, 46, 60);     // 1 di sekitar setengah backswing
+    const turned = ramp(f, 30, 60) - ramp(f, 63, 69);   // seperti `back`, tetapi badannya lurus lagi sesaat sebelum Impact
+    const down = ramp(f, 63, 71);                       // 0 sampai Top, 1 saat Impact
+    const through = ramp(f, 72, 82);                    // 0 sampai Impact, 1 saat Finish
+    const hipX = 0.5 + target * width * (drift * half - sway * back + shift * ramp(f, 63 + late, 71) + finish * through);
+    // Bagian lebar badan yang masih tampak. Sesudah Impact pinggulnya membuka dulu, dan dadanya menyusul.
+    const opened = Math.min(open, turn);
+    const chestSeen = Math.cos(rad(chest * turned + turn * through));
+    const hipSeen = Math.cos(rad((chest / 2) * turned + opened * ramp(f, 73, 74) + (turn - opened) * ramp(f, 78, 82)));
+    // Jalan tangan dari Address ke Top, dan kembali: 0 di bawah, 1 di atas.
+    const raised = f < 72 ? (ADDRESS.y - point.y) / (ADDRESS.y - TOP.y) : 0;
+    const grip = { x: point.x + moved.x * raised, y: point.y + moved.y * raised };
     const pose = [];
     const set = (id, p) => { pose[id] = landmark(p); };
 
@@ -208,25 +235,34 @@ export function frontFigure(path, {
       y: 0.37 - FRONT_TORSO * (stand * back + lift * down),
     });
     // Menghadap kamera: sisi KIRI pemain ada di KANAN gambar, jadi bahu kiri = bahu belakang.
-    // Garis bahu berputar di titik tengahnya (lebarnya mendatar 0,12 sampai Impact, lalu makin
-    // sempit), dan bisa bergeser ke arah target saat Top (badan condong ke target).
+    // Garis bahu berputar di titik tengahnya, dan titik itu bergeser kalau punggungnya condong.
     const shoulderTilt = 8 + (-25 - 8) * back + (tilt - 8) * down;
     const drop = (width / 2) * Math.tan(rad(shoulderTilt)); // + = bahu belakang turun
-    const leanX = target * Math.tan(rad(lean)) * FRONT_TORSO * back;
-    set(L_SHOULDER, { x: 0.5 + (width / 2) * seen + leanX, y: 0.45 + drop });
-    set(R_SHOULDER, { x: 0.5 - (width / 2) * seen + leanX, y: 0.45 - drop });
-    for (const point of [L_WRIST, L_INDEX]) set(point, { x: hands.x + 0.005, y: hands.y });
-    for (const point of [R_WRIST, R_INDEX]) set(point, { x: hands.x - 0.005, y: hands.y });
+    const neck = 0.5 + slant(spine) + slant(lean) * back;
+    set(L_SHOULDER, { x: neck + (width / 2) * chestSeen, y: 0.45 + drop });
+    set(R_SHOULDER, { x: neck - (width / 2) * chestSeen, y: 0.45 - drop });
+    for (const id of [L_WRIST, L_INDEX]) set(id, { x: grip.x + 0.005, y: grip.y });
+    for (const id of [R_WRIST, R_INDEX]) set(id, { x: grip.x - 0.005, y: grip.y });
     set(L_ELBOW, middle(pose[L_SHOULDER], pose[L_WRIST]));
     set(R_ELBOW, middle(pose[R_SHOULDER], pose[R_WRIST]));
-    set(L_HIP, { x: hipX + 0.04 * seen, y: 0.64 });
-    set(R_HIP, { x: hipX - 0.04 * seen, y: 0.64 });
+    set(L_HIP, { x: hipX + 0.04 * hipSeen, y: 0.64 });
+    set(R_HIP, { x: hipX - 0.04 * hipSeen, y: 0.64 });
     set(L_ANKLE, { x: 0.5 + (stance * width) / 2, y: 0.95 });
     set(R_ANKLE, { x: 0.5 - (stance * width) / 2, y: 0.95 });
     set(L_KNEE, middle(pose[L_HIP], pose[L_ANKLE]));
     set(R_KNEE, middle(pose[R_HIP], pose[R_ANKLE]));
-    return pose;
+    const rising = ramp(f, 30, 36) - ramp(f, 46, 55), nearTop = ramp(f, 46, 55) - ramp(f, 63, 69);
+    return bendArm(pose, bend * rising + bendTop * nearTop);
   });
+}
+
+// Kerangka yang sikunya ditekuk `bend` derajat (0 = lurus). `arm` = nomor [bahu, siku, tangan]. Orang-orangan dari depan
+// kidal, jadi lengan depannya yang kanan.
+export function bendArm(pose, bend, [shoulder, elbow, wrist] = [R_SHOULDER, R_ELBOW, R_WRIST]) {
+  const a = pose[shoulder], b = pose[wrist], out = Math.tan((bend * Math.PI) / 360) / 2;
+  const next = pose.slice();
+  next[elbow] = { ...pose[elbow], x: (a.x + b.x) / 2 - (b.y - a.y) * out, y: (a.y + b.y) / 2 + (b.x - a.x) * out };
+  return next;
 }
 
 // ---------- Data dari video asli ----------
@@ -237,9 +273,11 @@ export async function loadData(name) {
     if (!numbers) return null;
     const pose = [];
     data.titik.forEach((id, j) => { pose[id] = { x: numbers[j * 2], y: numbers[j * 2 + 1] }; });
-    // Jarinya tidak ikut disimpan, jadi dianggap di pergelangannya.
+    // Jari dan sikunya tidak ikut disimpan, jadi dianggap di pergelangannya, dan di tengah lengannya.
     pose[L_INDEX] = pose[L_WRIST];
     pose[R_INDEX] = pose[R_WRIST];
+    pose[L_ELBOW] = middle(pose[L_SHOULDER], pose[L_WRIST]);
+    pose[R_ELBOW] = middle(pose[R_SHOULDER], pose[R_WRIST]);
     return pose;
   });
   // Nomor frame → detik (sama dengan sampleTime() di util.js).
@@ -307,7 +345,7 @@ export function fewerPictures(poses, fps, shift) {
 
 // Penghalusan yang sama dengan smoothPoses di analysis.js (bobot 1-2-3-2-1), tanpa pergantian adegan.
 export const smooth = (poses) =>
-  poses.map((pose, i) => pose && changePoints([pose], (_, id) => {
+  poses.map((pose, i) => pose && changePoints([pose], (point, id) => {
     let x = 0, y = 0, total = 0;
     for (let k = -2; k <= 2; k++) {
       if (!poses[i + k]) continue;
@@ -316,7 +354,7 @@ export const smooth = (poses) =>
       y += poses[i + k][id].y * weight;
       total += weight;
     }
-    return { x: x / total, y: y / total };
+    return { ...point, x: x / total, y: y / total };
   })[0]);
 
 // ---------- Tampilkan hasil di halaman ----------

@@ -1,17 +1,17 @@
 // PEMERIKSAAN DARI HAMPIR SEMUA SUDUT: tempo, kepala, lengan depan, dan lama Finish. Yang tidak terlihat
 // jelas dari sebuah sudut dilewati di sana.
 // `swing` = semua yang sudah dihitung score.js tentang satu ayunan (lihat scoreSwing di sana).
-import { num, NOSE, L_WRIST, R_WRIST, L_HIP, R_HIP } from "./util.js?v=36";
-import { GOOD_SCORE, mid, dist, rangeScore, armAngle, armBefore, steadyArm, finishHold } from "./measure.js?v=36";
-import { line, ring, dot, trail, ticks, label } from "./guide-shapes.js?v=36";
-import { IDEAL_TEXT, tempoFault, tempoLine, tempoWord } from "./tempo.js?v=36";
+import { num, NOSE, L_WRIST, R_WRIST, L_HIP, R_HIP } from "./util.js?v=38";
+import { GOOD_SCORE, mid, dist, rangeScore, armAngle, armBefore, steadyArm, finishHold, beyond, headCenter } from "./measure.js?v=38";
+import { line, ring, dot, trail, ticks, label } from "./guide-shapes.js?v=38";
+import { IDEAL_TEXT, tempoFault, tempoLine, tempoWord } from "./tempo.js?v=38";
 
 export function commonChecks(swing) {
   const {
     poses, phases, aspect, fps, view, camera, address, top, impact, finish, torso, leadArm,
-    slowMotion, tempo, cm, moved,
+    slowMotion, slow, tempo, phone, cm, moved,
   } = swing;
-  const { P, handTrail, jointShapes, beside } = swing.draw;
+  const { P, handTrail, headTrail, jointShapes, beside } = swing.draw;
   const metrics = [];
 
   // ---------- TEMPO (semua sudut) ----------
@@ -107,30 +107,38 @@ export function commonChecks(swing) {
   }
 
   // ---------- LENGAN DEPAN SAAT TOP (overswing) ----------
-  const bent = armBefore(poses, phases.top, leadArm, aspect);
+  const bent = armBefore(poses, phases.top, leadArm, aspect, slow ?? 1);
   const armTop = bent ? bent.angle : armAngle(top, leadArm);
-  // Batasnya 140°. Di penelitian Healy dkk. siku kelompok yang pukulannya cepat (handicap rata-rata 0)
+  // Batasnya dari samping 140°. Di penelitian Healy dkk. siku kelompok yang pukulannya cepat (handicap rata-rata 0)
   // menekuk 42° ± 11° saat Top, walaupun alatnya sudah membaca kira-kira 21° di tengah backswing.
-  const topScore = armTop === null ? 100 : rangeScore(armTop, 140, 180, 110, 180);
+  //   Dari depan 130°: siku pemain tur di sana 134° sampai 160° (Sportsbox AI), dan bacaan AI-nya bisa 9° lebih
+  // menekuk daripada yang tampak oleh mata. HP yang bergeser ke sisi target melihatnya lebih menekuk lagi.
+  const front = view === "depan", foreshortened = front ? Math.round(0.6 * beyond(phone)) : 0;
+  const [longArm, foldedArm] = front ? [130 - foreshortened, 100 - foreshortened] : [140, 110];
+  const topScore = armTop === null ? 100 : rangeScore(armTop, longArm, 180, foldedArm, 180);
   // Lengan yang lurus tampak lurus dari sudut mana pun, jadi yang tampak MENEKUK memang menekuk. Sebaliknya
   // tidak: dari samping, siku depan menekuk tepat searah pandangan kamera, dan siku yang menekuk 65° pun
   // terbaca hampir lurus. Jadi dari sana hanya yang tampak salah yang ditampilkan (`onlyWrong`, lihat score.js).
-  //   Dari depan bobotnya setengah: HP yang rendah, atau yang berdiri di sisi target, melihat lengan itu
-  // hampir dari ujungnya, dan tekukannya tampak lebih besar daripada yang sebenarnya. Letak HP itu tidak
-  // terbaca dari gambarnya. (Pegolf buatan yang benar: 8% disalahkan, 41% kalau HP-nya di tanah dan
-  // 10°–20° ke sisi target.)
-  const front = view === "depan";
-  if (armTop !== null) {
+  //   Dari depan bobotnya setengah: HP yang rendah melihat lengan itu hampir dari ujungnya, dan tekukannya tampak lebih
+  // besar daripada yang sebenarnya. Setinggi apa HP-nya tidak terbaca dari gambarnya. Karena itu batasnya longgar, dan
+  // namanya hanya "tidak terlalu menekuk" (names.js): siku yang jelas menekuk 50° pun masih di dalamnya.
+  //   SIKU DI WAJAH: lengannya mengarah ke kamera, atau AI menukar kiri dan kanan. Angkanya lalu tidak berarti: tujuh
+  // pegolf buatan yang lengannya jelas menekuk semuanya terbaca lurus, dan garisnya tergambar di wajahnya. Jadi di sana
+  // yang jelek tidak disalahkan, dan yang bagus tidak dipuji. (Di video uji paling jauh 0,29 panjang badan dari tengah
+  // kepala. Siku yang terbaca benar: 0,59 ke atas.)
+  const flat = ({ x, y }) => ({ x: x * aspect, y });
+  const onFace = front && bent && dist(flat(poses[bent.frame][leadArm.elbow]), flat(headCenter(poses[bent.frame]))) < torso * 0.3;
+  if (armTop !== null && !(onFace && topScore < GOOD_SCORE)) {
     // Titik lengan di frame yang sudutnya cocok dengan angkanya (lihat armBefore di measure.js).
     const jointAt = (id) => (bent ? { x: poses[bent.frame][id].x * aspect, y: poses[bent.frame][id].y } : top[id]);
     metrics.push({
       name: "Lengan depan lurus saat Top",
       short: "Overswing",
       value: `${Math.round(armTop)}°`,
-      ideal: "140° atau lebih (180° = lurus)",
+      ideal: `${longArm}° atau lebih (180° = lurus)`,
       score: topScore,
-      ...(front ? { weight: 0.5, tag: "Dihitung setengah: HP yang rendah atau serong membuat lengan tampak lebih menekuk" } : {}),
-      onlyWrong: view === "samping",
+      ...(front ? { weight: 0.5, tag: "Dihitung setengah: HP yang rendah membuat lengan tampak lebih menekuk" } : {}),
+      onlyWrong: view === "samping" || onFace,
       phase: "top",
       fault: "overswing",
       drill: "overswing",
@@ -144,7 +152,8 @@ export function commonChecks(swing) {
           ["ideal", "tekukan yang masih ideal"],
         ],
         shapes: jointShapes(
-          jointAt(leadArm.shoulder), jointAt(leadArm.elbow), jointAt(leadArm.wrist), 0, 40, `${Math.round(armTop)}°`, "ujung"
+          jointAt(leadArm.shoulder), jointAt(leadArm.elbow), jointAt(leadArm.wrist), 0, 180 - longArm,
+          `${Math.round(armTop)}°`, "ujung"
         ),
       },
     });
@@ -154,16 +163,16 @@ export function commonChecks(swing) {
   // Di sekitar Impact gerakan sangat cepat, sehingga di video 30 fps gambar lengan kabur dan
   // titik siku sering melompat-lompat. Jadi kita hanya menilai kalau titik lengan JELAS dan
   // STABIL di beberapa frame setelah Impact. Kalau tidak, ukuran ini dilewati.
-  //   Dari DEPAN yang dilihat frame ke-4 sampai ke-6. Siku yang menekuk masih tampak hampir lurus
-  // sampai frame ke-3, lalu sudutnya berubah lebih dari 40° dalam beberapa frame. Waktu frame ke-1
-  // sampai ke-6 dipakai semua, chicken wing yang jelas selalu dilewati karena dianggap tidak stabil.
+  //   Dari DEPAN yang dilihat dua frame pertama sesudah Impact. Mulai frame ke-3 AI menggambar kedua lengan di garis yang
+  // sama, jadi siku yang menekuk pun terbaca lurus: waktu yang dilihat frame ke-4 sampai ke-6, chicken wing tidak pernah
+  // ketahuan. Di dua frame pertama pegolf buatan yang lengannya memanjang terbaca 159° sampai 173°, dan yang jelas menekuk
+  // selalu di bawah 150°. Kedua belas ayunan uji terbaca 160° sampai 172°.
   //   Dari SAMPING tidak dinilai: sesudah Impact lengan depan menjauh dari kamera dan tertutup badan.
   // Di Video 2, swing yang bagus, sikunya terbaca 124° lalu 7° dalam lima frame.
-  //   Dari depan batasnya longgar (130°): di frame ke-6 siku pemain bagus pun mulai terlipat, dan
-  // seberapa jauh belum kami temukan di penelitian. Karena itu juga bobotnya setengah.
-  const [straight, folded] = front ? [130, 90] : [145, 100];
-  const after = view === "samping" ? null
-    : steadyArm(poses, phases.impact + (front ? 4 : 1), phases.impact + 6, leadArm, aspect, front ? 50 : 40);
+  //   Hanya dua gambar, dan gerakannya cepat: karena itu bobotnya setengah.
+  const [straight, folded] = front ? [154, 124] : [145, 100];
+  const after = view === "samping" || !slow ? null
+    : steadyArm(poses, phases.impact + slow, phases.impact + (front ? 2 : 6) * slow, leadArm, aspect, 40, front ? 2 : 3);
   if (after) {
     const jointAt = (id) => ({ x: poses[after.frame][id].x * aspect, y: poses[after.frame][id].y });
     metrics.push({
@@ -172,7 +181,7 @@ export function commonChecks(swing) {
       value: `${Math.round(after.angle)}°`,
       ideal: `${straight}° atau lebih (180° = lurus)`,
       score: rangeScore(after.angle, straight, 180, folded, 180),
-      ...(front ? { weight: 0.5, tag: "Dihitung setengah: penilaian ini masih baru" } : {}),
+      ...(front ? { weight: 0.5, tag: "Dihitung setengah: hanya terlihat sekejap, tepat sesudah Impact" } : {}),
       phase: "impact",
       when: "sesudah Impact", // garisnya beberapa frame sesudah Impact, bukan tepat di Impact
       fault: "chicken-wing",
@@ -206,7 +215,8 @@ export function commonChecks(swing) {
   const usable = poses.slice(0, end);
   const held = slowMotion || phases.finished === false ? null : finishHold(usable, phases.finish, torso, aspect, fps);
   if (held) {
-    const { seconds, anchor, tolerance, last } = held;
+    const { seconds, by, anchor, tolerance, last, apart } = held; // `by` = "tangan" atau "kepala"
+    const until = Math.min(last + 15, usable.length - 1);
     metrics.push({
       name: "Finish ditahan dengan seimbang",
       short: "Keseimbangan finish",
@@ -221,12 +231,12 @@ export function commonChecks(swing) {
       guide: {
         at: phases.finish,
         legend: [
-          ["ideal", "tangan dianggap diam selama masih di dalam lingkaran ini"],
-          ["now", "gerak tangan sesudah Finish"],
+          ["ideal", `${by} dianggap diam selama masih di dalam lingkaran ini`],
+          ["now", `gerak ${by} sesudah Finish`],
         ],
         shapes: [
           ring(P(anchor), tolerance, "ideal"),
-          trail(handTrail(phases.finish, Math.min(last + 15, usable.length - 1)), "now"),
+          trail(by === "tangan" ? handTrail(phases.finish, until, apart, P(anchor)) : headTrail(phases.finish, until), "now"),
           label(
             P({ x: anchor.x, y: anchor.y - tolerance }), `${num(seconds)} detik`, [0, -1],
             beside(

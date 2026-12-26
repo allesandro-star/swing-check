@@ -3,8 +3,8 @@
 //
 // File ini satu ronde saja: jarinya, bilahnya, dan ayunannya. duel-view.js memakainya untuk bertanding tanpa
 // video, dan untuk penentuan kalau adu videonya seri. Siapa yang mendapat poin dihitung duel.js.
-import { restsAt, thumbReach, thumbText, TO_TOP } from "./duel.js?v=36";
-import { calmMotion, ease } from "./util.js?v=36";
+import { restsAt, thumbReach, thumbText, TO_TOP } from "./duel.js?v=38";
+import { calmMotion, ease } from "./util.js?v=38";
 
 // ---- Pengaturan yang bisa kamu ubah (detik) ----
 const TO_BALL = 0.27;    // dari Top sampai bola, jadi iramanya 3 : 1

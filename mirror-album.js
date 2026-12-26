@@ -3,8 +3,8 @@
 //
 // Fotonya sendiri dibuat oleh mirror-photo.js: { url, file, words }. Semuanya hanya ada di memori HP ini, dan
 // dilepas lagi begitu cerminnya ditutup.
-import { calmMotion, handOver, make, wait } from "./util.js?v=36";
-import { stepIn } from "./steps.js?v=36";
+import { calmMotion, handOver, make, wait } from "./util.js?v=38";
+import { stepIn } from "./steps.js?v=38";
 
 const PROUD_MS = 2600; // fotonya dipamerkan selama ini, sebelum cerminnya lanjut
 const MOST_PHOTOS = 4;

@@ -1,9 +1,11 @@
 // Penilaian swing: mengukur beberapa hal dari kerangka tubuh, lalu memberi nilai 0–100.
 //
-// Tidak semua hal bisa diukur dari semua sudut kamera, jadi pemeriksaannya dibagi menjadi tiga file:
+// Tidak semua hal bisa diukur dari semua sudut kamera, jadi pemeriksaannya dibagi menurut sudutnya:
 //   - checks-common.js : dari hampir semua sudut (tempo, kepala, lengan depan, lama Finish)
 //   - checks-side.js   : dari SAMPING
-//   - checks-front.js  : dari DEPAN dan BELAKANG
+//   - checks-front.js  : dari DEPAN dan BELAKANG. Ia memanggil dua file lagi:
+//       checks-backswing.js : ayunan naik (punggung saat Address, lengan, putaran dada, panjangnya), hanya dari DEPAN
+//       checks-hips.js      : pinggul, dari saat naik sampai sesudah Impact
 // Dari ATAS tidak ada yang dinilai: tangan bergerak menjauhi kamera saat downswing, jadi di gambar
 // tangan tampak diam dan waktunya terukur salah.
 //
@@ -38,8 +40,11 @@
 //   Yang penting untuk latihan adalah perubahan skormu sendiri.
 //
 // Setiap ukuran berbobot 1, kecuali yang punya `weight` (potongannya dikali bobot itu). Yang dihitung setengah:
-//   - kedua ukuran "early extension". Tanpa itu, satu kesalahan yang sama dihitung dua kali;
-//   - jalur tangan, dan lengan depan di video dari depan: ukurannya masih baru atau kurang pasti.
+//   - yang mengukur satu kesalahan di beberapa tempat atau beberapa saat: kedua ukuran "early extension", dan dari
+//     depan lengan yang menekuk selagi naik, pinggul yang maju lebih dulu, dan pinggul yang tertinggal. Dengan bobot
+//     penuh kesalahan yang sama dihitung dua kali;
+//   - yang masih baru atau kurang pasti: jalur tangan, dan dari depan lengan saat Top dan sesudah Impact, dan punggung
+//     saat Address. (HP yang serong atau miring mengubah bacaannya.)
 // Bobot lain sengaja tidak dibuat: mana yang "lebih penting" adalah penilaian pelatih, dan angka
 // karangan hanya akan membuat skor terlihat lebih pasti daripada yang sebenarnya.
 //
@@ -53,14 +58,15 @@
 import {
   SAMPLES_PER_SECOND, moveShapes,
   L_SHOULDER, R_SHOULDER, L_ELBOW, R_ELBOW, L_WRIST, R_WRIST, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=36";
-import { GOOD_SCORE, WORK_SCORE, dist, guessHanded, headCenter, mid, poseNear, rangeScore } from "./measure.js?v=36";
-import { drawingKit, round4 } from "./guide-shapes.js?v=36";
-import { commonChecks } from "./checks-common.js?v=36";
-import { sideChecks } from "./checks-side.js?v=36";
-import { frontChecks } from "./checks-front.js?v=36";
-import { faultTitle, fillSides, goalTitle } from "./names.js?v=36";
-import { readTempo, IDEAL_TEMPO, ZERO_TEMPO } from "./tempo.js?v=36";
+} from "./util.js?v=38";
+import { GOOD_SCORE, WORK_SCORE, detectHanded, dist, headCenter, mid, phoneSide, poseNear, rangeScore, targetSide } from "./measure.js?v=38";
+import { drawingKit, round4 } from "./guide-shapes.js?v=38";
+import { commonChecks } from "./checks-common.js?v=38";
+import { sideChecks } from "./checks-side.js?v=38";
+import { frontChecks } from "./checks-front.js?v=38";
+import { faultTitle, fillSides, goalTitle } from "./names.js?v=38";
+import { swingPositions } from "./positions.js?v=38";
+import { readTempo, IDEAL_TEMPO, ZERO_TEMPO } from "./tempo.js?v=38";
 
 // Nomor cara menilai. Naikkan kalau cara menghitung skor berubah sehingga skor lama tidak
 // sebanding lagi dengan skor baru. Riwayat (history.js) hanya membandingkan sesi yang
@@ -71,7 +77,9 @@ import { readTempo, IDEAL_TEMPO, ZERO_TEMPO } from "./tempo.js?v=36";
 //   4 = daerah ideal tempo diperlebar menjadi 2,5–4 (lihat patokannya di tempo.js)
 //   5 = jalur tangan, kepala saat Impact, dan putaran sampai Finish ikut dinilai; bokong dari
 //       siluet; kesalahan pertama lebih terasa di skor (lihat SKOR di atas)
-export const SCORING_VERSION = 5;
+//   6 = dari depan: punggung saat Address, lengan selagi naik, putaran dada, panjang ayunan, pinggul saat
+//       naik, saat turun, dan sesudah Impact ikut dinilai; batas kepala, bahu, dan pinggul disesuaikan
+export const SCORING_VERSION = 6;
 
 // Potongan (lihat SKOR di atas): ukuran di bawah GOOD_SCORE memotong PENALTY_SHARE dari jaraknya
 // ke GOOD_SCORE. (Kedua batas nilainya ada di measure.js.)
@@ -80,12 +88,14 @@ const PENALTY_SHARE = 0.2;
 const CURVE = 20; // makin kecil, makin terasa kesalahan yang pertama
 
 // Kalau yang bisa dinilai lebih sedikit dari ini, skornya belum menggambarkan seluruh swing.
-// (Dari depan ±15 hal, dari samping dan belakang ±9, dari serong hanya 3–5.)
+// (Dari depan ±23 hal, dari samping dan belakang ±9, dari serong hanya 3–5.)
 export const FEW_METRICS = 6;
 
 // Panjang badan orang dewasa, dari tengah bahu ke tengah pinggul, dalam sentimeter (kira-kira).
 const TORSO_CM = 47;
 const FACE = 0.15; // jari-jari wajah, bagian dari panjang badan
+const STILL_BEFORE = 2; // frame. Badan saat Address dibaca sebegini lebih awal (lihat scoreSwing)
+const PHONE_ASIDE = 14; // derajat. Dari depan, HP yang bergeser sejauh ini ke samping disebut di catatannya
 
 // VIDEO SLOW-MOTION dikenali dengan dua patokan. Salah satunya saja sudah cukup:
 //   - downswing-nya lebih lama dari SLOW_MOTION_DOWNSWING detik (sungguhan: 0,2–0,45 detik);
@@ -108,7 +118,7 @@ const CAMERA_WARN = 0.3;
 //           dan `finished` (false = videonya habis sebelum ayunannya selesai)
 // angle   = hasil detectCameraAngle (kita pakai angle.angle: "samping", "depan", ...)
 // aspect  = lebar ÷ tinggi video
-// options = { fps, handed, sessionHanded, camera, body }
+// options = { fps, handed, sessionHanded, camera, body, space }
 //   fps    : berapa frame yang dianalisis per detik video (bawaan: SAMPLES_PER_SECOND di util.js)
 //   handed : "kanan" atau "kidal" kalau pengguna memilih sendiri; kosong = dideteksi otomatis
 //   sessionHanded : sisi pemain menurut video lain di sesi yang sama (lihat sessionHanded di
@@ -118,6 +128,8 @@ const CAMERA_WARN = 0.3;
 //            kameranya tidak diketahui. null = sudah dicoba, tapi tidak bisa diukur (pengguna
 //            diberi tahu). Kosong = tidak diukur. Di kedua keadaan itu kamera dianggap diam.
 //   body   : siluet badan di tiga momen, { address, half, impact } (lihat outline.js). Boleh kosong.
+//   space  : letak titik tubuhnya di ruang menurut AI, per frame (lihat space.js). Dari sini terbaca seberapa serong
+//            HP-nya berdiri. Boleh kosong: itu lalu dikira-kira dari titik di gambarnya saja (phoneSide di measure.js).
 export function scoreSwing(seen, phases, angle, aspect, options = {}) {
   if (!phases || !angle || angle.angle === "atas") return null;
   const fps = options.fps || SAMPLES_PER_SECOND;
@@ -143,7 +155,10 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
   // Ambil kerangka di sekitar sebuah frame (nilai tengah 5 frame, supaya tidak goyang),
   // dengan x sudah dikalikan aspect supaya satuannya sama dengan y.
   const at = (frame) => poseNear(poses, frame, aspect);
-  const address = at(phases.address);
+  // Badannya saat Address dibaca STILL_BEFORE frame lebih awal, selagi benar-benar diam. Waktu Address-nya sendiri
+  // bisa 1 sampai 2 frame terlambat, karena tangan baru bergerak sesudah stiknya. Pinggul yang ikut memulai ayunan
+  // sudah bergeser 1 sampai 1,5 cm saat itu, dan geserannya ke arah target lalu terbaca sebanyak itu terlalu jauh.
+  const address = at(Math.max(phases.sceneStart ?? 0, phases.address - STILL_BEFORE)) ?? at(phases.address);
   const top = at(phases.top);
   const impact = at(phases.impact);
   const finish = at(phases.finish);
@@ -153,19 +168,26 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
   const notes = []; // catatan untuk pengguna, ditampilkan di atas daftar penilaian
 
   const timing = phases.timing || phases;
+  const moments = swingPositions(poses, { ...phases, timing }, aspect); // frame ke-8 gambarnya (positions.js)
   // Video slow-motion? Di video seperti itu:
   //   - lama (detik) bukan lama yang sebenarnya, jadi "Finish ditahan" tidak bisa diukur;
   //   - tempo kurang bisa dipercaya: gerakan per frame sangat kecil sehingga awal backswing
   //     sulit ditentukan (diuji dengan video asli yang diperlambat 4×), dan di iPhone efek
   //     slow-motion bisa mulai atau berakhir di tengah swing.
   // Jadi tempo tetap ditampilkan sebagai perkiraan, tapi tidak ikut dihitung di skor.
-  const slowMotion = (timing.impact - timing.top) / fps > SLOW_MOTION_DOWNSWING ||
+  // Pencari swing-nya sudah tahu (`slow`, lihat swings.js)? Itu yang lebih dulu: swing yang singkat, diperlambat 2 kali,
+  // lamanya masih seperti swing biasa.
+  const slowMotion = phases.slow > 1 || (timing.impact - timing.top) / fps > SLOW_MOTION_DOWNSWING ||
     (timing.impact - timing.address) / fps > SLOW_MOTION_SWING;
   if (slowMotion) {
     notes.push(
       "Video ini tampaknya slow-motion, jadi temponya hanya perkiraan dan tidak masuk skor. " +
       "Untuk hasil terbaik, pakai video kecepatan normal."
     );
+  }
+  // Jangan diam saja kalau ada bagian swing yang tidak ikut dinilai (lihat checks-common.js dan checks-front.js).
+  if (phases.finished === false) {
+    notes.push("Videonya habis sebelum Finish, jadi Finish-nya tidak dinilai. Lain kali rekam sampai kamu berdiri diam.");
   }
   const tempo = readTempo(timing, fps, slowMotion);
   if (tempo) tempo.score = Math.max(0, Math.round(rangeScore(tempo.fair, ...IDEAL_TEMPO, ...ZERO_TEMPO)));
@@ -216,7 +238,7 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
   // ---------- SISI PEMAIN ----------
   // Sisi DEPAN (lead) = sisi badan yang menghadap target: kiri untuk pegolf kanan, kanan untuk
   // pegolf kidal. Pengguna bisa memilih sendiri; kalau tidak, dideteksi otomatis.
-  const own = guessHanded(address, top, torso);
+  const own = detectHanded(poses, phases, aspect);
   // Kurang yakin dari video ini, tapi video lain di sesi yang sama jelas: ikuti video itu.
   const fromOther = !own.sure && Boolean(options.sessionHanded);
   const guess = fromOther ? { handed: options.sessionHanded, sure: true } : own;
@@ -237,11 +259,17 @@ export function scoreSwing(seen, phases, angle, aspect, options = {}) {
   //   onlyWrong = hanya tampil kalau tampak salah
   // `short` hanya terbaca kalau kesalahannya tidak ada di names.js: kesalahan tempo.
   const swing = {
-    poses, seen, phases, timing, aspect, fps, view, degrees, camera, body: stillBody(options.body, camera),
-    at, address, top, impact, finish, torso, shoulderWidth,
+    poses, seen, phases, timing, moments, aspect, fps, view, degrees, camera, body: stillBody(options.body, camera), space: options.space,
+    at, address, top, impact, finish, torso, shoulderWidth, cmPerUnit,
     leadArm: ARM[lead], trailLeg: LEG[rear],
     slowMotion, tempo, cm, moved, draw: drawingKit(poses, aspect),
+    slow: phases.slow ?? (slowMotion ? null : 1), // berapa kali diperlambat: gerakan yang sama memakan sekian kali lebih banyak frame
   };
+  // Di sebelah mana HP-nya berdiri (hanya dari depan): beberapa batas ikut bergeser dengannya (lihat phoneSide).
+  swing.phone = view === "depan" && shoulderWidth > 0 ? phoneSide(swing, targetSide(swing)) : null;
+  if (Math.abs(swing.phone) >= PHONE_ASIDE) {
+    notes.push(`HP-nya tidak tepat di depanmu, tetapi bergeser ${swing.phone > 0 ? "ke sisi target" : "menjauhi target"}. Sudah diperhitungkan.`);
+  }
   const checks = commonChecks(swing);
   if (view === "samping") checks.push(...sideChecks(swing));
   if ((view === "depan" || view === "belakang") && shoulderWidth > 0) checks.push(...frontChecks(swing));
@@ -355,9 +383,16 @@ export function needsWork(m) {
 }
 
 // NAMA UNTUK MENGELOMPOKKAN: ukuran-ukuran dengan nama ini yang sama mengukur SATU kesalahan. Hampir
-// selalu itu `fault`-nya sendiri. Hanya kepala saat Impact yang namanya berbeda di setiap sudut kamera:
-// dari samping ia "bergeser" (ke mana pun), dari depan ia "naik". Gerakan kepalanya sama.
-const SAME_FAULT = { "kepala-bergerak": "kepala-naik" };
+// selalu itu `fault`-nya sendiri. Yang lain:
+//   Kepala saat Impact namanya berbeda di setiap sudut kamera: dari samping ia "bergeser" (ke mana pun), dari depan
+// ia "naik". Gerakan kepalanya sama.
+//   Ayunan naik yang terlalu jauh: tangannya melewati kepala, dan lengan depannya menekuk, sejak mulai naik atau baru di
+// Top. Yang terlalu pendek: tangannya masih rendah, dan dadanya kurang berputar.
+//   Pinggul yang meluncur terlalu jauh ke target biasanya pinggul yang tidak berputar, jadi tidak membuka juga.
+const SAME_FAULT = {
+  "kepala-bergerak": "kepala-naik", "naik-terlalu-jauh": "overswing", "lengan-menekuk": "overswing",
+  "dada-kurang-putar": "naik-terlalu-pendek", "pinggul-tertutup": "pinggul-geser",
+};
 export const faultKey = ({ fault, title, name }) =>
   SAME_FAULT[fault] ?? fault ?? title ?? name; // sesi lama di riwayat hanya menyimpan tulisannya
 
@@ -433,7 +468,8 @@ export const exactPenalty = ({ score, weight = 1 }) => Math.max(0, GOOD_SCORE - 
 
 // Jumlah potongan dari beberapa ukuran. Kesalahan yang terlihat dari dua sudut kamera (badan berdiri
 // saat Top: punggungnya dari samping, kepalanya dari depan) tetap SATU kesalahan (lihat faultKey), jadi yang
-// dihitung hanya potongan yang terbesar. Dua ukuran early extension tetap dijumlahkan: bobotnya setengah-setengah.
+// dihitung hanya potongan yang terbesar. Yang berbobot setengah tetap dijumlahkan, juga dengan yang berbobot penuh:
+// kedua ukuran early extension, dan dari depan lengan yang menekuk di beberapa saat (lihat SKOR di atas).
 export function cutOf(metrics) {
   const whole = new Map(); // kesalahan yang diukur dengan bobot penuh → potongan terbesarnya
   let cut = 0;

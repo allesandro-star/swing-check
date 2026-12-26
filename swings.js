@@ -2,10 +2,10 @@
 // lewat, atau rekaman slow-motion. phases.js menemukan ayunannya; file ini memutuskan bagian video
 // mana yang dibaca, swing mana yang dinilai, dan menggabungkan kedua bacaannya. Isinya hanya hitungan
 // (lihat tests/swings.test.js).
-import { fillGaps, findAllSwings, findSwingPhases, isNatural, trackHands } from "./phases.js?v=36";
+import { fillGaps, findAllSwings, findSwingPhases, isNatural, MIN_OF_BEST, trackHands } from "./phases.js?v=38";
 import {
   median, otherSide, SAMPLES_PER_SECOND, L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE,
-} from "./util.js?v=36";
+} from "./util.js?v=38";
 
 // Paling banyak sekian swing yang dinilai dari satu video. Setiap swing menambah beberapa detik (dibaca dua
 // kali, lalu dipotret), dan foto-fotonya memakan memori HP.
@@ -68,6 +68,12 @@ export function joinPlaces(places) {
 export const hitsBall = (phases, strikes) =>
   strikes.some((strike) => Math.abs(strike - phases.timing.impact) <= NEARBY);
 
+// Cukup membaca di sekitar bunyinya? Tidak, kalau di sana tidak ada swing (mungkin bola yang jatuh, atau pemain
+// sebelah). Tidak juga kalau 3 detik sebelum bunyinya terlalu singkat: videonya diperlambat, atau awal ayunannya tidak
+// ada di sana, padahal videonya sendiri mulai lebih awal.
+export const isAllThere = ({ slow, swings }, strikes) => slow === 1 && swings.some((swing) => hitsBall(swing, strikes)) &&
+  swings.every(({ started, sceneStart }) => started || sceneStart === 0);
+
 // Impact yang tepat. Dari gerakan tangan, Impact meleset sampai 0,02 detik; bunyinya hanya 0,003. Di
 // video 30 gambar per detik itu bedanya antara stik yang belum sampai dan stik yang sudah di bola.
 export function hearImpact(phases, strikes) {
@@ -98,17 +104,25 @@ export function chooseSwings(swings) {
 
 // Satu video bisa berisi beberapa swing. Hasilnya satu entri untuk setiap swing, semuanya memakai file
 // yang sama. `entry` = video itu di app.js, `found` = hasil readSwings.
-export const splitSwings = (entry, { swings, skipped }) =>
-  swings.map((swing) => ({ ...entry, ...swing, skipped, state: "selesai" }));
+// Film dari "Rekam swing" dipotong di sekitar satu swing, dan kapan bolanya dipukul sudah diketahui (`strike`, dalam
+// detik). Ada dua di sana? Yang satunya ayunan latihan, atau ancang-ancang: hanya yang terdekat yang dinilai.
+export function splitSwings({ strike, ...entry }, { swings, skipped }) {
+  const off = ({ phases }) => Math.abs((phases?.impact ?? 0) / SAMPLES_PER_SECOND - strike);
+  const wanted = strike === undefined ? swings : [swings.reduce((a, b) => (off(b) < off(a) ? b : a))];
+  return wanted.map((swing) => ({ ...entry, ...swing, skipped, state: "selesai" }));
+}
 
-// Beri nama semua entri di layar Hasil. Yang linknya sama adalah swing-swing dari satu video. Namanya
-// "Video 1", "Video 2"; di satu video "Swing 1", "Swing 2"; dan kalau dua-duanya lebih dari satu
-// "Video 1 · Swing 2".
+// Dari video mana sebuah swing? Swing-swing dari satu file memakai link yang sama. Yang dari "Rekam swing" punya
+// filmnya masing-masing, tetapi bagi pegolfnya itu satu rekaman.
+export const sourceOf = ({ recorded, url }) => (recorded ? "rekaman" : url);
+
+// Beri nama semua entri di layar Hasil: "Video 1", "Video 2"; di satu video "Swing 1", "Swing 2"; dan kalau
+// dua-duanya lebih dari satu "Video 1 · Swing 2".
 export function nameEntries(entries) {
-  const files = [...new Set(entries.map((entry) => entry.url))];
+  const files = [...new Set(entries.map(sourceOf))];
   for (const entry of entries) {
-    const swings = entries.filter(({ url }) => url === entry.url);
-    const file = `Video ${files.indexOf(entry.url) + 1}`, swing = `Swing ${swings.indexOf(entry) + 1}`;
+    const swings = entries.filter((other) => sourceOf(other) === sourceOf(entry));
+    const file = `Video ${files.indexOf(sourceOf(entry)) + 1}`, swing = `Swing ${swings.indexOf(entry) + 1}`;
     entry.label = swings.length < 2 ? file : files.length < 2 ? swing : `${file} · ${swing}`;
   }
 }
@@ -195,7 +209,8 @@ export function joinReadings(poses, again, aspect = 1) {
   const sameBody = (pose, other) => {
     const a = bodyOf(pose, aspect), b = bodyOf(other, aspect);
     const apart = Math.max(Math.hypot(a.x - b.x, a.y - b.y), Math.hypot(a.chest.x - b.chest.x, a.chest.y - b.chest.y));
-    return apart < SAME_BODY * a.size;
+    const grown = b.size / a.size; // badan yang ciut bukan badan yang sama, walau letaknya cukup dekat
+    return apart < SAME_BODY * a.size && grown < SIZE_JUMP && grown > 1 / SIZE_JUMP;
   };
   const second = poses.map((pose, i) => (pose && again[i] && sameBody(pose, again[i]) ? again[i] : null));
   const twice = second.flatMap((pose, i) => (pose ? [i] : []));
@@ -239,12 +254,17 @@ export const untangle = (poses, again, aspect = 1) => again.map((other, i) => {
 
 // ---------- SEMUA SWING ----------
 // Hasilnya { slow, swings }: swing-swingnya urut waktu, dan berapa kali videonya diperlambat (1 =
-// tidak). Video biasa selalu lewat baris pertama, jadi pencari slow-motion tidak pernah mengubahnya.
-export function findSwings(poses, cuts = [], aspect = 1) {
-  const swings = findAllSwings(poses, cuts, aspect);
-  if (swings.length) return { slow: 1, swings };
+// tidak). Ayunan yang jelas di video biasa selalu lewat baris kedua, jadi pencari slow-motion tidak pernah mengubahnya.
+// `slack` = kelonggaran untuk tahap kasar (lihat ROUGH_SLACK di analysis.js).
+export function findSwings(poses, cuts = [], aspect = 1, slack = 0) {
+  const swings = findAllSwings(poses, cuts, aspect, { slack });
+  if (swings.some(isClear)) return { slow: 1, swings };
+  // Yang kecil bisa sebuah chip. Bisa juga video yang diperlambat: di Finish tangannya tertutup kepala, titiknya
+  // melompat, dan lompatannya mirip ayunan kecil. Kalau ayunan yang diperlambat jauh lebih besar, itulah swing-nya.
   const slowed = findSlowSwings(poses, cuts, aspect);
-  if (slowed) return slowed;
+  const largest = (list) => Math.max(0, ...list.map(({ reach }) => reach));
+  if (slowed && largest(swings) < largest(slowed.swings) * MIN_OF_BEST) return slowed;
+  if (swings.length) return { slow: 1, swings };
   // Chip yang sangat pendek, atau video dari atas. Lamanya tetap harus wajar.
   const other = findSwingPhases(poses, cuts, aspect);
   return { slow: 1, swings: other && isNatural(other.timing) ? [other] : [] };
@@ -256,23 +276,31 @@ export function findSwings(poses, cuts = [], aspect = 1) {
 // Hasilnya { slow, swings }, atau null kalau tidak ada swing. Nomor framenya sudah dikalikan lagi,
 // jadi cocok dengan video aslinya.
 const SLOWER = [2, 4, 8];
-// Hanya untuk ayunan yang jelas: di keempat video uji tangan pergi 1,1 sampai 2,4 panjang badan, dan
-// paling cepat 0,24 sampai 0,42 panjang badan per frame. Ini di bawahnya sedikit.
-const CLEAR_REACH = 1, CLEAR_SPEED = 0.2;
-const USUAL_DOWN = 8, USUAL_SWING = 36; // swing biasa: turun 8 frame, seluruhnya 36 frame
+// Hanya untuk ayunan yang jelas: di 17 video uji tangan pergi 1,3 sampai 2,2 panjang badan, dan
+// paling cepat 0,2 sampai 0,42 panjang badan per frame. Ini di bawahnya sedikit.
+const CLEAR_REACH = 1, CLEAR_SPEED = 0.16;
+const isClear = ({ reach, speed }) => reach >= CLEAR_REACH && speed >= CLEAR_SPEED;
+const USUAL_DOWN = 9, USUAL_SWING = 38; // swing biasa: turun 9 frame, seluruhnya 38 frame
+// Diperlambat, awal turunnya yang pelan ikut terlihat: yang turun 12 frame di video biasa lalu terbaca 15 frame lebih.
+const SLOW_SLACK = 3;
 function findSlowSwings(poses, cuts = [], aspect = 1) {
   let best = null;
   for (const slow of SLOWER) {
     const quick = Array.from({ length: Math.ceil(poses.length / slow) }, (_, i) => poses[i * slow]);
-    const swings = findAllSwings(quick, cuts.map((cut) => Math.ceil(cut / slow)), aspect, (swing) =>
-      swing.reach >= CLEAR_REACH && swing.speed >= CLEAR_SPEED && isSlowed(swing, slow, poses, aspect));
+    const swings = findAllSwings(quick, cuts.map((cut) => Math.ceil(cut / slow)), aspect, {
+      slack: SLOW_SLACK, accept: (swing) => isClear(swing) && isSlowed(swing, slow, poses, aspect),
+    });
     if (!swings.length) continue;
-    // Seberapa jauh dari lama yang biasa (0 = persis, 1 = dua kali lebih lama atau lebih singkat).
+    // Seberapa jauh dari lama yang biasa (0 = persis, 1 = seluruhnya dua kali lebih lama atau lebih singkat). Lama
+    // turunnya dihitung setengah: bergantung pada letak Top, dan di video slow-motion itu kurang pasti.
     const { address, top, impact } = swings.reduce((a, b) => (b.speed > a.speed ? b : a)).timing;
-    const off = Math.abs(Math.log2((impact - top) / USUAL_DOWN)) + Math.abs(Math.log2((impact - address) / USUAL_SWING));
+    const off = Math.abs(Math.log2((impact - top) / USUAL_DOWN)) / 2 + Math.abs(Math.log2((impact - address) / USUAL_SWING));
     if (!best || off < best.off) best = { slow, off, swings: swings.map((swing) => stretch(swing, slow, poses.length)) };
   }
-  return best && { slow: best.slow, swings: best.swings };
+  // Gerakan latihan yang pelan juga mirip swing yang diperlambat, tetapi tangannya berhenti di bola (`through`, lihat
+  // GOES_ON di phases.js). Dulu video seperti itu dianggap diperlambat 4 kali, dan muncul "Awal swing terpotong".
+  const real = best ? best.swings.filter(({ through }) => through) : [];
+  return real.length ? { slow: best.slow, swings: real } : null;
 }
 
 // Benar diperlambat? Kalau ya, tangannya juga bergerak pelan di gambar-gambar yang dilompati, dan jalurnya di

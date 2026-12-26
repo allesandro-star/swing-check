@@ -2,15 +2,15 @@
 // Dipakai tab "Latihan" di kartu hasil (story-view.js). Kata-katanya dari drills.js, filmnya dari
 // films-*.js (cara membuatnya dijelaskan di drill-moves.js).
 
-import { ADDRESS_FILMS } from "./films-address.js?v=36";
-import { BACKSWING_FILMS } from "./films-backswing.js?v=36";
-import { DOWNSWING_FILMS } from "./films-downswing.js?v=36";
-import { FINISH_FILMS } from "./films-finish.js?v=36";
-import { TEMPO_FILMS } from "./films-tempo.js?v=36";
-import { prepareFilm, sceneAt, filmAt } from "./drill-moves.js?v=36";
-import { drawMoment } from "./drill-props.js?v=36";
-import { fillSides } from "./names.js?v=36";
-import { calmMotion, make } from "./util.js?v=36";
+import { ADDRESS_FILMS } from "./films-address.js?v=38";
+import { BACKSWING_FILMS } from "./films-backswing.js?v=38";
+import { DOWNSWING_FILMS } from "./films-downswing.js?v=38";
+import { FINISH_FILMS } from "./films-finish.js?v=38";
+import { TEMPO_FILMS } from "./films-tempo.js?v=38";
+import { prepareFilm, sceneAt, filmAt } from "./drill-moves.js?v=38";
+import { drawMoment } from "./drill-props.js?v=38";
+import { fillSides } from "./names.js?v=38";
+import { calmMotion, make } from "./util.js?v=38";
 
 // Semua film. Namanya sama dengan nama latihannya di drills.js.
 export const FILMS = { ...ADDRESS_FILMS, ...BACKSWING_FILMS, ...DOWNSWING_FILMS, ...FINISH_FILMS, ...TEMPO_FILMS };

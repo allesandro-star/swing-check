@@ -1,9 +1,12 @@
-// Tes untuk gerakan pegolf di halaman depan (hero-moves.js): sampai mana ayunannya, dan tidak pernah meloncat.
+// Tes untuk gerakan pegolf di halaman depan: sampai mana ayunannya, dan tidak pernah meloncat (hero-moves.js), juga
+// dengan sebuah kesalahan di badannya (fault-poses.js).
 
 export default async function run(h, fresh) {
-  const { test, expectEqual } = h;
+  const { test, expectEqual, expectNear } = h;
   const { golferMoves } = await import("../hero-moves.js" + fresh);
   const { SWING } = await import("../hero-data.js" + fresh);
+  const { SAMPLE_RESULT } = await import("../sample-fault.js" + fresh);
+  const { FAULT_POSES, TAKEAWAY, bowOf, growing } = await import("../fault-poses.js" + fresh);
 
   const PH = SWING.phases, moves = golferMoves(SWING, { toTop: 0.8, toBall: 0.267 });
   const { frames } = moves.data, at = (name) => SWING.points.indexOf(name) * 2;
@@ -13,7 +16,8 @@ export default async function run(h, fresh) {
     return a.map((value, n) => value + (b[n] - value) * (row % 1));
   }
   const height = (row) => pose(row)[at("grip") + 1]; // letak tangannya: makin kecil, makin tinggi
-  const between = (p, a, b) => Math.hypot(p[at(a)] - p[at(b)], p[at(a) + 1] - p[at(b) + 1]);
+  // Jarak dari titik `a` di pose `p` ke titik `b`, di pose yang sama atau di pose `q`.
+  const between = (p, a, b, q = p) => Math.hypot(p[at(a)] - q[at(b)], p[at(a) + 1] - q[at(b) + 1]);
   // Titik badan yang paling jauh berpindah di antara dua pose. Kepala stiknya tidak dihitung.
   const jump = (a, b) => Math.max(...a.map((_, n) => (n % 2 || n === at("head") ? 0 : Math.hypot(a[n] - b[n], a[n + 1] - b[n + 1]))));
   const HOLDS = Array.from({ length: 106 }, (_, n) => 0.15 + n / 100); // detik: dari ketukan sampai jauh kelewatan
@@ -53,6 +57,7 @@ export default async function run(h, fresh) {
       }
       if (moves.tail(-long) !== 0 || moves.tail(LATER) !== 0) throw new Error("ada jejak padahal stiknya diam");
       if (!(moves.tail(0) > 0)) throw new Error("tanpa jejak saat memukul");
+      if (moves.tail(0, true) !== 0 || !(moves.tail(0.05, true) > 0)) throw new Error("sesudah berhenti di bolanya, jejaknya tidak mulai dari sana");
     }
   });
 
@@ -69,6 +74,58 @@ export default async function run(h, fresh) {
       if (long < real[n][0] - 12 || long > real[n][1] + 12) throw new Error(`${when}: ${a}-${b} ${long.toFixed(0)} satuan, aslinya ${real[n].map(Math.round).join("-")}`);
     });
   }
+
+  const HEAD = ["nose", "earL", "earR"], FEET = ["anL", "anR", "heL", "heR", "toL", "toR"];
+  const headHeight = (row) => (row[at("earL") + 1] + row[at("earR") + 1]) / 2;
+  const degrees = (row) => (bowOf(row) * 180) / Math.PI; // condongnya punggungnya
+  const STOPS = { address: PH.address, takeaway: TAKEAWAY, top: PH.top, impact: PH.impact }; // di baris ini waktunya berhenti
+
+  test("69 jadi 90: badannya dibetulkan dengan halus dan tetap utuh, dan kepalanya berakhir setinggi waktu Address", () => {
+    const fault = FAULT_POSES["early-extension"], STEP = 0.02, start = pose(PH.address), original = pose(PH.impact);
+    const STAY = ["grip", "head", "wrL", "wrR", ...FEET];
+    let most = 0, last = null;
+    for (let k = 0; k <= 1 + 1e-9; k += STEP) {
+      const row = pose(moves.bend(PH.impact, fault, 1 - k, k)), when = `${Math.round(k * 100)}% dibetulkan`;
+      whole(row, when);
+      for (const name of STAY) if (between(row, name, name, original) > 1e-6) throw new Error(`${when}: ${name} ikut bergeser`);
+      for (const a of HEAD) for (const b of HEAD) if (Math.abs(between(row, a, b) - between(original, a, b)) > 0.01) throw new Error(`${when}: wajahnya berubah bentuk`);
+      if (last && degrees(row) < degrees(last)) throw new Error(`${when}: berbalik arah`);
+      if (last) most = Math.max(most, jump(row, last));
+      else expectEqual("salahnya, seperti di label", Math.round(degrees(start) - degrees(row)), SAMPLE_RESULT.degrees);
+      last = row;
+    }
+    if (most > 6) throw new Error(`ada titik yang meloncat ${most.toFixed(1)} satuan`);
+    expectNear("condongnya sesudah dibetulkan", degrees(last), degrees(start), 0.01);
+    // Pemain melihat kepalanya dulu: menunduk lebih dalam daripada waktu Address terlihat seperti kesalahan yang lain.
+    expectNear("tinggi kepalanya", headHeight(last), headHeight(start), 5); // 5 satuan = 2 piksel di HP
+    expectEqual("tanpa kesalahan, rekamannya sendiri", moves.bend(60.5, fault, 0, 0), 60.5);
+  });
+
+  test("Kesalahannya: setiap badan yang salah tetap utuh, jelas bedanya, dan datang tanpa meloncat", () => {
+    let least = Infinity;
+    for (const [name, fault] of Object.entries(FAULT_POSES)) {
+      const { moment } = fault, stop = STOPS[moment], right = moves.goal(stop, fault);
+      // Address: badannya berubah selama garisnya datang. Yang lain: tumbuh selama ia mengayun.
+      const steps = moment === "address" ? Array.from({ length: 28 }, (_, n) => [stop, n / 27])
+        : Array.from({ length: (stop - PH.address) * 2 + 1 }, (_, n) => [PH.address + n / 2, growing(moment, PH.address + n / 2)]);
+      let last = null, before = 0;
+      for (const [row, wrong] of steps) {
+        const now = pose(moves.bend(row, fault, wrong, 0)), when = `${name}, baris ${row}`;
+        whole(now, when);
+        if (wrong < before) throw new Error(`${when}: berkurang di tengah jalan`);
+        if (last && jump(now, last) > jump(pose(row), pose(Math.max(PH.address, row - 0.5))) + 12) throw new Error(`${when}: meloncat ${jump(now, last).toFixed(0)} satuan`);
+        for (const foot of FEET) if (between(now, foot, foot, pose(row)) > 1e-6) throw new Error(`${when}: kakinya bergeser`);
+        [last, before] = [now, wrong];
+      }
+      expectEqual(`${name}: penuh waktu waktunya berhenti`, before, 1);
+      least = Math.min(least, jump(last, right));
+      whole(right, `${name}, yang benar`);
+      expectNear(`${name}: tinggi kepala yang benar`, headHeight(right), headHeight(pose(stop)), 5);
+      if (jump(pose(moves.bend(stop, fault, 0, 1)), right) > 1e-6) throw new Error(`${name}: berakhir di pose yang lain`);
+    }
+    if (least < 25) throw new Error(`bedanya hanya ${least.toFixed(0)} satuan`);
+    return `paling sedikit ${least.toFixed(0)} satuan`;
+  });
 
   test("Pegolf: ayunan yang disela di tengah jalan tidak meloncat, dan badannya tetap utuh", () => {
     let most = 0;

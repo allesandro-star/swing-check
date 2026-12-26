@@ -97,6 +97,17 @@ export default async function run(h, fresh) {
     expectEqual("tulisannya", written.join(", "), "5,0 m di 251, 7,0 m di 153");
   });
 
+  test("Lapangan: kata di samping bolanya mengecil kalau tidak muat, dan selagi membesar tidak keluar dari layar", () => {
+    const pen = document.createElement("canvas").getContext("2d"), shots = shotView(pen, { put() {}, trace() {} });
+    let wide = 0;
+    pen.fillText = (words) => { wide = pen.measureText(words).width; };
+    const left = (x, grow) => { shots.drawMoment("kena bola", x, 90, 26, 1, grow); return x - wide; }; // tepi kiri katanya
+    const usual = 300 - left(300);
+    expectNear("tempatnya cukup: hurufnya sebesar biasanya", 200 - left(200), usual, 0.1);
+    expectNear("bolanya dekat tepi: sejajar dengan kata-kata di langitnya", left(100), 28, 0.5);
+    for (const x of [90, 100, 120, 140]) if (!(left(x, 1.3) > 8)) throw new Error(`bolanya di ${x}: katanya mulai di ${left(x, 1.3).toFixed(1)}`);
+  });
+
   // ---------- Kameranya ----------
   // Ukuran sebenarnya di lima layar: HP tinggi, HP dengan bilah browser, HP kecil, HP tidur, dan laptop.
   const SCREENS = [

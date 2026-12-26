@@ -1,9 +1,9 @@
 // GAMBAR HASIL ADU SWING, untuk dibagikan ke teman: kedua fotonya, skornya, dan siapa yang menang di setiap
 // ronde. Digambar di HP ini saja. Dikirim ke mana, itu pilihan penggunanya di menu Bagikan.
-import { PHOTO_SHAPE } from "./evidence.js?v=36";
-import { PLAYER_COLORS } from "./duel-green.js?v=36";
-import { roundedRect } from "./guide-view.js?v=36";
-import { appIcon, make } from "./util.js?v=36";
+import { PHOTO_SHAPE } from "./evidence.js?v=38";
+import { PLAYER_COLORS } from "./duel-green.js?v=38";
+import { roundedRect } from "./guide-view.js?v=38";
+import { appIcon, make } from "./util.js?v=38";
 
 const WIDE = 1080, HIGH = 1350; // piksel: ukuran foto tegak yang tidak dipotong di aplikasi mana pun
 const EDGE = 54, GAP = 28;

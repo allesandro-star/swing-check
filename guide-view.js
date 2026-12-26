@@ -14,7 +14,7 @@
 //   "after" dan "live" : hanya dari pemutar: jalur tangan sesudah Impact (trace.js), dan garis badan
 //             yang sekarang (lines.js)
 
-import { SANS, moveShapes } from "./util.js?v=36";
+import { SANS, moveShapes } from "./util.js?v=38";
 
 // Warna dipilih yang terang supaya terbaca di atas rumput maupun langit. Setiap garis juga
 // diberi tepi gelap, sama seperti kerangka.
@@ -53,7 +53,8 @@ function layerOf(shape) {
   return shape.role === "ref" ? "ref" : "main";
 }
 
-// Gambar semua bentuk sebuah garis bantu.
+// Gambar semua bentuk sebuah garis bantu. Di foto yang bergerak (replay.js) sebuah bentuk bisa baru separuh
+// jadi: `alpha` = seberapa jelas (0 sampai 1), dan `part` = seberapa banyak lingkarannya yang sudah tergambar.
 //   pen     : "pena" kanvas (hasil canvas.getContext("2d"))
 //   guide   : metric.guide dari score.js
 //   width, height : ukuran kanvas dalam piksel
@@ -81,7 +82,9 @@ export function drawGuide(pen, guide, width, height, verdict, corner = 0) {
   pen.lineJoin = "round";
   for (const layer of LAYERS) {
     for (const shape of guide.shapes) {
-      if (layerOf(shape) === layer && DRAW[shape.type]) DRAW[shape.type](pen, shape, look);
+      if (layerOf(shape) !== layer || !DRAW[shape.type]) continue;
+      pen.globalAlpha = shape.alpha ?? 1;
+      DRAW[shape.type](pen, shape, look);
     }
   }
   pen.restore();
@@ -109,16 +112,16 @@ const widthOf = (role, look) => (role === "ref" ? look.thin : look.thick);
 
 // Daerah ideal: isi hijau tembus pandang dengan garis tepi tipis.
 function fillZone(pen, look, trace) {
+  const alpha = pen.globalAlpha;
   pen.beginPath();
   trace();
-  pen.globalAlpha = 0.26;
+  pen.globalAlpha = 0.26 * alpha;
   pen.fillStyle = COLORS.ideal;
   pen.fill();
-  pen.globalAlpha = 0.9;
+  pen.globalAlpha = 0.9 * alpha;
   pen.strokeStyle = COLORS.ideal;
   pen.lineWidth = Math.max(1.5, look.thin * 0.7);
   pen.stroke();
-  pen.globalAlpha = 1;
 }
 
 const DRAW = {
@@ -134,7 +137,8 @@ const DRAW = {
   ring(pen, shape, look) {
     const [cx, cy] = px(shape.c, look);
     const radius = shape.r * look.height;
-    const circle = () => pen.arc(cx, cy, radius, 0, Math.PI * 2);
+    const top = -Math.PI / 2; // dari puncaknya, searah jarum jam
+    const circle = () => pen.arc(cx, cy, radius, top, top + Math.PI * 2 * (shape.part ?? 1));
     if (shape.role === "ideal") return fillZone(pen, look, circle);
     // Lingkaran selalu tipis (juga yang "sedang dinilai"), supaya wajah tetap terlihat.
     strokeWithRim(pen, look, guideColor(shape.role, look.verdict), look.thin * 1.25, dashOf(shape.role, look), circle);
@@ -201,12 +205,13 @@ const DRAW = {
       });
       pen.closePath();
     };
+    const alpha = pen.globalAlpha;
     pen.beginPath();
     trace();
-    pen.globalAlpha = 0.2;
+    pen.globalAlpha = 0.2 * alpha;
     pen.fillStyle = COLORS.outline;
     pen.fill();
-    pen.globalAlpha = 1;
+    pen.globalAlpha = alpha;
     strokeWithRim(pen, look, COLORS.outline, look.thin, dashOf("ref", look), trace);
   },
 
@@ -233,20 +238,25 @@ const DRAW = {
   // titiknya sendiri. Karena itu beberapa tempat dicoba berurutan: tempat utama, tempat
   // cadangannya (`spare`, kalau ada), lalu di samping titiknya. Dipakai tempat pertama yang tidak
   // menutupi titiknya, tidak menutupi wajah pemain, dan tidak tertutup tombol (lihat placeLabel di bawah).
+  //
+  // `quiet` = bukan angkanya, melainkan nama sebuah garis (di foto yang bergerak): kecil, dan sewarna garisnya.
   label(pen, shape, look) {
-    pen.font = `600 ${look.font}px ${SANS}`;
+    const font = look.font * (shape.quiet ? 0.86 : 1);
+    pen.font = `600 ${font}px ${SANS}`;
     pen.textAlign = "center";
     pen.textBaseline = "middle";
-    const spot = placeLabel(shape, pen.measureText(shape.text).width, look);
+    const spot = placeLabel(shape, pen.measureText(shape.text).width, { ...look, font });
     pen.beginPath();
     roundedRect(pen, spot.x - spot.w / 2, spot.y - spot.h / 2, spot.w, spot.h, spot.h / 2);
     pen.fillStyle = COLORS.labelFill;
     pen.fill();
-    pen.lineWidth = Math.max(1.5, look.thin * 0.8);
-    pen.strokeStyle = guideColor("now", look.verdict);
-    pen.stroke();
-    pen.fillStyle = COLORS.labelText;
-    pen.fillText(shape.text, spot.x, spot.y + look.font * 0.04);
+    if (!shape.quiet) {
+      pen.lineWidth = Math.max(1.5, look.thin * 0.8);
+      pen.strokeStyle = guideColor("now", look.verdict);
+      pen.stroke();
+    }
+    pen.fillStyle = shape.quiet ? guideColor(shape.role) : COLORS.labelText;
+    pen.fillText(shape.text, spot.x, spot.y + font * 0.04);
   },
 };
 

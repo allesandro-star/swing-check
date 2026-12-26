@@ -13,11 +13,12 @@
 // sampai 3,6. Karena itu beda di bawah CLEAR (kira-kira 20 angka di satu penilaian) belum berarti apa-apa.
 // Buktinya di tests/duel.test.js: empat video, masing-masing dibaca sampai tujuh kali dengan cara yang
 // sedikit berbeda, dan pemenangnya tidak pernah berbalik.
-import { sharedMetrics } from "./history.js?v=36";
-import { exactPenalty } from "./score.js?v=36";
-import { storyStrengths } from "./story.js?v=36";
-import { goalTitle } from "./names.js?v=36";
-import { num } from "./util.js?v=36";
+import { sharedMetrics } from "./history.js?v=38";
+import { GOOD_SCORE } from "./measure.js?v=38";
+import { exactPenalty } from "./score.js?v=38";
+import { storyStrengths } from "./story.js?v=38";
+import { goalTitle } from "./names.js?v=38";
+import { num } from "./util.js?v=38";
 
 export const CLEAR = 4;
 const TEMPO = "Tempo (backswing : downswing)";
@@ -115,6 +116,11 @@ function finerPoint(parts, cuts) {
   }
   return null;
 }
+
+// Kata untuk ronde yang seri. Tangan yang melewati kepala melawan tangan yang baru setinggi bahu juga seri, tetapi itu
+// bukan "sama kuat": dua-duanya masih perlu dilatih.
+export const tieWords = ({ reach, shown }) => (reach[0] === 1 ? "Dua-duanya bagus!"
+  : shown.metrics.every(({ score }) => score < GOOD_SCORE) ? "Dua-duanya belum pas" : "Beda tipis, sama kuat");
 
 // ---------- BOLANYA ----------
 // Tanpa potongan bolanya masuk lubang (1). Selain itu ia berhenti sebelum lubangnya: makin besar

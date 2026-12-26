@@ -11,7 +11,7 @@
 // pegolf kanan. Untuk pegolf kidal gambarnya dicerminkan (`mirror` di lookAt).
 //
 // Nama titiknya: Lead = sisi depan (dekat target), Trail = sisi belakang.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 
 // ---------- UKURAN BADAN ----------
 // Diambil dari kerangka swing asli di video uji, dibagi panjang badannya.
@@ -70,6 +70,12 @@ export const POSES = {
     shoulders: [46, -14], nod: [50, -4], hands: [-0.82, -0.52, 0.02], elbow: 4,
     leadHint: [-0.3, -1, 0], trailHint: [-0.2, -1, -0.4], club: [-0.92, 0.22, 0.1],
   },
+  // Setengah backswing: lengan depan mendatar, stiknya menunjuk ke atas dan sedikit ke belakang.
+  up: {
+    stance: 1.25, knees: [25, 18], hip: [0, -0.16], hipTurn: 32, bend: 35, lean: -6,
+    shoulders: [70, -25], nod: [46, -3], hands: [-0.85, -0.14, 0.02], elbow: 4,
+    leadHint: [-0.3, -1, 0], trailHint: [-0.2, -1, -0.5], club: [-0.22, 0.86, -0.46],
+  },
   // Top: stiknya hampir sejajar tanah dan menunjuk ke target, jadi dari samping hanya terlihat pendek. Tepat
   // sejajar terlihat seperti lilin di atas tangannya, dan ke sisi bola itu kesalahan (menyilang).
   top: {
@@ -114,8 +120,7 @@ export const MOMENTS = [
     ...POSES.takeaway, knees: [22, 19], hipTurn: 15, shoulders: [40, -12], hands: [-0.38, -0.9, 0.09], club: [-1, 0, 0.05],
   },
   {
-    ...POSES.top, knees: [25, 18], hipTurn: 32, shoulders: [70, -25], hands: [-0.875, -0.152, -0.08], elbow: 4,
-    leadHint: [-0.3, -1, 0], trailHint: [-0.2, -1, -0.3], club: [-0.04, 0.88, -0.47],
+    ...POSES.up, hands: [-0.875, -0.152, -0.08], trailHint: [-0.2, -1, -0.3], club: [-0.04, 0.88, -0.47],
   },
   POSES.top,
   { ...POSES.half, hipTurn: -4, hands: [-0.785, -0.099, -0.064], club: [0.2, 0.8, -0.57] },

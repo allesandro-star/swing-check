@@ -4,7 +4,9 @@
 export default async function run(h, fresh) {
   const { test, expectEqual, expectNear, round } = h;
   const { readSample, loadSample, sampleArtist, SAMPLE_FRAMES } = await import("../sample.js" + fresh);
+  const { SAMPLE_RESULT } = await import("../sample-fault.js" + fresh);
   const { scoreSwing, faultList, GOOD_SCORE } = await import("../score.js" + fresh);
+  const { storyItems } = await import("../story.js" + fresh);
   const { swingWindow } = await import("../guide-view.js" + fresh);
   const { sampleTime } = await import("../util.js" + fresh);
   const { standStill, seekReliably } = await import("../frames.js" + fresh);
@@ -27,6 +29,17 @@ export default async function run(h, fresh) {
     return `skor ${total}, ${good} hal bagus`;
   });
 
+  // Layar awal menyebut angkanya sebelum contohnya dibuka. Berubah di sini? Tulis yang baru di sample-fault.js.
+  test("Contoh: angka dan kata di layar awal sama dengan hasilnya sendiri", () => {
+    const { total, grade, metrics } = left.score, [main] = faultList(metrics);
+    expectEqual("skornya", SAMPLE_RESULT.total, total);
+    expectEqual("katanya", SAMPLE_RESULT.grade, grade);
+    expectEqual("kesalahannya", SAMPLE_RESULT.title, main.metric.title);
+    expectEqual("kalau beres", SAMPLE_RESULT.after, storyItems([left])[0].after);
+    const back = metrics.find((m) => m.name === "Sudut punggung terjaga sampai Impact");
+    expectEqual("seberapa tegak", `${SAMPLE_RESULT.degrees}° lebih tegak`, back.value);
+  });
+
   test("Contoh: direkam dari samping, dan kidalnya dikenali sendiri", () => {
     expectEqual("sudut", left.detected.angle, "samping");
     expectEqual("pegolf", left.score.handed, "kidal");
@@ -40,6 +53,16 @@ export default async function run(h, fresh) {
     expectEqual("gambar yang berbeda", new Set(pictures).size, 8);
     expectEqual("foto yang berbeda", new Set([photos[phases.address], photos[phases.impact], undefined]).size, 3);
     expectEqual("siluet", Object.keys(body).join(", "), "address, half, impact");
+  });
+
+  // Di sana kilatnya, waktu skornya muncul. Dulu letaknya dikira-kira dari badannya, dan kilatnya di tepi layar.
+  test("Contoh: letak bolanya sama dengan di gambarnya, untuk pegolf kidal dan kanan", () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 360, height: 500 }), pen = canvas.getContext("2d");
+    for (const [mirror, { ball }] of [[false, left], [true, right]]) {
+      sampleArtist(canvas, mirror)(0);
+      const color = pen.getImageData(Math.round(ball.x * 360), Math.round(ball.y * 500), 1, 1).data;
+      if (Math.min(...color) < 225) throw new Error(`${mirror ? "kanan" : "kidal"}: di sana warnanya ${color}, bukan bola putih`);
+    }
   });
 
   test("Contoh: untuk pegolf kanan semuanya sama, hanya dicerminkan", () => {

@@ -14,8 +14,8 @@
 //   "now"   : yang sedang dinilai, garis tebal; warnanya mengikuti nilainya
 //   "ideal" : daerah yang ideal, hijau tembus pandang
 //   "up" dan "down" : jalur tangan saat naik dan saat turun
-import { L_WRIST, R_WRIST } from "./util.js?v=36";
-import { dist } from "./measure.js?v=36";
+import { NOSE, L_WRIST, R_WRIST, L_EAR, R_EAR } from "./util.js?v=38";
+import { dist } from "./measure.js?v=38";
 
 export const line = (a, b, role) => ({ type: "line", a, b, role });
 export const ring = (c, r, role) => ({ type: "ring", c, r: round4(r), role });
@@ -52,14 +52,28 @@ export function drawingKit(poses, aspect) {
   const along = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
   // Garis tegak di x tertentu, dari `up` di atas sampai `down` di bawah titik y.
   const upright = (x, y, up, down, role) => line(P({ x, y: y - up }), P({ x, y: y + down }), role);
-  // Jalur tangan (titik tengah kedua pergelangan) dari frame `from` sampai `to`.
-  const handTrail = (from, to) => {
+  // Jalur tangan (titik tengah kedua pergelangan) dari frame `from` sampai `to`. Kedua pergelangannya lebih dari
+  // `most` berjauhan? Lalu letaknya ditebak AI, dan titiknya tetap di tempat yang terakhir (di awal: `rest`).
+  const handTrail = (from, to, most = Infinity, rest = null) => {
     const points = [];
     const last = Math.min(poses.length - 1, Math.round(to));
     for (let i = Math.max(0, Math.round(from)); i <= last; i++) {
       const p = poses[i];
       if (!p || !p[L_WRIST] || !p[R_WRIST]) continue;
-      points.push([round4((p[L_WRIST].x + p[R_WRIST].x) / 2), round4((p[L_WRIST].y + p[R_WRIST].y) / 2)]);
+      const hidden = Math.hypot((p[L_WRIST].x - p[R_WRIST].x) * aspect, p[L_WRIST].y - p[R_WRIST].y) > most;
+      const seen = [round4((p[L_WRIST].x + p[R_WRIST].x) / 2), round4((p[L_WRIST].y + p[R_WRIST].y) / 2)];
+      points.push(hidden ? points.at(-1) ?? rest ?? seen : seen);
+    }
+    return points;
+  };
+  // Jalur kepala (di antara kedua telinga), dengan cara yang sama.
+  const headTrail = (from, to) => {
+    const points = [];
+    for (let i = Math.max(0, Math.round(from)); i <= Math.min(poses.length - 1, Math.round(to)); i++) {
+      const p = poses[i];
+      if (!p) continue;
+      const [a, b] = p[L_EAR] && p[R_EAR] ? [p[L_EAR], p[R_EAR]] : [p[NOSE], p[NOSE]];
+      points.push([round4((a.x + b.x) / 2), round4((a.y + b.y) / 2)]);
     }
     return points;
   };
@@ -88,6 +102,24 @@ export function drawingKit(poses, aspect) {
     ];
   };
 
+  // SELEBAR APA BAHU ATAU PINGGULNYA TAMPAK. Dari depan, badan yang berputar tampak menyempit:
+  //   dua garis tegak putus-putus : selebar ini waktu masih menghadap bola (`wide`)
+  //   daerah hijau di tengahnya   : sesempit ini kalau putarannya cukup (`enough` kali lebar itu; null = tanpa daerah)
+  //   garis tebal                 : yang tampak sekarang, dari sendi kiri ke sendi kanan
+  // Garisnya sengaja tegak. Garis mendatar selebar itu tertutup garis tebalnya kalau badannya belum berputar, justru
+  // waktu bedanya perlu terlihat. `up` dan `down` = setinggi apa, dari tengah kedua sendinya.
+  const widthShapes = (left, right, wide, enough, up, down) => {
+    const x = (left.x + right.x) / 2, y = (left.y + right.y) / 2, half = wide / 2;
+    return [
+      ...(enough === null ? [] : [band(P({ x: x - half * enough, y: y - up }), P({ x: x + half * enough, y: y + down }))]),
+      upright(x - half, y, up, down, "ref"),
+      upright(x + half, y, up, down, "ref"),
+      line(P(left), P(right), "now"),
+      dot(P(left), "now"),
+      dot(P(right), "now"),
+    ];
+  };
+
   // Tempat tulisan angka DI SAMPING sebuah bentuk yang membentang dari xMin sampai xMax, setinggi y.
   //   prefer : +1 = di kanannya, -1 = di kirinya, 0 = sisi gambar yang lebih lapang
   const beside = (xMin, xMax, y, prefer = 0) => {
@@ -95,5 +127,5 @@ export function drawingKit(poses, aspect) {
     return { c: P({ x: side > 0 ? xMax : xMin, y }), side: [side, 0] };
   };
 
-  return { P, along, upright, handTrail, jointShapes, beside };
+  return { P, along, upright, handTrail, headTrail, jointShapes, widthShapes, beside };
 }

@@ -6,6 +6,10 @@ export default async function run(h, fresh) {
   const { BALLS, PLAY_KEY, bestOf, bestText, dayKey, distanceText, goodTempo, greetingFor, holeFor, loadPlay, savePlay, shareText, verdictFor, windText } =
     await import("../play.js" + fresh);
   const { fly, SHORTEST } = await import("../ball-flight.js" + fresh);
+  const { SAMPLE_RESULT } = await import("../sample-fault.js" + fresh);
+  const { GOLF_WORDS, SAMPLE_LESSON } = await import("../hero-lesson.js" + fresh);
+  const { HISTORY_KEY } = await import("../util.js" + fresh);
+  const { calmMotion } = await import("../util.js?v=38"); // yang dipakai hero.js
 
   const DAYS = Array.from({ length: 90 }, (_, n) => dayKey(new Date(2027, 0, 1 + n)));
   const holes = DAYS.map((day) => holeFor(day));
@@ -138,6 +142,8 @@ export default async function run(h, fresh) {
   page.style.cssText = "position: absolute; visibility: hidden; width: 340px";
   page.innerHTML = `<div class="hero" style="position: relative; width: 340px; height: 420px">
     <canvas id="hero-scene"></canvas><div id="hero-stage" style="width: 340px; height: 330px"><canvas id="hero-canvas"></canvas></div>
+    <button id="lesson"><span id="lesson-eyebrow"></span><b id="lesson-number"></b><span id="lesson-text"></span></button>
+    <button id="lesson-chip"><b></b> lebih tegak</button>
     <p id="hole-label"></p><p id="hole-big"></p><p id="hole-note"></p><p id="hole-say"></p>
     <div id="hole-bar"><button id="hit-button"><span class="hit-let">Lepas</span></button></div>
     <div id="hole-over" hidden><button id="hole-next"></button></div></div>`;
@@ -164,25 +170,62 @@ export default async function run(h, fresh) {
   const click = () => send(id("hit-button"), new MouseEvent("click", { bubbles: true }));
   const balls = () => (JSON.parse(localStorage.getItem(PLAY_KEY))?.balls ?? []).length;
   const words = () => `${id("hole-label").textContent} / ${id("hole-big").textContent}`;
-  const told = () => page.firstElementChild.dataset.words === "play" && id("hole-note").textContent; // hasilnya sudah terbaca
+  const shown = page.firstElementChild.dataset, busy = () => "busy" in shown; // yang berat masih menunggu?
+  const told = () => shown.words === "play" && id("hole-note").textContent; // hasilnya sudah terbaca
   const log = new Map(), note = (what, value) => log.set(what, value);
   const finish = () => seconds(9.5); // lebih lama daripada bola yang paling jauh menggelinding
-  // Yang digambar: tulisan di lapangannya, dan titik-titik sendi pegolfnya (dua yang pertama bahunya, yang
-  // ketujuh pinggulnya).
+  // Yang digambar: tulisan di lapangannya dan di garis di badannya, dan titik-titik sendi pegolfnya (dua yang pertama
+  // bahunya, yang ketujuh pinggulnya).
   const land = id("hero-scene").getContext("2d"), body = id("hero-canvas").getContext("2d");
   let written = new Set(), pictures = 0, joints = [], dot = null;
-  land.fillText = (text) => { if (land.globalAlpha > 0.1) written.add(text); };
+  const golden = []; // jam setiap gambar dengan garis emas di badannya: hari yang benar saja
+  for (const pen of [land, body]) pen.fillText = (text) => { if (pen.globalAlpha > 0.1) written.add(text); };
+  const readAll = (words) => Object.values(words).filter((word) => written.has(word)).join();
   body.clearRect = () => { pictures++; joints = []; };
   body.arc = (x, y) => { dot = [x, y]; };
   body.fill = () => { if (body.fillStyle === "#f5c970") joints.push(dot); };
+  body.stroke = () => { if (body.strokeStyle === "#ffd98a" && golden.at(-1) !== clock) golden.push(clock); };
+  // Waktunya berhenti: pegolfnya sedang mengayun, dan tidak bergerak lagi. Hasilnya: berapa detik.
+  const halts = () => {
+    let last = swingOf();
+    const moves = () => { seconds(1 / 60); const now = swingOf(), moved = now !== last; last = now; return moved; };
+    for (let n = 0; n < 600 && !moves(); n++);
+    for (let n = 0; n < 600 && moves(); n++);
+    const start = clock;
+    for (let n = 0; n < 600 && !moves(); n++);
+    return (clock - start) / 1000;
+  };
   const reads = (long) => { written = new Set(); seconds(long); return [...written].join(" "); };
-  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), swingOf = () => joints.join();
   const holding = () => id("hit-button").classList.contains("held");
   const painted = async () => { // sesudah browsernya sempat memberi tahu ukuran halamannya
     await new Promise((done) => setTimeout(done, 100));
     return land.getImageData(9, 9, 1, 1).data[3] > 0;
   };
-  const until = (done) => { for (let n = 0; n < 900 && !done(); n++) seconds(1 / 60); };
+  const until = (done) => { for (let n = 0; n < 1500 && !done(); n++) seconds(1 / 60); };
+  // Peragaannya sampai di pukulannya: berapa lama sebelumnya kata-katanya pergi, apa yang tertulis di langit selama
+  // bolanya terbang, dan sesudah ia diam? (Dipukul = kameranya tersentak: gambar pegolfnya bergeser.)
+  const skyOfBall = () => {
+    until(() => shown.words === "none");
+    const left = clock, seen = new Set();
+    until(() => id("hero-canvas").style.transform !== "none");
+    const early = (clock - left) / 1000;
+    until(() => { seen.add(shown.words); return !busy(); });
+    return `${early > 0.25 && early < 0.4 ? "pergi dulu" : `${early.toFixed(2)} detik`}, ${[...seen].join(" lalu ")}`;
+  };
+  // Lalu kameranya pulang: benderanya lewat di tempat kata-katanya. Yang berikutnya baru datang sesudah ia sampai.
+  const skyAtHome = () => {
+    until(() => shown.words === "none");
+    until(() => shown.words !== "none");
+    return `${shown.words}, ${id("hero-canvas").style.transform === "none" ? "kameranya sudah sampai" : "kameranya masih di jalan"}`;
+  };
+  // Jari yang menyela. Hasilnya: seberapa jauh pegolfnya berpindah dalam satu gambar, dibanding panjang badannya.
+  const interrupt = () => {
+    const before = joints;
+    finger("pointerdown");
+    seconds(1 / 60);
+    return Math.max(...joints.map((at, n) => apart(at, before[n]))) / apart(before[0], before[6]);
+  };
 
   const Today = window.Date;
   let ticket = 0, stop = () => {};
@@ -190,14 +233,16 @@ export default async function run(h, fresh) {
   const open = async (name) => {
     stop();
     seen = null;
+    shown.words = "brand"; // seperti di index.html
     ({ stop } = await import("../hero.js" + fresh + name));
     seen();
   };
+  const tellCalm = () => page.firstElementChild.dispatchEvent(new CustomEvent("lesson", { detail: { eyebrow: "Hari 1", title: "Condong.", fault: "badan-berdiri", act: { eyebrow: "a", name: "b", total: 50, after: 60, then: "c" } } }));
   document.body.append(page);
   swap([
     (draw) => { queue.push([++ticket, draw]); return ticket; },
     (number) => { queue = queue.filter(([which]) => which !== number); },
-    class { constructor(notice) { seen = () => notice([{ isIntersecting: true }]); } observe() {} disconnect() {} },
+    class { constructor(notice) { seen = (part = 1) => notice([{ isIntersecting: part > 0, intersectionRatio: part }]); } observe() {} disconnect() {} },
     ({ top }) => { scrolled += top; },
   ]);
   try {
@@ -205,13 +250,34 @@ export default async function run(h, fresh) {
     const right = holeFor(dayKey()).hold, far = `${holeFor(dayKey()).distance} m`;
     // Kunjungan pertama. Selama menunggu cukup 30 gambar per detik.
     await open("contoh");
+    const opened = clock / 1000;
     note("lapangannya sesudah dibuka", [await painted(), pictures].join()); // digambar, dan cukup sekali
     page.firstElementChild.style.height = "440px"; // hurufnya dibesarkan, atau HP-nya direbahkan
     note("lapangannya sesudah ukurannya berganti", await painted());
-    seconds(2);
+    seconds(1.65);
     pictures = 0;
     note("di benderanya", reads(0.5) === far);
     note("gambar selama menunggu", Math.round(pictures / 5) * 5);
+    // Belum punya hasil: "69 jadi 90". Waktunya berhenti saat Impact, badannya dibetulkan, lalu skornya naik.
+    const score = () => id("lesson-number").textContent;
+    const hand = () => id("hit-button").classList.contains("held") + " " + id("hit-button").classList.contains("shown");
+    const hidden = () => !id("lesson-chip").classList.contains("shown");
+    note("judulnya dulu, tanpa angka", [shown.words, score()].join());
+    until(() => shown.words === "lesson");
+    note("lalu ia mengayun, tanpa tangan", hand());
+    until(() => written.has(SAMPLE_LESSON.words.impact)); seconds(1.6);
+    note("kata sehari-hari, bukan kata golf", `${readAll(SAMPLE_LESSON.words)} ${readAll(GOLF_WORDS)}`);
+    note("angkanya", [score(), id("lesson-text").textContent, id("lesson-chip").textContent, hidden()].join());
+    const frozen = joints; let highest = 0, fell = false;
+    for (let n = 0; n < 40; n++) { seconds(0.05); fell ||= Number(score()) < highest; highest = Number(score()); }
+    note("dibetulkan", [score(), id("lesson-text").textContent, hidden(), fell].join());
+    note("yang bergerak hanya badannya", [0, 6, 10].map((n) => apart(joints[n], frozen[n]) / apart(frozen[0], frozen[6]) > 0.05).join()); // bahu, pinggul, mata kaki
+    note("selama itu yang berat menunggu", busy());
+    note("langitnya, berhenti saat Impact", skyOfBall());
+    note("angkanya tetap di sana sampai bolanya diam", score());
+    note("langitnya sesudah pulang, kunjungan pertama", skyAtHome());
+    until(() => told() || shown.words === "brand");
+    note("lalu judulnya kembali", [shown.words, Math.round(clock / 1000 - opened) < 17].join());
     // Dua kata golf: "Top" saat tangannya berbalik, "Impact" saat bolanya dipukul.
     until(holding); written.clear(); until(() => !holding());
     note("sampai stiknya di puncak", [...written].join(" "));
@@ -221,33 +287,48 @@ export default async function run(h, fresh) {
     note("lalu dipukul", down > 0.2 && down < 0.35 ? [...written].join(" ") : down.toFixed(2));
     seconds(0.6);
     note("sesudah itu", reads(0.2));
-    // Contoh kedua dan ketiga disela pemainnya: saat stiknya turun, dan sesudah bolanya dipukul. Dari satu gambar
-    // ke gambar berikutnya pegolfnya hampir tidak berpindah, dan kameranya juga tidak.
+    // Contoh kedua disela pemainnya sesudah bolanya dipukul: kameranya hampir tidak bergerak.
     const jumps = [], shifts = [];
-    for (const late of [0.12, 0.4]) {
-      until(holding); until(() => !holding()); seconds(late);
-      const before = joints;
-      finger("pointerdown"); seconds(1 / 60);
-      jumps.push(Math.max(...joints.map((at, n) => apart(at, before[n]))) / apart(before[0], before[6]));
-      for (let n = 0; n < 9; n++) { seconds(0.03); shifts.push(new DOMMatrix(id("hero-canvas").style.transform).f); }
-      finger("pointercancel"); seconds(1);
+    until(holding); until(() => !holding()); seconds(0.4);
+    jumps.push(interrupt());
+    for (let n = 0; n < 9; n++) { seconds(0.03); shifts.push(new DOMMatrix(id("hero-canvas").style.transform).f); }
+    note("kameranya diam", shifts.every((down) => Math.abs(down) < 10) || shifts.map(Math.round).join());
+    // Pukulan pemainnya sendiri juga jangan tersendat. Batal, atau bolanya sudah diam: yang berat boleh lagi.
+    note("selama ia menahan", busy());
+    finger("pointercancel"); note("sesudah batal", busy());
+    finger("pointerdown"); seconds(0.5); finger("pointerup"); seconds(1); note("selama bolanya terbang", busy());
+    until(() => told()); note("sesudah bolanya diam", busy());
+    // Ia menahan lagi tepat saat hasilnya pergi. Kameranya tidak menunggu dulu: ia segera pulang.
+    until(() => shown.words === "none"); finger("pointerdown"); seconds(0.4);
+    note("langsung menahan lagi", id("hero-canvas").style.transform); finger("pointercancel");
+    localStorage.removeItem(PLAY_KEY);
+    // "69 jadi 90" disela: saat garisnya datang, stiknya turun, angkanya dibaca, badannya dibetulkan, dan bolanya baru
+    // dipukul. Dari satu gambar ke gambar berikutnya pegolfnya hampir tidak berpindah, dan tidak ada yang tertinggal.
+    for (const late of [2.4, 3.6, 5, 6.3, 8.5]) {
+      await open(`sela${late}`);
+      seconds(late);
+      jumps.push(interrupt());
+      seconds(0.5);
+      if (!hidden() || shown.words !== "none" || !holding()) jumps.push(late);
     }
     note("contohnya disela", jumps.every((jump) => jump < 0.2) || jumps.map((jump) => jump.toFixed(2)).join());
-    note("kameranya diam", shifts.every((down) => Math.abs(down) < 10) || shifts.map(Math.round).join());
+
+    await open("digulir"); seen(0.6); seconds(3);
+    const watched = busy(); seen(0.3);
+    note("digulir selama peragaan", `${watched} lalu ${busy()}`);
 
     await open("main");
-    // Contohnya: sebuah tangan menekan bolanya. Begitu pemainnya sendiri yang menahan, tangannya hilang.
-    const hand = () => id("hit-button").classList.contains("held") + " " + id("hit-button").classList.contains("shown");
-    seconds(3);
+    // Lalu contoh bermainnya: sebuah tangan menekan bolanya. Begitu pemainnya sendiri yang menahan, tangannya hilang.
+    until(holding);
     note("selama contohnya", hand());
-    // Dari ayunan pertama sampai judulnya kembali ("brand"), satu baris itu tidak pernah hilang atau berganti.
-    const lines = new Set(), shown = page.firstElementChild.dataset;
+    // Satu baris itu tidak pernah hilang atau berganti sampai kameranya pulang ("none"). Lalu judulnya kembali ("brand").
+    const lines = new Set();
     for (let n = 0; n < 120 && shown.words !== "brand"; n++) {
       lines.add(`${shown.words} ${id("hole-label").textContent}`);
       seconds(0.1);
     }
     note("tulisan selama contohnya", [...lines].join(" lalu "));
-    seconds(6.5); // contoh yang kedua
+    until(holding); seconds(0.3); // contoh yang kedua
     // Jari yang ternyata menggulir halaman, dan jari kedua.
     finger("pointerdown"); seconds(0.3);
     note("selama ditahan sendiri", hand());
@@ -320,7 +401,7 @@ export default async function run(h, fresh) {
     id("hole-next").click(); seconds(1);
     note("dan lubang berikutnya", `${closed},${another()}`);
     // Halamannya dibuka lagi: ketiga bola hari ini sudah habis, jadi langsung ke lubang bebas.
-    await open("lagi"); seconds(4);
+    await open("lagi"); until(() => told()); // sambutannya datang sesudah "69 jadi 90"
     note("dibuka lagi", id("hole-note").textContent);
     finger("pointerdown"); seconds(0.7); finger("pointerup"); finish();
     note("bola sesudah dibuka lagi", balls());
@@ -328,7 +409,7 @@ export default async function run(h, fresh) {
     localStorage.setItem(PLAY_KEY, JSON.stringify({ day: "2020-01-01", balls: [5], sound: false, before: null }));
     await open("besok");
     note("judulnya dulu", reads(1) === far);
-    seconds(3);
+    until(() => told()); seconds(0.5);
     note("sambutannya", [words(), reads(0.5)].join());
     // Hari dengan ayunan terpendek sepanjang 2027. Contoh pertamanya masih lebih pendek lagi.
     localStorage.removeItem(PLAY_KEY);
@@ -336,6 +417,91 @@ export default async function run(h, fresh) {
     await open("pendek");
     until(holding); written.clear(); until(() => !holding());
     note("di hari yang ayunannya pendek", written.has("Top"));
+    window.Date = Today;
+    // "Kurangi gerakan" dinyalakan di HP-nya: tidak ada yang bergerak sendiri.
+    Object.defineProperty(calmMotion, "matches", { configurable: true, value: true });
+    await open("tenang"); seconds(1);
+    const calm = swingOf(); seconds(12);
+    note("dengan gerakan yang dikurangi", [swingOf() === calm, shown.words].join());
+    localStorage.setItem(HISTORY_KEY, "{}");
+    await open("tenang juga"); tellCalm(); seconds(3);
+    note("tenang, dengan hasil sendiri", [shown.words, id("lesson-text").textContent, score(), busy()].join());
+    delete calmMotion.matches;
+
+    // Yang sudah punya hasil: babaknya tentang skor dan kesalahannya sendiri. Lalu lapangannya kembali menjadi permainan.
+    localStorage.setItem(HISTORY_KEY, "{}");
+    await open("kalimat");
+    const tell = (title, more) => page.firstElementChild.dispatchEvent(new CustomEvent("lesson", { detail: { eyebrow: "Hari 1", title, fault: "", act: null, ...more } }));
+    const news = (detail) => page.firstElementChild.dispatchEvent(new CustomEvent("news", { detail }));
+    const sky = () => [shown.words, id("lesson-eyebrow").textContent, score(), id("lesson-text").textContent].filter(Boolean).join(" / ");
+    const OWN = { fault: "badan-berdiri", act: { eyebrow: "Skormu", name: "Badan berdiri", total: 50, after: 60, then: "Kalau beres" } };
+    note("sebelum kalimatnya datang", shown.words);
+    tell("Condong sampai Top.", OWN);
+    note("kalimatnya", sky());
+    written.clear(); until(() => score() === "50");
+    note("skornya", sky());
+    note("kata golf dari halaman hasilnya", readAll(GOLF_WORDS)); // berhentinya saat Top: bolanya belum dipukul
+    news("Membuka..."); note("kabar di bawah jarinya", sky()); news("");
+    until(() => score() > 50);
+    note("skornya mulai naik", sky().replace(score(), "naik"));
+    until(() => score() === "60");
+    note("kalau beres", `${sky()} ${hidden()}`);
+    note("langitnya, berhenti saat Top", skyOfBall());
+    note("langitnya sesudah pulang, dengan hasil sendiri", skyAtHome());
+    until(() => !score());
+    note("kalimatnya sekali lagi", sky());
+    const waiting = clock;
+    until(holding);
+    note("lalu contoh bermainnya", [hand(), shown.words, clock - waiting > 5000 && clock - waiting < 8000].join());
+    seconds(40);
+    const still = swingOf(); seconds(20);
+    note("hanya sekali", swingOf() === still);
+    tell("Condong sampai Top.", { ...OWN, eyebrow: "Hari 1 selesai" }); seconds(5);
+    note("harinya selesai, kalimatnya sama", swingOf() === still);
+
+    // Hari yang benar saja: garisnya emas, dan waktunya berhenti sebentar di momennya.
+    tell("Bokong tetap di belakang.", { fault: "badan-berdiri" });
+    golden.length = 0; written.clear();
+    const halt = halts(), atTop = !written.has("Impact");
+    note("berhenti sebentar, dengan garis emas", halt > 1.2 && halt < 1.7 && atTop && golden.length > 60 ? "" : `${halt.toFixed(2)} ${atTop} ${golden.length}`);
+    note("langitnya, di hari yang benar saja", skyOfBall());
+    note("sesudah itu ia memukul", written.has("Impact"));
+    note("tanpa skor", sky());
+
+    // Jari yang datang selama waktunya berhenti langsung bermain, dan badannya tidak meloncat.
+    tell("Lutut tetap seperti pegas.", { fault: "early-extension" }); // hasil yang baru: diperagakan lagi
+    golden.length = 0; until(() => golden.length > 90);
+    note("disela saat berhenti", interrupt() < 0.2);
+    note("jarinya memegang ayunannya", [holding(), shown.words, page.firstElementChild.classList.contains("playing")].join());
+    seconds(0.7); finger("pointerup"); finish();
+    note("lalu bolanya dihitung", [balls(), shown.words].join());
+    // Pulang dari hasil yang baru: kalimat yang baru, juga kalau tadi sudah bermain. Sesudah dibaca, sambutannya.
+    tell("Kepala tetap di tempatnya.");
+    note("kalimat yang baru", sky());
+    until(() => told());
+    note("yang pernah main: permainannya kembali", id("hole-note").textContent);
+    // Hanya diketuk: petunjuknya tetap terbaca, bukan kalimatnya.
+    finger("pointerdown"); seconds(0.1); finger("pointerup"); until(() => told());
+    note("cuma diketuk", id("hole-label").textContent);
+    tell("Tangan tetap di depan dada.");
+    golden.length = 0; written.clear(); seconds(10);
+    note("yang tidak terlihat dari sini: tanpa berhenti", [golden.length, shown.words, written.has("Impact")].join());
+    // Hasil yang baru datang di tengah sebuah peragaan: yang lama berhenti, dan kalimat yang baru mulai dari awal.
+    tell("Bokong tetap di belakang.", { fault: "early-extension" });
+    golden.length = 0; until(() => golden.length > 90);
+    tell("Condong sampai Top.", OWN);
+    golden.length = 0; seconds(0.5); const left = golden.length; seconds(0.3);
+    note("yang lama berhenti", [left < 20, golden.length - left].join());
+    written.clear(); until(() => score() === "50");
+    note("yang baru diperagakan", !written.has("Impact"));
+    // Kesalahan yang tidak terlihat dari samping: badannya seperti biasa, tapi skornya tetap ada, saat Impact.
+    tell("Pinggul berputar.", { act: OWN.act });
+    until(() => score() === "50");
+    note("tanpa garis, dengan skor", [written.has("Impact"), id("lesson-text").textContent].join());
+    // Riwayatnya ada, tapi app.js tidak pernah datang.
+    await open("sendirian"); seconds(1);
+    const waited2 = shown.words; seconds(1);
+    note("app.js tidak datang", `${waited2} lalu ${shown.words}`);
   } catch (err) {
     note("macet", err.message);
   } finally {
@@ -344,6 +510,7 @@ export default async function run(h, fresh) {
     swap(usual);
     page.remove();
     localStorage.removeItem(PLAY_KEY);
+    localStorage.removeItem(HISTORY_KEY);
   }
 
   const far = `${holeFor(dayKey()).distance} m`;
@@ -354,9 +521,44 @@ export default async function run(h, fresh) {
   };
   test("Halaman depan: contohnya bilang ini apa, mengajarkan \"Top\" dan \"Impact\", dan boleh disela", () => check({
     "gambar selama menunggu": 15, "sampai stiknya di puncak": `${far} Top`, "lalu dipukul": `${far} Top Impact`, "sesudah itu": "",
-    "contohnya disela": true, "kameranya diam": true,
-    "selama contohnya": "true true", "tulisan selama contohnya": "play Swing asli, dibaca AI", "selama ditahan sendiri": "true false",
+    "contohnya disela": true, "kameranya diam": true, "langsung menahan lagi": "none",
+    "selama contohnya": "true true", "tulisan selama contohnya": "play Lubang hari ini lalu none Lubang hari ini", "selama ditahan sendiri": "true false",
     "ditahan sebentar": false, "ditahan sampai waktunya": true, "di hari yang ayunannya pendek": true,
+  }));
+  test("69 jadi 90: judulnya dulu, lalu skor contohnya naik sambil badannya dibetulkan, dan judulnya kembali", () => check({
+    "judulnya dulu, tanpa angka": "brand,", "lalu ia mengayun, tanpa tangan": "false false",
+    "kata sehari-hari, bukan kata golf": "posisi awal,kena bola ",
+    angkanya: `${SAMPLE_RESULT.total},${SAMPLE_RESULT.title},${SAMPLE_RESULT.degrees}° lebih tegak,false`,
+    dibetulkan: `${SAMPLE_RESULT.after},Satu perbaikan saja.,true,false`, "angkanya tetap di sana sampai bolanya diam": String(SAMPLE_RESULT.after),
+    "yang bergerak hanya badannya": "true,true,false", "lalu judulnya kembali": "brand,true", "dengan gerakan yang dikurangi": "true,brand",
+  }));
+  test("Satu rasa: skor dan kalimatnya pergi sebelum bolanya dipukul, dan kembali sesudah bolanya diam", () => check({
+    "langitnya, berhenti saat Impact": "pergi dulu, none lalu lesson", "langitnya, berhenti saat Top": "pergi dulu, none lalu lesson",
+    "langitnya, di hari yang benar saja": "pergi dulu, none lalu lesson",
+    "langitnya sesudah pulang, kunjungan pertama": "brand, kameranya sudah sampai",
+    "langitnya sesudah pulang, dengan hasil sendiri": "lesson, kameranya sudah sampai",
+  }));
+  test("Layar awal: yang berat menunggu selama pegolfnya mengayun, kecuali kalau tidak ada yang melihatnya", () => check({
+    "selama itu yang berat menunggu": true, "selama ia menahan": true, "sesudah batal": false, "selama bolanya terbang": true,
+    "sesudah bolanya diam": false, "digulir selama peragaan": "true lalu false",
+  }));
+  test("Satu rasa: skornya sendiri, badannya dibetulkan, lalu kalimatnya, dan lapangannya kembali menjadi permainan", () => check({
+    "sebelum kalimatnya datang": "none", kalimatnya: "lesson / Hari 1 / Condong sampai Top.",
+    skornya: "lesson / Skormu / 50 / Badan berdiri", "kata golf dari halaman hasilnya": "Address", "kabar di bawah jarinya": "lesson / Membuka... / 50 / Badan berdiri",
+    "skornya mulai naik": "lesson / Kalau beres / naik / Badan berdiri",
+    "kalau beres": "lesson / Kalau beres / 60 / Condong sampai Top. true", "kalimatnya sekali lagi": "lesson / Hari 1 / Condong sampai Top.",
+    "lalu contoh bermainnya": "true true,play,true", "hanya sekali": true, "harinya selesai, kalimatnya sama": true,
+    "yang pernah main: permainannya kembali": "Sisa 2 bola.", "tenang, dengan hasil sendiri": "lesson,Condong.,,false",
+    "tanpa garis, dengan skor": "true,Badan berdiri",
+  }));
+  test("Satu rasa: di hari yang benar saja waktunya berhenti sebentar, dengan garis emas", () => check({
+    "berhenti sebentar, dengan garis emas": "", "sesudah itu ia memukul": true, "tanpa skor": "lesson / Hari 1 / Bokong tetap di belakang.",
+  }));
+  test("Satu rasa: jari boleh menyelanya kapan saja, dan kalimat yang baru diperagakan lagi", () => check({
+    "disela saat berhenti": true, "jarinya memegang ayunannya": "true,none,true", "lalu bolanya dihitung": "1,play",
+    "kalimat yang baru": "lesson / Hari 1 / Kepala tetap di tempatnya.", "cuma diketuk": "Cuma diketuk",
+    "yang tidak terlihat dari sini: tanpa berhenti": "0,lesson,true",
+    "yang lama berhenti": "true,0", "yang baru diperagakan": true, "app.js tidak datang": "none lalu brand",
   }));
   test("Halaman depan: gambarnya tidak pernah kosong, juga saat ukurannya berganti", () => check({
     "lapangannya sesudah dibuka": "true,1", "lapangannya sesudah ukurannya berganti": true,

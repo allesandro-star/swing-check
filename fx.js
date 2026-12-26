@@ -1,18 +1,16 @@
 // EFEK-EFEK KECIL yang membuat aplikasi terasa hidup.
 // Tidak ada yang memengaruhi hasil analisis: kalau semua fungsi di sini dikosongkan,
 // aplikasi tetap menghitung hal yang sama.
-//   - countUp    : angka skor (dan cincinnya) naik dari 0 sampai nilainya
-//   - confetti   : kertas warna-warni saat ada yang pantas dirayakan: skor terbaik, bola masuk, pemenang
-//   - rotateTips : kalimat yang berganti-ganti selama menunggu analisis
+//   - countUp  : angka skor (dan cincinnya) naik dari 0 sampai nilainya
+//   - confetti : kertas warna-warni saat ada yang pantas dirayakan: skor terbaik, bola masuk, pemenang
 // Pengguna yang meminta "kurangi gerakan" di pengaturan HP-nya (calmMotion) tidak diberi animasi.
-import { calmMotion } from "./util.js?v=36";
+import { calmMotion } from "./util.js?v=38";
 
 const COUNT_MS = 1200; // selama ini angkanya naik
-const TIP_MS = 4500;   // selama ini satu kalimat tampil
 
 // Cincin skor terisi pelan-pelan sambil angkanya naik. `ring` = elemen .ring (lihat
 // style.css): besar isinya diatur lewat --p, angkanya ada di <span> di dalamnya.
-export function countUp(ring, target) {
+export function countUp(ring, target, ms = COUNT_MS) {
   const label = ring.querySelector("span");
   const show = (value) => {
     ring.style.setProperty("--p", value);
@@ -26,14 +24,14 @@ export function countUp(ring, target) {
   const start = performance.now();
   const step = (now) => {
     if (!ring.isConnected) return; // cincinnya sudah diganti yang baru: berhenti
-    const k = Math.min(1, Math.max(0, (now - start) / COUNT_MS));
+    const k = Math.min(1, Math.max(0, (now - start) / ms));
     show(target * (1 - (1 - k) ** 3)); // cepat di awal, melambat menjelang akhir
     if (k < 1) requestAnimationFrame(step);
   };
   show(0);
   requestAnimationFrame(step);
   // Pengaman: apa pun yang terjadi dengan animasinya, angka akhirnya harus benar.
-  setTimeout(() => show(target), COUNT_MS + 500);
+  setTimeout(() => show(target), ms + 500);
 }
 
 // Kertas warna-warni: ditembakkan dari kiri-bawah dan kanan-bawah layar, lalu jatuh.
@@ -112,20 +110,4 @@ export function confetti() {
   requestAnimationFrame(frame);
   // Pengaman: kanvasnya pasti dibuang walaupun animasinya terhenti di tengah.
   setTimeout(finish, (CONFETTI_SECONDS + 2) * 1000);
-}
-
-// Tampilkan kalimat-kalimat `tips` bergantian di elemen `el`. Hasilnya sebuah fungsi: panggil untuk berhenti.
-export function rotateTips(el, tips) {
-  let next = 0;
-  const show = () => {
-    el.textContent = tips[next % tips.length];
-    next++;
-    // Putar ulang animasi munculnya: lepas kelasnya, paksa browser menghitung ulang, pasang lagi.
-    el.classList.remove("swap");
-    void el.offsetWidth;
-    el.classList.add("swap");
-  };
-  show();
-  const timer = setInterval(show, TIP_MS);
-  return () => clearInterval(timer);
 }

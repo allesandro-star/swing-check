@@ -18,11 +18,12 @@
 //
 // Fungsi di sini tidak pernah mengubah rencana yang diterimanya; hasilnya selalu rencana baru.
 
-import { GOOD_SCORE, WORK_SCORE, SCORING_VERSION } from "./score.js?v=36";
-import { fileOf, isSmallPhoto, isWord, MOST_ITEMS } from "./history.js?v=36";
-import { getDrill, ROUNDS } from "./drills.js?v=36";
-import { faultTitle } from "./names.js?v=36";
-import { median } from "./util.js?v=36";
+import { faultList, GOOD_SCORE, WORK_SCORE, SCORING_VERSION } from "./score.js?v=38";
+import { fileOf, isSmallPhoto, isWord, viewOf, MOST_ITEMS } from "./history.js?v=38";
+import { drillOf, getDrill, ROUNDS } from "./drills.js?v=38";
+import { getFault } from "./faults.js?v=38";
+import { faultTitle } from "./names.js?v=38";
+import { median } from "./util.js?v=38";
 
 const KEY = "swing-check-latihan";
 export const DAYS = 4;        // hari latihan sebelum uji ulang
@@ -111,6 +112,25 @@ export function newPlan({ entry, metric }, videos, since = JUST_NOW) {
   return { ...plan, before: readings(videos, plan, since) };
 }
 
+// Rencana baru dari catatan di Riwayat (kartu hasil di layar awal). Videonya sudah tidak ada: ayunan awalnya hanya
+// angkanya, tanpa foto dan tanpa irama. Hasilnya null kalau tidak ada yang perlu dilatih.
+export function planOf(session, lead) {
+  const main = faultList(session.metrics).find(({ wrong }) => wrong)?.metric, drill = drillOf(main?.fault);
+  if (!drill) return null;
+  // Direkam dari beberapa sudut? Yang dipakai sudut tempat kesalahan ini terlihat, sama dengan di gambarnya.
+  const views = viewOf(session).toLowerCase().replaceAll("serong ", "serong-").split(" + ");
+  const best = getFault(main.fault, lead)?.pictures[0]?.view;
+  const { name: metric, fault, short = "", title = "" } = main;
+  return {
+    metric, fault, short, drill, lead, view: views.includes(best) ? best : views[0], tempo: null, days: [], rounds: NO_ROUNDS,
+    before: [{
+      file: session.key.split("+")[0], at: 0, day: dayOf(new Date(session.date)),
+      depth: main.depth ?? main.score, fault, title, lead, scoring: session.scoring,
+    }].filter(isSwing),
+    after: [], proof: {},
+  };
+}
+
 // Teruskan empat hari lagi. Ayunan uji ulangnya menjadi pembanding yang baru: tiga ayunan, jadi lebih
 // kuat daripada satu ayunan di awal. Iramanya sendiri juga yang sekarang, bukan yang dulu.
 export function continuePlan(plan) {
@@ -144,8 +164,12 @@ export function addRound(plan, now) {
 }
 
 // ---------- UJI ULANG ----------
-// Sudah waktunya? Sesudah empat hari, atau kalau uji ulangnya sudah mulai.
+// Boleh dihitung? Sesudah empat hari, atau kalau uji ulangnya sudah mulai.
 export const testIsDue = (plan) => plan.days.length >= DAYS || plan.after.length > 0;
+
+// HARI UJI baru besoknya: tepat sesudah berlatih gerakannya masih hangat, jadi hasilnya terlalu bagus. Yang tetap mau
+// menguji di hari yang sama boleh: ayunannya dihitung, dan hari uji itu dimulai saat itu juga.
+export const isTestDay = (plan, now) => plan.after.length > 0 || (testIsDue(plan) && !doneToday(plan, now));
 
 // Ayunan dari sebelum latihannya dimulai bukan hasil latihannya. Itu sering dibuka lagi: Riwayat hanya
 // menyimpan angkanya, jadi untuk melihat swing yang lama videonya harus dianalisis lagi. Video yang baru
@@ -209,8 +233,11 @@ const winShare = (ours, theirs) =>
   ours.reduce((wins, mine) => wins + theirs.filter((other) => mine > other).length, 0) / (ours.length * theirs.length);
 
 // Ayunan `when` ("before" / "after") yang boleh dibandingkan: dinilai dengan cara yang sekarang, dan untuk
-// sisi pemain di rencana ini.
-const comparable = (plan, when) => plan[when].filter((r) => r.lead === plan.lead && r.scoring === SCORING_VERSION);
+// sisi pemain di rencana ini. Uji ulang yang sudah selesai sebelum cara menilainya diperbarui tetap memakai caranya
+// sendiri: hasilnya tidak boleh hilang begitu saja.
+const scoringOf = ({ after, lead }) => [SCORING_VERSION, ...after.map((r) => r.scoring)]
+  .find((scoring) => after.filter((r) => r.lead === lead && r.scoring === scoring).length >= TEST_SWINGS) ?? SCORING_VERSION;
+const comparable = (plan, when) => plan[when].filter((r) => r.lead === plan.lead && r.scoring === scoringOf(plan));
 
 // HASILNYA.
 //   word   : null    = ayunannya belum cukup, perlu `need` lagi
@@ -226,7 +253,7 @@ const comparable = (plan, when) => plan[when].filter((r) => r.lead === plan.lead
 export function verdict(plan) {
   const before = comparable(plan, "before"), after = comparable(plan, "after");
   const need = TEST_SWINGS - after.length;
-  if (need > 0) return { word: null, need };
+  if (need > 0) return before.length ? { word: null, need } : { word: null, need, was: null };
 
   const [old, fresh] = [before, after].map((list) => list.map((r) => r.depth));
   const now = median(fresh);
@@ -303,6 +330,14 @@ export function loadPlan(storage) {
     return cleanPlan(JSON.parse(storage.getItem(KEY)));
   } catch (err) {
     return null; // isinya rusak, atau browser melarang penyimpanan
+  }
+}
+// Rencana di HP ini. Ada browser yang sudah menolak waktu `localStorage` hanya disebut: sebelum loadPlan mulai.
+export function savedPlan() {
+  try {
+    return loadPlan(localStorage);
+  } catch (err) {
+    return null;
   }
 }
 // Penyimpanannya penuh? Hari-harinya lebih penting daripada fotonya: coba sekali lagi tanpa foto.

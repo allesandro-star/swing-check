@@ -5,7 +5,7 @@
 const CHECK_EVERY_MS = 30 * 60 * 1000; // aplikasi yang terus terbuka: cari versi baru paling sering tiap 30 menit
 const QUIET_MS = 10 * 1000;            // selama ini sesudah aplikasi dibuka, memuat ulang belum mengganggu
 
-// Nomor versi yang sedang jalan, dibaca dari alamat file ini sendiri ("offline.js?v=36").
+// Nomor versi yang sedang jalan, dibaca dari alamat file ini sendiri ("offline.js?v=38").
 export const APP_VERSION = new URL(import.meta.url).searchParams.get("v");
 
 // Dibuka dari ikon di layar utama HP (bukan lewat browser)?
@@ -16,7 +16,9 @@ export const isInstalled = () =>
 //   idle()     : true kalau tidak ada yang hilang seandainya halaman dimuat ulang sekarang
 //   offer(use) : dipanggil kalau ada versi baru tapi pengguna sedang sibuk. use() memakainya.
 //   ready()    : dipanggil kalau file aplikasi sudah tersimpan di HP
-export async function startOffline({ idle, offer, ready }) {
+//   first      : unduhan yang didahulukan (sebuah janji). Di kunjungan pertama, simpanannya mengunduh semua file
+//                sekaligus, sekitar 1 MB: dengan sinyal lambat, yang lain lama sekali menunggu di belakangnya
+export async function startOffline({ idle, offer, ready, first }) {
   const workers = navigator.serviceWorker;
   if (!workers) return; // browser lama, atau alamat tanpa https
   // Di komputer pembuatnya (localhost) penjaga ini tidak dipakai: file yang baru diubah harus langsung
@@ -64,6 +66,7 @@ export async function startOffline({ idle, offer, ready }) {
   });
 
   try {
+    await first;
     // updateViaCache "none": sw.js selalu ditanyakan ke internet, bukan ke ingatan browser.
     const registration = await workers.register("sw.js", { updateViaCache: "none" });
     watch(registration.installing);
@@ -94,19 +97,41 @@ export async function startOffline({ idle, offer, ready }) {
 // LAYAR YANG BARU DIUNDUH WAKTU DIBUKA (LATER di app.js). Safari mengingat file yang gagal diambil: import() yang
 // sama lalu selalu gagal, juga sesudah internetnya kembali. Jadi filenya diambil dulu dengan fetch, yang boleh
 // diulang, dan baru dijalankan kalau semuanya sampai.
-const fetched = new Set(); // yang sudah sampai tidak perlu internet lagi
-export async function fetchFiles(names, { get = fetch, patience = 15 * 1000 } = {}) {
-  await Promise.all(names.filter((name) => !fetched.has(name)).map(async (name) => {
-    // Sinyal yang macet tidak pernah menjawab, jadi kita sendiri yang menyerah. (Safari 15 belum mengenal timeout.)
-    const answer = await get(`./${name}.js?v=${APP_VERSION}`, { signal: AbortSignal.timeout?.(patience) });
+const files = new Map(); // nama file → unduhannya, yang masih berjalan atau yang sudah selesai: jangan diminta dua kali
+let arrived = 0;         // banyaknya file yang sudah sampai
+export async function fetchFiles(names, { get = fetch, patience = 30 * 1000 } = {}) {
+  await Promise.all(names.map((name) => {
+    if (!files.has(name)) {
+      files.set(name, fetchFile(name, get, patience).catch((err) => {
+        files.delete(name); // boleh dicoba lagi
+        throw err;
+      }));
+    }
+    return files.get(name);
+  }));
+}
+async function fetchFile(name, get, patience) {
+  // Sinyal yang macet tidak pernah menjawab, jadi kita sendiri yang menyerah: kalau selama `patience` tidak ada satu
+  // file pun yang sampai. Sinyal yang lambat boleh lebih lama.
+  const stop = new AbortController();
+  let seen = arrived, quiet = 0;
+  const watch = setInterval(() => {
+    if (seen !== arrived) [seen, quiet] = [arrived, 0];
+    else if (++quiet >= 10) stop.abort();
+  }, patience / 10);
+  try {
+    const answer = await get(`./${name}.js?v=${APP_VERSION}`, { signal: stop.signal });
     if (!answer.ok) throw new Error(`${name}.js: ${answer.status}`);
+    const text = await answer.text();
+    arrived++;
     // Setiap file menyebut nomor versinya. Lain? Versi baru diunggah selagi halaman ini terbuka, dan dua versi yang
     // tercampur saling mengganggu. Tidak ada? Simpanannya rusak.
-    if (!(await answer.text()).includes(`?v=${APP_VERSION}`)) {
+    if (!text.includes(`?v=${APP_VERSION}`)) {
       throw Object.assign(new Error(`${name}.js: bukan versi ${APP_VERSION}`), { stale: true });
     }
-    fetched.add(name);
-  }));
+  } finally {
+    clearInterval(watch);
+  }
 }
 
 // Buang penjaga yang pernah dipasang lewat ?luring, supaya yang tampil selalu file yang terbaru.

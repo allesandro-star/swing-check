@@ -8,8 +8,8 @@
 // Semua letak di hasilnya ditulis 0 sampai 1 dari lebar dan tinggi video, sama seperti titik tubuh.
 import {
   L_HIP, R_HIP, L_WRIST, R_WRIST, L_SHOULDER, R_SHOULDER, L_KNEE, R_KNEE,
-} from "./util.js?v=36";
-import { mid } from "./measure.js?v=36";
+} from "./util.js?v=38";
+import { mid } from "./measure.js?v=38";
 
 const CORE = [L_SHOULDER, R_SHOULDER, L_HIP, R_HIP, L_KNEE, R_KNEE];
 const BODY = 0.5;       // sebuah piksel dihitung badan mulai dari keyakinan ini

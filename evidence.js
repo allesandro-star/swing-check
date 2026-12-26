@@ -5,10 +5,10 @@
 // latarnya diam di tempat, dan yang terlihat berpindah hanya badan pemainnya.
 // Fotonya hanya ada di memori, sama seperti deretan 8 posisi.
 
-import { playerWindow, poseInWindow } from "./compare-view.js?v=36";
-import { drawGuide } from "./guide-view.js?v=36";
-import { mid } from "./measure.js?v=36";
-import { moveShapes, blendPose, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER } from "./util.js?v=36";
+import { playerWindow, poseInWindow } from "./compare-view.js?v=38";
+import { drawGuide } from "./guide-view.js?v=38";
+import { mid } from "./measure.js?v=38";
+import { moveShapes, blendPose, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER } from "./util.js?v=38";
 
 export const PHOTO_SHAPE = 0.86; // lebar ÷ tinggi
 const PHOTO_WIDTH = 780;         // piksel
@@ -45,45 +45,42 @@ export function windowAt(win, shift, aspect) {
   };
 }
 
-// Potret frame yang sedang tampil di `video`.
-export function takePhoto(video, win, aspect) {
+// Potret frame yang sedang tampil di `video`. (Yang kecil dan banyak: untuk foto yang bergerak, replay.js.)
+export function takePhoto(video, win, aspect, { width = PHOTO_WIDTH, quality = 0.85 } = {}) {
   const canvas = document.createElement("canvas");
-  canvas.width = PHOTO_WIDTH;
-  canvas.height = Math.round(PHOTO_WIDTH / PHOTO_SHAPE);
+  canvas.width = width;
+  canvas.height = Math.round(width / PHOTO_SHAPE);
   const pen = canvas.getContext("2d");
   pen.imageSmoothingQuality = "high";
   pen.fillStyle = "#10271f"; // terlihat hanya kalau jendelanya lebih lebar dari videonya
   pen.fillRect(0, 0, canvas.width, canvas.height);
   const scale = canvas.height / win.height;
   pen.drawImage(video, -win.left * scale, -win.top * scale, aspect * scale, scale);
-  const picture = canvas.toDataURL("image/jpeg", 0.85);
+  const picture = canvas.toDataURL("image/jpeg", quality);
   canvas.width = canvas.height = 0; // Safari baru melepas memorinya kalau ukurannya dinolkan
   return picture;
 }
 
 // Garis bantu (metric.guide) dalam ukuran foto. `from` = geseran kamera di momen garisnya, `to` =
-// geseran di foto yang digambari. `onlyReference` untuk foto Address: hanya pembandingnya yang
-// digambar, dan hanya kalau pembandingnya memang berasal dari Address ("posisi pinggul saat
-// Address"), bukan "garis mendatar" atau "kalau lengannya lurus".
-export function guideOnPhoto(guide, win, aspect, { from = STILL, to = STILL, onlyReference = false } = {}) {
+// geseran di foto yang digambari. `fromAddress` di hasilnya: pembandingnya memang berasal dari Address
+// ("posisi pinggul saat Address"), bukan "garis mendatar" atau "kalau lengannya lurus".
+export function guideOnPhoto(guide, win, aspect, { from = STILL, to = STILL } = {}) {
   const fromAddress = (guide.legend || []).some(([role, text]) => role === "ref" && text.includes("Address"));
-  const shapes = guide.shapes.filter((s) =>
-    !onlyReference || (fromAddress && s.role === "ref" && s.type !== "label"));
   const place = ([x, y]) => [
     ((x - from.x + to.x) * aspect - win.left) / win.width,
     (y - from.y + to.y - win.top) / win.height,
   ];
-  return { ...guide, unit: guide.unit / win.height, shapes: moveShapes(shapes, place, 1 / win.height) };
+  return { ...guide, fromAddress, unit: guide.unit / win.height, shapes: moveShapes(guide.shapes, place, 1 / win.height) };
 }
 
 // Gambar kerangka yang diredupkan dan garis bantunya di kanvas di atas fotonya.
 //   drawSkeleton : dari skeleton.js,  verdict : warna garis yang dinilai ("good", "ok", "bad")
-export function drawEvidence(canvas, { guide, pose, win, aspect, verdict, drawSkeleton, from, to, onlyReference }) {
+export function drawEvidence(canvas, { guide, pose, win, aspect, verdict, drawSkeleton, from, to }) {
   const pen = canvas.getContext("2d");
   pen.clearRect(0, 0, canvas.width, canvas.height);
   if (pose) drawSkeleton(poseInWindow(pose, win, aspect), canvas, { size: Math.min(canvas.width, canvas.height) * 0.8, alpha: 0.45 });
   pen.globalAlpha = 1;
-  drawGuide(pen, guideOnPhoto(guide, win, aspect, { from, to, onlyReference }), canvas.width, canvas.height, verdict);
+  drawGuide(pen, guideOnPhoto(guide, win, aspect, { from, to }), canvas.width, canvas.height, verdict);
 }
 
 // Kerangka di frame yang nomornya boleh pecahan, misalnya 136,57.

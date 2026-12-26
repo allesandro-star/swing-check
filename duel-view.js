@@ -10,21 +10,21 @@
 // Siapa yang mendapat poin dihitung duel.js. Membaca videonya: duel-read.js. Namanya, videonya, dan hasilnya
 // hanya ada di memori; begitu layar ini ditutup, tidak ada yang tersisa.
 import {
-  playDuel, bestOfEach, rollAt, stopsAt, restsAt, thumbRound, addThumbs, nearer, thumbText, THUMB_GOAL, TO_TOP,
-} from "./duel.js?v=36";
-import { readDuelist } from "./duel-read.js?v=36";
-import { filmPart } from "./duel-film.js?v=36";
-import { duelGolfer } from "./duel-golfer.js?v=36";
-import { createThumbs } from "./duel-thumbs.js?v=36";
-import { greenPainter, PLAYER_COLORS } from "./duel-green.js?v=36";
-import { drawResult } from "./duel-picture.js?v=36";
-import { drawSkeleton } from "./skeleton.js?v=36";
-import { drawGuide } from "./guide-view.js?v=36";
-import { PHOTO_SHAPE, guideOnPhoto, shiftAt, windowAt } from "./evidence.js?v=36";
-import { poseInWindow } from "./compare-view.js?v=36";
-import { confetti } from "./fx.js?v=36";
-import { soundIfOn } from "./play-sound.js?v=36";
-import { calmMotion, handOver, make, num, clamp } from "./util.js?v=36";
+  playDuel, bestOfEach, tieWords, rollAt, stopsAt, restsAt, thumbRound, addThumbs, nearer, thumbText, THUMB_GOAL, TO_TOP,
+} from "./duel.js?v=38";
+import { readDuelist } from "./duel-read.js?v=38";
+import { filmPart } from "./duel-film.js?v=38";
+import { duelGolfer } from "./duel-golfer.js?v=38";
+import { createThumbs } from "./duel-thumbs.js?v=38";
+import { greenPainter, PLAYER_COLORS } from "./duel-green.js?v=38";
+import { drawResult } from "./duel-picture.js?v=38";
+import { drawSkeleton } from "./skeleton.js?v=38";
+import { drawGuide } from "./guide-view.js?v=38";
+import { PHOTO_SHAPE, guideOnPhoto, shiftAt, windowAt } from "./evidence.js?v=38";
+import { poseInWindow } from "./compare-view.js?v=38";
+import { confetti } from "./fx.js?v=38";
+import { soundIfOn } from "./play-sound.js?v=38";
+import { calmMotion, handOver, make, num, clamp } from "./util.js?v=38";
 
 // ---- Pengaturan yang bisa kamu ubah (detik) ----
 const OPENING = 1.05;    // sebelum ronde pertama: kedua fotonya beradu
@@ -468,7 +468,7 @@ export function showDuel(root, tools) {
 
   function judge() {
     const { round } = match.plan;
-    const { winner, reach, shown } = round;
+    const { winner, shown } = round;
     match.judged = true;
     since = performance.now();
     sides.forEach((s, side) => {
@@ -482,7 +482,7 @@ export function showDuel(root, tools) {
     lane.flag = winner ?? 2;
     lane.wind = 1;
     verdict.className = `duel-verdict ${winner === null ? "" : `p${winner + 1}`}`;
-    verdict.textContent = winner !== null ? `Poin untuk ${nameOf(winner)}` : reach[0] === 1 ? "Dua-duanya bagus!" : "Beda tipis, sama kuat";
+    verdict.textContent = winner !== null ? `Poin untuk ${nameOf(winner)}` : tieWords(round);
     replay(verdict, "pop");
     const [mine, yours] = shown.values.map((value) => value.replace(" : ", " banding ")); // "3 : 1" dibacakan
     news.textContent = `${title.textContent}. ${shown.title}: ${nameOf(0)} ${mine}, ${nameOf(1)} ${yours}. ${verdict.textContent.replace("!", "")}. Kedudukan ${match.points.join(" banding ")}.`;

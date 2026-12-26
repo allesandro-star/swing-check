@@ -6,9 +6,10 @@ export default async function run(h, fresh) {
   const { median, R_ELBOW, keepUnits, make } = await import("../util.js" + fresh);
   const { findSwingPhases } = await import("../phases.js" + fresh);
   const { scoreSwing, penaltyOf, totalScore } = await import("../score.js" + fresh);
-  const { storyItems, storyStrengths, pageFor, momentVerdicts } = await import("../story.js" + fresh);
+  const { storyItems, storyStrengths, storyCount, pageFor, momentVerdicts, TEMPO } = await import("../story.js" + fresh);
   const { storyCard } = await import("../story-view.js" + fresh);
   const { scoreRow } = await import("../score-view.js" + fresh);
+  const { DRILL_NAMES, getDrill } = await import("../drills.js" + fresh);
   const { confetti } = await import("../fx.js" + fresh);
   const { readSessions, sessionFocus } = await import("../history.js" + fresh);
 
@@ -24,12 +25,12 @@ export default async function run(h, fresh) {
     label, detected: { angle: "samping" }, phases: { address: 0, top: 10, impact: 20, finish: 30 },
     score: { metrics, total: totalScore(metrics), lead: "kiri" },
   });
-  // Kartu hasil untuk beberapa video, di dalam sebuah elemen yang tidak ditampilkan.
+  // Kartu hasil untuk beberapa video, di dalam sebuah elemen yang tidak ditampilkan. `watched` = yang dilihat di videonya.
   const cardFor = (videos) => {
-    const root = document.createElement("div");
-    const card = storyCard(root, { onWatch() {}, practiceButton: () => "" });
+    const root = document.createElement("div"), watched = [];
+    const card = storyCard(root, { onWatch: (entry, m) => watched.push(m.name), practiceButton: () => "" });
     card.show(storyItems(videos), storyStrengths(videos));
-    return { card, name: () => root.querySelector(".story-name").textContent, find: (part) => root.querySelector(part) };
+    return { card, watched, name: () => root.querySelector(".story-name").textContent, find: (part) => root.querySelector(part) };
   };
   // Satu baris di daftar "Semua penilaian", dengan halaman kartunya dicari seperti di result-view.js.
   const rowFor = (videos, m) => {
@@ -61,7 +62,7 @@ export default async function run(h, fresh) {
     return { alone: rated(scene), joined: rated([...scene, ...stopped.slice(cut + 1).map(narrow)]) };
   };
   // Lebar yang tampak = cos 45°. Nilainya habis di 0,85 dan 100 di 0,3.
-  const HALFWAY = `masih menghadap kamera, ${Math.round(((0.85 - Math.cos(Math.PI / 4)) / 0.55) * 100)}`;
+  const HALFWAY = `masih setengah menghadap kamera, ${Math.round(((0.85 - Math.cos(Math.PI / 4)) / 0.55) * 100)}`;
 
   test("Putaran sampai Finish: orang di adegan berikutnya tidak ikut dilihat", () => {
     // Setengah detik (15 frame) sesudah Finish harus terekam. Sebelum itu badannya mungkin masih berputar,
@@ -158,6 +159,8 @@ export default async function run(h, fresh) {
     expectEqual("hanya perkiraan", ideal(97, { experimental: true }), "15°–35°");
     // Tempo 4,2 : 1 bernilai 100, padahal idealnya 2,5–4 : 1: ketelitiannya terbatas.
     expectEqual("di luar batasnya, tetapi nilainya penuh", ideal(100, { nearly: true }), "15°–35°, meleset sedikit masih wajar");
+    // 35,3° tertulis "35°": di layar tidak ada yang meleset, jadi kalimat itu hanya membingungkan.
+    expectEqual("angkanya tepat di batasnya", ideal(98, { value: "35°" }), "15°–35°");
   });
 
   test("Semua penilaian: perkiraan yang tampak meleset menyebut sarannya, karena kartunya tidak ada", () => {
@@ -237,6 +240,7 @@ export default async function run(h, fresh) {
     expectEqual("100 dan 100", names(video("Video 1", ...list(100)), video("Video 2", ...list(100))), "Lutut,Kepala");
     // Rata-ratanya 92 dan tidak ada potongannya, tetapi di Video 2 masih "hampir".
     expectEqual("100 dan 83", names(video("Video 1", ...list(100)), video("Video 2", ...list(83))), "Lutut");
+    expectEqual("yang dihitung", storyCount([video("Video 1", ...list(100)), video("Video 2", ...list(83))]), 2);
   });
 
   test("Yang sudah bagus: tidak memuji hal yang sedang dilatih dengan nama lain", () => {
@@ -251,7 +255,7 @@ export default async function run(h, fresh) {
     const bySide = rated(poses, "samping"), byFront = rated(frontFigure(swingPath(), { lift: 0.1 }), "depan");
     const praise = (...videos) => storyStrengths(videos).map(({ metric: m }) => m.title).filter((t) => t.startsWith("Kepala tenang"));
     expectEqual("hanya dari samping", praise(bySide).join(), "Kepala tenang saat Impact");
-    expectEqual("kartunya", storyItems([bySide, byFront])[0].metric.title, "Kepala naik saat Impact");
+    expectEqual("kartunya", storyItems([bySide, byFront]).some(({ metric: m }) => m.title === "Kepala naik saat Impact"), true);
     expectEqual("dari dua sudut", praise(bySide, byFront).join(), "");
     // "Kepala tenang" juga tidak benar kalau dari depan kepalanya maju ke target, atau bergeser saat Top. Dari
     // samping gerakan itu tidak terlihat, karena arahnya tepat menjauhi atau mendekati kamera.
@@ -272,6 +276,22 @@ export default async function run(h, fresh) {
     expectEqual("pinggulnya diam", names.map(({ metric: m }) => m.name).join(), "Pinggul");
   });
 
+  test("Yang sudah bagus: pinggul dan panjang ayunan tidak dipuji kalau ukuran di sebelahnya membantahnya", () => {
+    // `name` ukuran yang bagus, `fault` kesalahannya, dan: tetap dipuji? Yang dibantah ukurannya setengah pun batal.
+    for (const [name, fault, praised] of [
+      ["Pinggul tidak bergeser ke belakang saat backswing", "pinggul-ke-target", false], // tidak sway, karena maju
+      ["Pinggul tidak maju ke target saat naik", "sway", false],
+      ["Panjang ayunan naik", "overswing", false], // tangannya sampai di sana karena lengannya menekuk
+      ["Panjang ayunan naik", "lengan-menekuk", true], // di Top sudah lurus lagi
+      // Di skornya ini satu kesalahan (SAME_FAULT di score.js), tetapi yang dipuji hal yang lain.
+      ["Lengan depan lurus saat Top", "naik-terlalu-jauh", true], ["Lengan depan lurus saat Takeaway", "naik-terlalu-jauh", true],
+      ["Dada berputar cukup saat naik", "naik-terlalu-pendek", true],
+    ]) {
+      const strengths = storyStrengths([video("Depan", metric(name, 100), metric("Kekurangan", 40, { fault, weight: 0.5 }))]);
+      expectEqual(`"${name}" bersama ${fault}`, strengths.length === 1, praised);
+    }
+  });
+
   test("Yang sudah bagus: bungkuk tidak dipuji kalau dari depan badannya berdiri", () => {
     // Dari depan bungkuk tidak terlihat, jadi badan yang berdiri dibaca dari kepala yang naik. Dulu masalah
     // utamanya "Badan ikut berdiri saat Top", dan halaman terakhirnya memuji "Bungkuk terjaga sampai Top".
@@ -279,11 +299,26 @@ export default async function run(h, fresh) {
     const side = rated(sideFigure(swingPath()), "samping");
     const praise = (move) => storyStrengths([side, ...(move ? [rated(frontFigure(swingPath(), move), "depan")] : [])])
       .map(({ metric: m }) => m.title).filter((title) => title.startsWith("Bungkuk terjaga")).join();
-    const both = "Bungkuk terjaga sampai Top,Bungkuk terjaga saat Impact";
+    const both = "Bungkuk terjaga saat Impact,Bungkuk terjaga sampai Top";
     expectEqual("hanya dari samping", praise(), both);
     expectEqual("dari depan juga bagus", praise({}), both);
     expectEqual("dari depan badannya berdiri saat Top", praise({ stand: 0.16 }), "Bungkuk terjaga saat Impact");
     expectEqual("dari depan kepalanya naik saat Impact", praise({ lift: 0.1 }), "Bungkuk terjaga sampai Top");
+  });
+
+  test("Yang sudah bagus: \"14 dari 23 hal\" menghitung semua yang ada di daftar \"Semua penilaian\"", () => {
+    // Juga yang pujiannya dibantah: ia tidak dipuji di kartunya, tetapi ada di daftarnya. Dulu ia tidak dihitung, dan
+    // satu video menulis "13 dari 20 hal" di atas daftar yang bertuliskan "22 hal".
+    const rated = (poses, angle) => ({ label: angle, score: scoreSwing(poses, findSwingPhases(poses), { angle }, 1) });
+    const side = rated(sideFigure(swingPath()), "samping");
+    for (const [name, move] of [["badannya berdiri saat Top", { stand: 0.16 }], ["kepalanya naik saat Impact", { lift: 0.1 }]]) {
+      const videos = [side, rated(frontFigure(swingPath(), move), "depan")];
+      const told = storyStrengths(videos).length + storyItems(videos).flatMap(({ parts }) => parts).length;
+      const judged = new Set(videos.flatMap(({ score }) => score.metrics.filter((m) => !m.experimental).map((m) => m.name))).size;
+      expectEqual(`${name}: ada yang dibantah`, judged > told, true);
+      expectEqual(`${name}: yang dihitung`, storyCount(videos), judged);
+    }
+    expectEqual("satu sudut: semua penilaiannya", storyCount([side]), side.score.metrics.filter((m) => !m.experimental).length);
   });
 
   test("Kenapa: penyebab yang dibantah video dari sudut lain tidak disebut", () => {
@@ -320,6 +355,20 @@ export default async function run(h, fresh) {
       "Badan makin bungkuk saat memukul, jadi kepala ikut turun ke arah bola.");
   });
 
+  test("Kenapa: penyebab yang menumpang di kartu lain tetap ditunjuk, dan membuka garisnya di video", () => {
+    // Beberapa kesalahan berbagi satu kartu (SAME_FAULT di score.js), dengan nama yang terjelek. Penyebab yang tidak
+    // punya kartu sendiri dulu tidak ditunjuk, padahal terlihat: dada yang kurang berputar di ayunan yang terlalu pendek.
+    const flat = metric("Bahu", 20, { fault: "bahu-rata" }), up = metric("Tinggi kepala", 60, { fault: "kepala-naik" });
+    const opened = (...metrics) => {
+      const { watched, name, find } = cardFor([video("Video 1", flat, ...metrics)]);
+      find('[data-tab="kenapa"]').click();
+      find(".reason-link").click();
+      return watched.length ? `garis: ${watched.join()}` : `kartu: ${name()}`;
+    };
+    expectEqual("menumpang di kartu lain", opened(up, metric("Kepala", 40, { fault: "kepala-bergerak" })), "garis: Tinggi kepala");
+    expectEqual("punya kartu sendiri", opened(up), "kartu: Tinggi kepala");
+  });
+
   test("Riwayat: sesi dari versi lama menyebut early extension sekali saja di \"Perlu dilatih\"", () => {
     // Begini versi 35 menyimpannya: dua ukuran dengan nama kesalahan yang sama di `short`.
     const old = (name, short, score) => ({ name, short, score, weight: 0.5 });
@@ -335,8 +384,8 @@ export default async function run(h, fresh) {
     expectEqual("fokus latihan", sessionFocus(readSessions(text)[0]).join(", "), "Early extension, Over the top");
   });
 
-  // Safari baru melepas memori sebuah kanvas kalau ukurannya dinolkan. Dulu setiap ketukan pada tab
-  // meninggalkan 5,6 MB, dan setiap perayaan 4 MB, sampai halamannya ditutup.
+  // Safari baru melepas memori sebuah kanvas kalau ukurannya dinolkan. Tanpa itu setiap ketukan pada tab
+  // meninggalkan 2,8 MB, dan setiap perayaan 4 MB, sampai halamannya ditutup.
   test("Layar hasil: kanvas yang diganti atau dibuang dilepas dari memori", () => {
     const photo = "data:image/gif;base64,R0lGODlhAQABAAAAACw=", guide = { at: 10, unit: 0.1, shapes: [] };
     const entry = {
@@ -352,10 +401,10 @@ export default async function run(h, fresh) {
       return `${before} menjadi ${filled()}`;
     };
     card.show(storyItems([entry]), []);
-    expectEqual("pindah tab", after(() => root.querySelector("[data-tab=kenapa]").click()), "2 menjadi 0");
+    expectEqual("pindah tab", after(() => root.querySelector("[data-tab=kenapa]").click()), "1 menjadi 0");
     root.querySelector("[data-tab=bukti]").click();
-    expectEqual("halaman berikutnya", after(() => root.querySelector(".story-next").click()), "2 menjadi 0");
-    expectEqual("kartunya ditutup", after(card.hide), "2 menjadi 0");
+    expectEqual("halaman berikutnya", after(() => root.querySelector(".story-next").click()), "1 menjadi 0");
+    expectEqual("kartunya ditutup", after(card.hide), "1 menjadi 0");
 
     // Kertas warna-warni: gambar terakhirnya langsung diminta, tiga detik sesudah mulai.
     if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden) return "tanpa kertas warna-warni";
@@ -376,7 +425,7 @@ export default async function run(h, fresh) {
     const at = (frame, phase) => ({ guide: { at: frame, shapes: [] }, phase });
     const tile = (m, frames = positions) => momentVerdicts([m], frames).findIndex(Boolean);
     expectEqual("Finish", tile(metric("Finish ditahan", 20, at(108, "finish"))), 7);
-    expectEqual("lengan sesudah Impact", tile(metric("Lengan", 20, at(104, "impact"))), 6);
+    expectEqual("lengan sesudah Impact", tile(metric("Lengan", 20, { ...at(104, "impact"), when: "sesudah Impact" })), 6);
     expectEqual("Finish tidak terekam", tile(metric("Finish ditahan", 20, at(108, "finish")), [...positions.slice(0, 7), null]), 6);
   });
 
@@ -395,14 +444,14 @@ export default async function run(h, fresh) {
     const inside = frame.contentWindow;
     Object.defineProperty(inside, "localStorage", { value: storage });
     Object.defineProperty(inside.navigator, "storage", { value: null });
-    const { resultScreen } = await inside.eval(`import("${new URL("../result-view.js", import.meta.url)}${fresh}")`);
-    return { frame, find: (selector) => frame.contentDocument.querySelector(selector), resultScreen };
+    const { resultScreen, kindLine, endWords } = await inside.eval(`import("${new URL("../result-view.js", import.meta.url)}${fresh}")`);
+    return { frame, find: (selector) => frame.contentDocument.querySelector(selector), resultScreen, kindLine, endWords };
   }
 
   const { makeSession, recordSession, deleteSession, loadHistory } = await import("../history.js" + fresh);
   const data = {};
   const storage = { getItem: (key) => data[key] ?? null, setItem: (key, value) => { data[key] = value; } };
-  const { frame, find, resultScreen } = await screenWith(storage);
+  const { frame, find, resultScreen, kindLine, endWords } = await screenWith(storage);
   test("Layar hasil: \"Kemajuanmu\" mengikuti Riwayat, juga sesudah sebuah sesi dihapus di sana", () => {
     const swing = (size, score) => {
       const entry = video("Video 1", ...["A", "B", "C", "D", "E", "F"].map((name) => metric(name, score)));
@@ -493,18 +542,19 @@ export default async function run(h, fresh) {
       return `${ring < Math.min(...videos.map((v) => v.score.total)) ? "lebih rendah" : "tidak lebih rendah"}: ${box.hidden ? "-" : box.textContent}`;
     };
     expectEqual("dua kesalahan yang berbeda", note(head, hip),
-      "lebih rendah: Skor ini menghitung kesalahan dari semua video, jadi lebih rendah daripada skor setiap video.");
+      "lebih rendah: Skor ini menghitung kesalahan dari semua swing, jadi lebih rendah daripada skor setiap swing.");
     expectEqual("kesalahan yang sama", note(head, mixed("Video 2", metric("Kepala", 10))), "tidak lebih rendah: -");
     expectEqual("satu video", note(head), "tidak lebih rendah: -");
     screen.hide();
   });
 
-  test("Layar hasil: \"1 latihan untukmu\" di sebelah skornya, dan nomor di kartunya menghitung hal yang sama", () => {
+  test("Layar hasil: di sebelah skornya berapa hal yang sudah bagus, dan kartunya menghitung yang belum", () => {
     // Dulu: satu latihan di atas kartu yang bertuliskan "1 dari 2". Yang kedua tinggal dipoles.
     const screen = plainScreen();
     const said = (...faults) => {
+      for (const key in data) delete data[key]; // tanpa sesi sebelumnya
       screen.showTotal([mixed("Video 1", ...faults)], false);
-      const pages = [find("#summary small").textContent.split("\u00a0· ")[1].replace("\u00a0", " ")];
+      const pages = [find("#summary small").textContent];
       for (let k = 0; k < faults.length; k++) {
         pages.push([...find("#story .story-line").children].map((part) => part.textContent).join(" "));
         find("#story .story-next").click();
@@ -512,13 +562,111 @@ export default async function run(h, fresh) {
       return pages.join(" | ");
     };
     expectEqual("dua-duanya perlu dilatih", said(metric("Kepala", 10), metric("Pinggul", 20)),
-      "2 latihan untukmu | Latih ini dulu 1 dari 2 | Sesudah itu 2 dari 2");
+      "6 dari 8 hal sudah bagus | Latih ini dulu 1 dari 2 | Sesudah itu 2 dari 2");
     expectEqual("yang kedua hampir bagus", said(metric("Kepala", 10), metric("Pinggul", 75)),
-      "1 latihan untukmu | Latih ini dulu | Tinggal dipoles");
+      "6 dari 8 hal sudah bagus | Latih ini dulu | Tinggal dipoles");
     expectEqual("dua-duanya hampir bagus", said(metric("Kepala", 75), metric("Pinggul", 75)),
-      "2 tinggal dipoles | Tinggal dipoles 1 dari 2 | Tinggal dipoles 2 dari 2");
-    expectEqual("tidak ada", said(), "semuanya bagus");
+      "6 dari 8 hal sudah bagus | Tinggal dipoles 1 dari 2 | Tinggal dipoles 2 dari 2");
+    expectEqual("tidak ada", said(), "Semua 6 hal sudah bagus");
     screen.hide();
+  });
+
+  test("Layar hasil: di atas nilai contohnya tertulis bahwa itu contoh, dan siapa pegolfnya", () => {
+    const screen = plainScreen(), badge = () => find("#summary .summary-badge")?.textContent ?? "-";
+    for (const key in data) delete data[key]; // tanpa sesi sebelumnya
+    screen.showTotal([{ ...mixed("Contoh"), sample: "Contoh: pegolf kidal" }], false);
+    expectEqual("contohnya", `${badge()}, ${loadHistory(storage).length} sesi`, "Contoh: pegolf kidal, 0 sesi");
+    screen.showTotal([mixed("Video 1")], false);
+    expectEqual("swing sendiri", `${badge()}, ${loadHistory(storage).length} sesi`, "-, 1 sesi");
+    screen.hide();
+  });
+
+  test("Layar hasil: titik-titik di cincinnya sampai skor yang dijanjikan kartu yang terbuka", () => {
+    const screen = plainScreen();
+    const swing = { ...mixed("Video 1", metric("Kepala", 10), metric("Pinggul", 20, { phase: "impact" })), poses: [], drawn: [] };
+    // Titik yang terakhir = skor "kalau beres"; tanpa titik = tidak ada yang dijanjikan.
+    const dots = () => [...find("#summary .ring-goal").children];
+    const last = () => (dots().length ? Math.round(dots().at(-1).style.getPropertyValue("--at")) : "-");
+    const told = () => find("#story .story-when b")?.textContent;
+    const news = screen.showTotal([swing], true);
+    expectEqual("halamannya belum terlihat", last(), "-");
+    screen.arrive();
+    const first = last();
+    expectEqual("kartu pertama", String(first), told());
+    expectEqual("mulai sesudah skornya", Number(dots()[0].style.getPropertyValue("--at")) > news.total, true);
+    find("#story .story-bars button:nth-child(2)").click();
+    expectEqual("kartu kedua", String(last()), told());
+    if (last() === first) throw new Error("kedua janjinya sama: tes ini tidak menguji apa-apa");
+    find("#story .story-bars button:nth-child(3)").click();
+    expectEqual("yang sudah bagus", last(), "-");
+    screen.showTotal([{ ...swing, clip: { code: "kepala-terpotong", stop: false } }], false);
+    expectEqual("videonya kurang baik", last(), "-");
+    screen.hide();
+  });
+
+  test("Layar hasil: yang tidak bisa dinilai direkam lagi, atau diganti dengan video lain", () => {
+    const screen = resultScreen({ onWatch() {}, onHistory() {}, isLefty: () => false, practice: { storyButton: () => "", receive: () => null } });
+    const buttons = (entry) => {
+      screen.showTotal([entry], false);
+      return ["#clip-record", "#clip-again"].filter((id) => !find(id).hidden).map((id) => find(id).textContent.trim()).join();
+    };
+    const unread = { ...video("Video 1"), state: "selesai", score: null, clip: { code: "samping-terpotong", stop: true } };
+    expectEqual("dari galeri", buttons(unread), "Pilih video lain");
+    expectEqual("direkam di sini", buttons({ ...unread, recorded: true }), "Rekam lagi");
+    screen.hide();
+  });
+
+  test("Layar hasil: tombol-tombol di penutupnya, dengan dan tanpa merekam", () => {
+    const own = { sample: false, judged: true, read: true, add: "Tambah" }, sample = { ...own, sample: true };
+    const said = (state, canRecord) => {
+      const { title, record, gallery, add } = endWords({ ...state, canRecord });
+      return `${title}: ${[record, gallery, add].map((text) => text || "-").join(" | ")}`;
+    };
+    expectEqual("dinilai", said(own, true), "Swing berikutnya: Rekam lagi | - | Tambah");
+    expectEqual("dinilai, tidak bisa merekam", said(own, false), "Swing berikutnya: - | Pilih video lain | Tambah");
+    expectEqual("sudah tiga video", said({ ...own, add: "" }, true), "Swing berikutnya: Rekam lagi | - | -");
+    expectEqual("contoh", said(sample, true), "Sekarang swing-mu: Rekam swing | Dari galeri | -");
+    expectEqual("contoh, tidak bisa merekam", said(sample, false), "Sekarang swing-mu: - | Pilih video swing | -");
+    // Kartunya sendiri sudah berkata "Pilih video lain", kecuali kalau videonya tidak bisa dibaca sama sekali.
+    expectEqual("tidak bisa dinilai", said({ ...own, judged: false }, true), "Swing berikutnya: Rekam swing | - | -");
+    expectEqual("tidak bisa dinilai atau merekam", said({ ...own, judged: false }, false), "Swing berikutnya: - | - | -");
+    expectEqual("gagal", said({ ...own, judged: false, read: false }, true), "Swing berikutnya: Rekam swing | Pilih video lain | -");
+  });
+
+  test("Kartu hasil: hanya tombol ke latihan yang pertama yang menempel di bawah layar", () => {
+    const [drill] = DRILL_NAMES;
+    const { find } = cardFor([video("Video 1", metric("Bahu", 0, { drill }), metric("Lutut", 20, { drill, phase: "impact" }), metric("Kepala", 95))]);
+    const state = () => [Boolean(find(".story-dock .story-next")), find(".story-next b").textContent].join();
+    const name = getDrill(drill, "kiri").title;
+    expectEqual("di videomu", state(), `true,${name}`);
+    find('[data-tab="kenapa"]').click();
+    expectEqual("kenapa", state(), `true,${name}`);
+    find('[data-tab="latihan"]').click();
+    expectEqual("latihannya sendiri", state(), "false,Lutut");
+    find(".story-next").click();
+    expectEqual("kartu kedua", state(), "false,Yang sudah bagus");
+  });
+
+  test("Layar hasil: \"Naik 12 sejak 21 Des\" hanya kalau memang nyata, dan dari sudut yang sama", () => {
+    const names = ["A", "B", "C", "D", "E", "F"];
+    const swing = (size, score, label = "Samping kanan") => ({
+      ...video("Video 1", ...names.map((name) => metric(name, score))), size, duration: 5, detected: { angle: "samping", label },
+    });
+    const after = (...before) => {
+      const sessions = before.map(([entry, date]) => makeSession([entry], entry.score.total, date)), now = swing(99, 82);
+      const session = makeSession([now], now.score.total, new Date(2026, 11, 24, 15));
+      return kindLine([now], { sessions: [...sessions, session], session });
+    };
+    const day = (n, hour = 9) => new Date(2026, 11, n, hour), rise = swing(99, 82).score.total - swing(1, 60).score.total;
+    if (rise < 9) throw new Error("bedanya terlalu kecil: tes ini tidak menguji apa-apa");
+    expectEqual("belum ada sesi lain", after(), "Mulai dari satu hal dulu");
+    expectEqual("naik", after([swing(1, 60), day(21)]), `Naik ${rise} sejak 21 Des`);
+    expectEqual("tadi pagi", after([swing(1, 60), day(24)]), `Naik ${rise} sejak tadi`);
+    expectEqual("yang terakhir yang dibandingkan", after([swing(1, 60), day(20)], [swing(2, 82), day(21)]), "Mulai dari satu hal dulu");
+    expectEqual("turun: tidak diratapi", after([swing(1, 100), day(21)]), "Mulai dari satu hal dulu");
+    expectEqual("sudut lain", after([swing(1, 60, "Depan"), day(21)]), "Mulai dari satu hal dulu");
+    expectEqual("contoh hasil", kindLine([swing(1, 95)], null), "Semua 6 hal sudah bagus");
+    expectEqual("sebagian", kindLine([video("Video 1", metric("A", 95), metric("B", 40))], null), "1 dari 2 hal sudah bagus");
   });
 
   test("Semua penilaian: \"Latih ini dulu\" di kartunya juga yang pertama di daftarnya", () => {
@@ -537,21 +685,70 @@ export default async function run(h, fresh) {
     expectEqual("daftarnya", rows.join(", "), "Saat Top, Saat Impact, Bagus");
   });
 
+  test("Semua penilaian: yang sudah bagus dilipat menjadi satu baris, sesudah semua yang belum", () => {
+    const screen = resultScreen({ onWatch() {}, onHistory() {}, isLefty: () => false,
+      practice: { storyButton: () => "", receive: () => null } });
+    // Baris-barisnya. Yang di dalam lipatan ditulis di dalam kurung.
+    const rows = (...metrics) => {
+      const swing = { ...video("Video 1", ...metrics), size: 11, duration: 5, detected: { angle: "depan", label: "Depan" } };
+      swing.score.notes = [];
+      screen.showTotal([swing], false);
+      screen.showVideo(swing, false);
+      const names = (box) => [...box.children].map((row) => {
+        const inside = row.querySelector(".score-list"), name = row.querySelector(".metric-name").textContent;
+        return inside ? `${name} (${names(inside)})` : name;
+      }).join(", ");
+      return names(find("#score-list"));
+    };
+    const good = (count) => Array.from({ length: count }, (_, k) => metric(`Bagus ${k + 1}`, 100));
+    expectEqual("lima yang bagus", rows(...good(5), metric("Kepala", 20), metric("Lutut", 75)),
+      "Kepala, Lutut, Yang sudah bagus (Bagus 1, Bagus 2, Bagus 3, Bagus 4, Bagus 5)");
+    expectEqual("yang masih percobaan tidak ikut dilipat", rows(...good(5), metric("Kepala", 20), metric("Jalur", 100, { experimental: true })),
+      "Kepala, Yang sudah bagus (Bagus 1, Bagus 2, Bagus 3, Bagus 4, Bagus 5), Jalur");
+    expectEqual("sedikit: tidak dilipat", rows(...good(4), metric("Kepala", 20)), "Kepala, Bagus 1, Bagus 2, Bagus 3, Bagus 4");
+    expectEqual("semuanya bagus: tidak dilipat", rows(...good(6)), "Bagus 1, Bagus 2, Bagus 3, Bagus 4, Bagus 5, Bagus 6");
+    screen.hide();
+  });
+
+  test("Yang sudah bagus: yang paling membanggakan dulu, dan daftar yang panjang dilipat", () => {
+    const list = (count) => [metric("Kepala", 20), ...Array.from({ length: count }, (_, k) => metric(`Hal ${k + 1}`, 100))];
+    const last = (...metrics) => {
+      const { find: part } = cardFor([video("Video 1", ...metrics)]);
+      part(".story-bars button:last-child").click();
+      return { name: part(".story-name").textContent, more: part(".story-good .more"), rows: () => [...part(".story-good").querySelectorAll("button")].map((b) => b.textContent).join(", ") };
+    };
+    const few = last(...list(8)), many = last(...list(9));
+    expectEqual("delapan", `${few.name}: ${few.rows()}`, "8 hal sudah bagus: Hal 1, Hal 2, Hal 3, Hal 4, Hal 5, Hal 6, Hal 7, Hal 8");
+    expectEqual("sembilan", `${many.name}: ${many.rows()}`, "9 hal sudah bagus: Hal 1, Hal 2, Hal 3, Hal 4, Hal 5, Hal 6, 3 lainnya");
+    many.more.click();
+    expectEqual("sesudah diketuk", many.rows(), "Hal 1, Hal 2, Hal 3, Hal 4, Hal 5, Hal 6, Hal 7, Hal 8, Hal 9");
+    expectEqual("urutannya", last(...list(1), metric("Badan berputar penuh sampai Finish", 90), metric(TEMPO, 90)).rows(),
+      `${TEMPO}, Badan berputar penuh sampai Finish, Hal 1`);
+  });
+
   test("Layar hasil: kertas warna-warninya tidak jatuh di atas halaman \"Uji ulang\"", () => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden) return "tanpa kertas warna-warni";
     const good = { ...video("Video 1", ...["A", "B", "C", "D", "E", "F"].map((name) => metric(name, 95))),
-      size: 9, duration: 5, detected: { angle: "samping", label: "Samping kanan" } };
-    const papers = (page) => {
-      resultScreen({ onWatch() {}, onHistory() {}, isLefty: () => false,
-        practice: { storyButton: () => "", receive: () => page } }).showTotal([good], true);
+      size: 9, duration: 5, detected: { angle: "samping", label: "Samping kanan" }, poses: [], drawn: [] };
+    const seen = () => {
       const found = frame.contentDocument.querySelectorAll(".confetti");
       found.forEach((canvas) => canvas.remove());
       return found.length;
     };
-    expectEqual("hasil yang bagus", papers(null), 1);
-    const content = document.createElement("div");
-    expectEqual("uji ulangnya belum selesai",
-      papers({ state: "ok", title: "Belum bisa diuji", eyebrow: "Uji ulang", content, refresh() {} }), 0);
+    // Kertasnya sebelum halamannya terlihat, lalu sesudahnya: tanpa dan dengan adegan "skornya muncul".
+    const papers = (page) => {
+      const screen = resultScreen({ onWatch() {}, onHistory() {}, isLefty: () => false, practice: { storyButton: () => "", receive: () => page } });
+      const news = screen.showTotal([good], true), counts = [seen()];
+      for (const told of [news, null]) {
+        screen.arrive(told);
+        counts.push(seen());
+      }
+      return `${news.cheer}: ${counts}`;
+    };
+    expectEqual("hasil yang bagus", papers(null), "true: 0,1,0");
+    const test = { state: "ok", title: "Belum bisa diuji", eyebrow: "Uji ulang", content: document.createElement("div"), refresh() {} };
+    expectEqual("uji ulangnya belum selesai", papers(test), "false: 0,0,0");
+    expectEqual("uji ulangnya berhasil: sekali, begitu halamannya terlihat", papers({ ...test, cheer: true }), "false: 0,1,0");
   });
   frame.remove();
 
@@ -619,13 +816,44 @@ export default async function run(h, fresh) {
     expectEqual("satu kesalahan", line(0, 95), "Latih ini dulu");
   });
 
+  test("Kartu hasil: angkanya satu baris di atas fotonya, kalimat lengkapnya di bawahnya", () => {
+    const show = (value, short, ideal) => {
+      const guide = { at: 0, shapes: [{ type: "label", text: short }] };
+      const { find } = cardFor([video("Video 1", metric("Kepala", 0, { value, ideal, guide, explain: "Kepala yang tenang." }))]);
+      return `${find(".story-numbers").textContent} | ${find(".story-what").textContent}`.replaceAll("\u00a0", " ").replaceAll("\u2060", "");
+    };
+    expectEqual("nilainya bercerita lebih banyak", show("kepala naik kira-kira 6 cm", "naik 6 cm", "hampir tidak naik (paling banyak 2 cm)"),
+      "naik 6 cm · ideal paling banyak 2 cm | Kepala naik kira-kira 6 cm. Kepala yang tenang.");
+    expectEqual("arahnya sudah disebut judulnya", show("turun kira-kira 10 cm lebih ke luar", "10 cm ke luar", "paling banyak 4 cm lebih ke luar"),
+      "10 cm ke luar · ideal paling banyak 4 cm | Turun kira-kira 10 cm lebih ke luar. Kepala yang tenang.");
+    expectEqual("nilainya sama saja", show("miring 19°", "19°", "27°–46°"), "19° · ideal 27°–46° | Kepala yang tenang.");
+    expectEqual("keterangan di dalam kurung tidak ikut", show("120°", "120°", "140° atau lebih (180° = lurus)"), "120° · ideal 140° atau lebih | Kepala yang tenang.");
+  });
+
+  test("Kartu hasil: kesalahan lain yang ikut dihitung di halaman itu disebut namanya", () => {
+    // Pinggul yang meluncur dan yang kurang membuka satu halaman, dan poin "kalau beres" menghitung keduanya.
+    const also = (slide) => {
+      const list = [metric("Pinggul membuka", 10, { fault: "pinggul-tertutup" }), metric("Pinggul meluncur", slide, { fault: "pinggul-geser", value: "14 cm" })];
+      const { find } = cardFor([video("Video 1", ...list)]);
+      return [...find(".story-panel").querySelectorAll(".story-what")].map((p) => p.textContent.replaceAll("\u00a0", " ")).filter((text) => text.startsWith("Juga")).join();
+    };
+    expectEqual("juga perlu dilatih", also(40), "Juga: Pinggul meluncur, 14 cm.");
+    expectEqual("sudah bagus", also(95), "");
+  });
+
+  test("Daftar penilaian: poin untuk satu kesalahan ditulis sekali, di ukurannya yang terparah", () => {
+    // Di Video 4 "Lengan menekuk saat Top" (nilai 77) juga menjanjikan 7 poin, padahal hampir semuanya dari ayunan yang terlalu jauh.
+    const far = metric("Panjang ayunan naik", 40, { fault: "naik-terlalu-jauh" }), bent = metric("Lengan", 70, { fault: "lengan-menekuk", weight: 0.5 });
+    const videos = [video("Video 1", bent, far)], rows = [far, bent].map((m) => rowFor(videos, m));
+    expectEqual("nilainya", rows.map(({ facts }) => facts.Nilai).join(" | "), `40, kalau beres skormu naik ${storyItems(videos)[0].points} poin | 70`);
+    expectEqual("keduanya punya cara memperbaikinya", rows.every(({ button }) => button), true);
+  });
+
   test("Kartu hasil: angka dan satuannya tidak terpisah di ujung baris", () => {
     const head = metric("Kepala", 0, { value: "naik kira-kira 6 cm", ideal: "di bawah 2 cm, dalam 0,2 detik" });
     const { find } = cardFor([video("Video 1", head)]);
-    const [now, goal] = [...find(".story-numbers").querySelectorAll("dd")].map((dd) => dd.textContent);
-    expectEqual("Kamu", now, "naik kira-\u2060kira 6\u00a0cm");
-    expectEqual("sasarannya", goal, "di bawah 2\u00a0cm, dalam 0,2\u00a0detik");
-    const row = scoreRow(head, { points: 12 }, { onSee() {}, onStory() {} });
+    expectEqual("di kartunya", find(".story-numbers").textContent, "naik kira-\u2060kira 6\u00a0cm\u00a0· ideal di bawah 2\u00a0cm, dalam 0,2\u00a0detik");
+    const row = scoreRow(head, { metric: head, points: 12 }, { onSee() {}, onStory() {} });
     expectEqual("di daftar", [...row.querySelectorAll("dd")].map((dd) => dd.textContent).join(" | "),
       "naik kira-\u2060kira 6\u00a0cm | di bawah 2\u00a0cm, dalam 0,2\u00a0detik | 0, kalau beres skormu naik 12\u00a0poin");
     expectEqual("titik pemisahnya", keepUnits("naik 6 cm · ideal 2 cm"), "naik 6\u00a0cm\u00a0· ideal 2\u00a0cm");

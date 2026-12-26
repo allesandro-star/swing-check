@@ -1,37 +1,42 @@
 // VIDEONYA SENDIRI, dibuka sekali lagi untuk kartu swing: diambil fotonya, dicari bolanya, dan diputar pelan
 // selama cahayanya bergerak. Pemutar di layar hasil tidak dipakai untuk ini: video yang baru saja berjalan
 // kadang masih menampilkan gambar yang lama sesudah disuruh melompat (lihat landing.js).
-import { make, wait, sampleTime } from "./util.js?v=36";
-import { poseNear } from "./measure.js?v=36";
-import { cameraShift } from "./trace.js?v=36";
-import { findBall, BALL_PIXELS, BALL_SIZE, FEET } from "./share-light.js?v=36";
-import { canvasOf, dropCanvas } from "./share-card.js?v=36";
+import { make, wait, sampleTime } from "./util.js?v=38";
+import { poseNear } from "./measure.js?v=38";
+import { cameraShift } from "./trace.js?v=38";
+import { findBall, BALL_PIXELS, BALL_SIZE, FEET } from "./share-light.js?v=38";
+import { canvasOf, dropCanvas } from "./share-card.js?v=38";
 
 const SEES = "requestVideoFrameCallback" in HTMLVideoElement.prototype; // browser lama: tidak
 const OPEN_MS = 5000;   // videonya belum terbuka juga? Berarti tidak akan terbuka
 const JUMP_MS = 2500;   // paling lama menunggu kabar "sudah sampai"
-const LATE_MS = 800;    // dan sesudah kabar itu, gambarnya
+const LATE_MS = SEES ? 400 : 800; // dan sesudah kabar itu, gambarnya. Lompatannya diulang? Dua kali selama ini, dan seterusnya
+const SAME_MS = 120;    // tetapi cukup selama ini kalau mungkin gambarnya tidak berganti (lihat land)
 const TRIES = 3;        // gambarnya masih salah sesudah sekian lompatan? Menyerah
 const MAX_GAP = 0.05;   // detik: biasanya satu gambar video tidak tampil lebih lama dari ini
 
 // Buka videonya di dalam `room`. Ia ada di halaman (tertutup kartunya), karena iPhone tidak selalu mau
 // menggambar video yang tidak ada di halaman. Hasilnya { video, jump, photo, close }, atau error.
-export function openClip(url, room) {
+// `signal` (dari AbortController) = dibuka jauh sebelum dipakai: ditunggu selama apa pun, dan ditutup kalau signal-nya
+// dibatalkan, juga kalau videonya belum terbuka. Tanpa itu ditunggu paling lama OPEN_MS.
+export function openClip(url, room, signal = null) {
   const video = make("video", "share-video");
   video.muted = video.playsInline = true;
   video.preload = "metadata";
   video.tabIndex = -1;
   video.setAttribute("aria-hidden", "true");
   let jumps = 0;    // hanya lompatan terakhir yang diteruskan
-  let here = null;  // lompatan terakhir yang berhasil
+  let here = null;  // tujuan lompatan terakhir yang berhasil
   const clip = {
     video,
     async jump(time) {
       const mine = ++jumps;
-      // Sudah di sana? Browser tidak akan mengabarkan gambar yang sama sekali lagi.
-      if (here === time && video.paused && Math.abs(video.currentTime - time) < 0.001) return true;
+      // Masih di tempat lompatan yang lalu? Sesudah diputar tidak lagi.
+      const stands = here !== null && video.paused && Math.abs(video.currentTime - here) < 0.001;
+      if (stands && here === time) return true;
+      const near = stands && Math.abs(here - time) < MAX_GAP; // mungkin tujuannya di gambar yang sedang tampil juga
       here = null;
-      const landed = await jumpTo(video, time, () => mine !== jumps);
+      const landed = await jumpTo(video, time, near, () => mine !== jumps);
       if (landed) here = time;
       return landed;
     },
@@ -48,7 +53,8 @@ export function openClip(url, room) {
   room.prepend(video);
   return new Promise((resolve, reject) => {
     const fail = () => { clearTimeout(timer); clip.close(); reject(new Error("Videonya tidak bisa dibuka.")); };
-    const timer = setTimeout(fail, OPEN_MS);
+    const timer = signal ? 0 : setTimeout(fail, OPEN_MS);
+    signal?.addEventListener("abort", fail, { once: true });
     video.addEventListener("error", fail, { once: true });
     video.addEventListener("loadedmetadata", () => {
       clearTimeout(timer);
@@ -61,12 +67,12 @@ export function openClip(url, room) {
 
 // Lompat ke `time` (detik). Yang dipercaya bukan kabarnya ("sudah sampai"), melainkan gambar yang benar-benar
 // tampil. Masih gambar yang lama? Lompat dulu ke tempat lain, lalu ke sini lagi. Hasilnya: berhasil?
-async function jumpTo(video, time, stale) {
+async function jumpTo(video, time, near, stale) {
   let before = null;
-  for (let n = 0; n < TRIES; n++) {
+  for (let n = 1; n <= TRIES; n++) {
     await visible(); // di halaman yang tidak terlihat gambarnya tidak pernah berganti
     if (stale()) return false;
-    const shown = await land(video, time);
+    const shown = await land(video, time, n * LATE_MS, near && n === 1);
     if (stale()) return false;
     // Browser lama tidak mengabarkan gambarnya (lihat arrive). Masih hitam juga? Ditunggu sebentar lagi.
     for (let n = 0; !SEES && n < 20 && blank(video); n++) await wait(100);
@@ -75,23 +81,26 @@ async function jumpTo(video, time, stale) {
     // gambarnya: ada video yang satu gambarnya tampil lama.
     if (shown !== null && shown === before) return true;
     before = shown;
-    video.currentTime = Math.max(0, time - 0.3);
-    await wait(60);
+    // Ditunggu sampai gambar di sana tampil: kalau dua lompatan terlalu rapat, Safari sering tidak mengabarkan gambar
+    // yang kedua, dan semuanya terulang.
+    if (n < TRIES) await land(video, Math.max(0, time - 0.3), LATE_MS);
   }
   return false;
 }
 const fits = (shown, time) => shown !== null && time - shown > -0.002 && time - shown < MAX_GAP;
 
 // Satu lompatan. Hasilnya: waktu gambar yang tampil sesudahnya, atau null kalau tidak ada gambar baru.
-// Gambarnya boleh datang sesudah kabarnya: di video yang baru dibuka sampai sepertiga detik kemudian.
-function land(video, time) {
+// Gambarnya boleh datang sesudah kabarnya (`late` = paling lama sekian ms): di video yang baru dibuka sampai sepertiga
+// detik kemudian. `near` = lompatannya sangat pendek. Tidak ada gambar baru? Berarti gambar yang tampil sudah yang
+// benar: Safari tidak mengabarkan gambar yang sama dua kali.
+function land(video, time, late, near = false) {
   return new Promise((done) => {
     let shown = null, there = false, ticket = 0, timer = setTimeout(end, JUMP_MS);
     function end() {
       clearTimeout(timer);
       video.removeEventListener("seeked", arrive);
       if (SEES) video.cancelVideoFrameCallback(ticket);
-      done(shown);
+      done(shown ?? (near && there ? time : null));
     }
     function look(_, picture) {
       shown = picture.mediaTime;
@@ -99,10 +108,12 @@ function land(video, time) {
       if (there && fits(shown, time)) end();
     }
     function arrive() {
+      if (video.seeking) return; // kabar dari lompatan yang sebelumnya; yang ini masih di jalan
       there = true;
       if (fits(shown, time)) return end();
       clearTimeout(timer);
-      timer = setTimeout(end, LATE_MS); // di browser lama selalu selama ini: gambarnya datang sesudah kabar "sudah sampai"
+      // Di browser lama selalu selama ini: gambarnya datang sesudah kabar "sudah sampai".
+      timer = setTimeout(end, near ? SAME_MS : late);
     }
     if (SEES) ticket = video.requestVideoFrameCallback(look);
     video.addEventListener("seeked", arrive);
@@ -176,10 +187,11 @@ const AHEAD = 0.04;     // detik: cahayanya boleh mendahului gambar yang tampil 
 //   live    : videonya sudah berjalan, gambarnya bisa dipakai
 //   shown   : waktu gambar videonya yang sedang tampil
 //   alone   : videonya tidak ikut berjalan
+//   playing : janji: videonya mau berjalan? (false = ditolak: iPhone yang hemat daya)
 export function startClock(clip, from, to, rate) {
   const video = clip?.video;
   let alone = !video || !SEES, live = false, time = from, ticked = 0;
-  let shown = from, shownAt = performance.now(), ticket = 0;
+  let shown = from, shownAt = performance.now(), ticket = 0, playing = Promise.resolve(false);
   const follow = (now, picture) => {
     // Yang pertama dikabarkan sering masih gambar tempat videonya berhenti tadi. Yang bergerak baru datang
     // sesudahnya, di Safari kadang hampir setengah detik kemudian.
@@ -196,9 +208,10 @@ export function startClock(clip, from, to, rate) {
   if (!alone) {
     ticket = video.requestVideoFrameCallback(follow);
     video.playbackRate = rate;
-    video.play().catch(stop);
+    playing = video.play().then(() => true, () => { stop(); return false; });
   }
   return {
+    playing,
     get live() { return live; },
     get shown() { return shown; },
     get alone() { return alone; },

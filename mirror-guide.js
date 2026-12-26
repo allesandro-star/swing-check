@@ -5,9 +5,9 @@
 //
 // Bawa yang emas ke yang hijau, dan yang hijau menyala. Batasnya sama dengan yang dipakai mirror.js,
 // jadi menyalanya tepat pada saat kalimatnya puas.
-import { L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE, SERIF, clamp } from "./util.js?v=36";
-import { ADDRESS_BEND, ADDRESS_KNEES } from "./checks-side.js?v=36";
-import { ADDRESS_STANCE } from "./checks-front.js?v=36";
+import { L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST, L_HIP, R_HIP, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE, SERIF, clamp } from "./util.js?v=38";
+import { ADDRESS_BEND, ADDRESS_KNEES } from "./checks-side.js?v=38";
+import { ADDRESS_STANCE } from "./checks-front.js?v=38";
 
 const GREEN = "#7ff0b3", GOLD = "#f5c970", EDGE = "rgba(9, 26, 20, 0.62)"; // sama dengan garis bantu di video
 const RAD = Math.PI / 180;

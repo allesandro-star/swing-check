@@ -4,10 +4,10 @@
 //
 // Foto aslinya (entry.photos, lihat evidence.js) sepuluh kali lebih besar dan hanya ada di memori.
 
-import { drawEvidence, poseBetween, shiftAt, windowAt, PHOTO_SHAPE } from "./evidence.js?v=36";
-import { PHOTO_LIMIT } from "./history.js?v=36";
-import { verdictOf } from "./score-view.js?v=36";
-import { drawSkeleton } from "./skeleton.js?v=36";
+import { drawEvidence, poseBetween, shiftAt, windowAt, PHOTO_SHAPE } from "./evidence.js?v=38";
+import { PHOTO_LIMIT } from "./history.js?v=38";
+import { verdictOf } from "./score-view.js?v=38";
+import { drawSkeleton } from "./skeleton.js?v=38";
 
 const WIDTH = 240; // piksel
 // Mutu gambarnya, dari yang terbaik. Diturunkan hanya kalau hasilnya masih terlalu besar: rumput dan

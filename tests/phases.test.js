@@ -141,6 +141,70 @@ export default async function run(h, fresh) {
     return `jeda ${found.join(", ")} frame (harapan 0, 3, 6, 12, 20, dua kali)`;
   });
 
+  test("Buatan: backswing yang mulai sangat pelan: Address tetap saat tangannya mulai bergerak", () => {
+    // Makin besar pangkatnya, makin pelan awalnya. Dulu Address-nya di sini sampai 7 frame terlambat. Di video sungguhan
+    // stiknya waktu itu sudah 3 sampai 9 cm dari bola.
+    const found = [];
+    for (const power of [1.6, 2, 2.4]) {
+      for (const back of [24, 30, 36]) {
+        const path = [...hold(ADDRESS, 40), ...move(ADDRESS, TOP, back, (t) => t ** power), ...swingPath().slice(60)];
+        const got = findSwingPhases(toPoses(path));
+        if (!got) throw new Error(`pangkat ${power}, naik ${back}: swing tidak terdeteksi`);
+        expectNear(`Address (pangkat ${power}, naik ${back} frame)`, got.timing.address, 39.5, 3.5);
+        found.push(round(got.timing.address - 39));
+      }
+    }
+    return `${found.join(", ")} frame sesudah diam yang terakhir`;
+  });
+
+  test("Buatan: tangan yang didorong sedikit ke depan, atau digoyang, sebelum naik: itu bukan awal backswing", () => {
+    // Di Video 3 tangannya didorong 2,5 cm ke depan selama 5 frame, sedangkan stiknya masih di bola.
+    for (const press of [{ x: ADDRESS.x - 0.02, y: ADDRESS.y }, { x: ADDRESS.x - 0.015, y: ADDRESS.y + 0.01 }]) {
+      for (const frames of [5, 7]) {
+        const path = [...hold(ADDRESS, 40), ...move(ADDRESS, press, frames), ...move(press, TOP, 30), ...swingPath().slice(60)];
+        const got = findSwingPhases(toPoses(path));
+        if (!got) throw new Error("swing tidak terdeteksi");
+        expectNear(`Address (didorong ${frames} frame)`, got.timing.address, 39 + frames, 3);
+      }
+    }
+  });
+
+  test("Finish: tangan yang tersembunyi di balik kepala tidak menundanya, asalkan kepala dan bahunya sudah diam", () => {
+    // AI menebak letaknya: kedua pergelangannya tampak berjauhan, dan titiknya melompat-lompat selama satu detik. Dulu
+    // Finish-nya baru ketemu sesudah itu.
+    const { finish } = expected(), poses = toPoses(swingPath());
+    const guess = [[0.12, 0.05], [-0.1, 0.09], [0.15, -0.02], [-0.06, 0.14], [0.1, 0.1]];
+    const hidden = poses.map((pose, i) => {
+      if (i < finish - 2 || i > finish + 28) return pose;
+      const [dx, dy] = guess[Math.floor(i / 2) % guess.length], next = [...pose];
+      next[16] = { x: pose[16].x + dx, y: pose[16].y + dy };
+      return next;
+    });
+    expectNear("tangannya terlihat", findSwingPhases(poses).finish, finish, 3);
+    expectNear("tangannya tersembunyi", findSwingPhases(hidden).finish, finish, 4);
+    // Kepala dan bahunya masih bergerak? Lalu ayunannya memang belum selesai.
+    const moving = hidden.map((pose, i) => (i < finish - 12 || i > finish + 28 ? pose : pose.map((p, id) =>
+      (id === 11 || id === 12 ? { ...p, x: p.x + 0.05 * Math.sin(i * 0.7) } : p))));
+    const later = findSwingPhases(moving).finish;
+    if (later < finish + 10) throw new Error(`badannya masih bergerak, tetapi Finish-nya ${later}`);
+  });
+
+  test("Finish: tangan yang sudah pelan tetapi masih jauh dari tempatnya belum sampai di Finish", () => {
+    // Sepertiga terakhir jalannya ditempuh makin lama makin pelan, seperti di 3 dari 16 video uji.
+    for (const share of [0.25, 0.35]) {
+      const near = { x: FINISH.x + (ADDRESS.x - FINISH.x) * share, y: FINISH.y + (ADDRESS.y - FINISH.y) * share };
+      const settling = Array.from({ length: 30 }, (_, i) => {
+        const left = 0.78 ** (i + 1);
+        return { x: FINISH.x + (near.x - FINISH.x) * left, y: FINISH.y + (near.y - FINISH.y) * left };
+      });
+      const path = [...swingPath().slice(0, 72), ...move(ADDRESS, near, 7, (t) => t), ...settling, ...hold(FINISH, 40)];
+      const got = findSwingPhases(toPoses(path)), hands = path[got.finish];
+      const left = Math.hypot(hands.x - FINISH.x, hands.y - FINISH.y) / 0.25; // panjang badan
+      if (left > 0.12) throw new Error(`masih ${round(left)} panjang badan dari tempatnya (frame ${got.finish})`);
+      if (got.finish > 79 + 16) throw new Error(`Finish baru di frame ${got.finish}`);
+    }
+  });
+
   test("Buatan: tangan yang tidak pernah berhenti sesudah Finish", () => {
     // Follow-through-nya sampai di atas, lalu tangannya langsung turun lagi pelan-pelan. Finish =
     // titik terjauhnya, dan baru dianggap terekam kalau videonya masih berjalan setengah detik.

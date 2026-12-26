@@ -16,12 +16,22 @@ export default async function run(h, fresh) {
   const L_WRIST = 15, R_WRIST = 16, L_SHOULDER = 11, R_SHOULDER = 12, L_HIP = 23, R_HIP = 24;
   const handY = (pose) => (pose[L_WRIST].y + pose[R_WRIST].y) / 2;
 
+  // Ayunan penuh: di suatu tempat antara Address dan Top tangannya jelas di atas bahu (0 = pinggul, 1 = bahu yang
+  // lebih rendah, penuh = 1,4). Direkam dari atas? Tangannya sejak awal sudah "tinggi", dan itu tidak terukur.
+  const isFull = (poses, { address, top }) => {
+    const heights = poses.slice(address, top + 1).filter(Boolean).map((pose) => {
+      const hip = (pose[L_HIP].y + pose[R_HIP].y) / 2, shoulder = Math.max(pose[L_SHOULDER].y, pose[R_SHOULDER].y);
+      return shoulder < hip ? (hip - handY(pose)) / (hip - shoulder) : null;
+    }).filter((height) => height !== null);
+    return heights[0] <= 0.5 && heights.some((height) => height >= 1.4);
+  };
   // GAMBAR FINISH diambil sedikit SESUDAH fase Finish, karena tangan berhenti lebih dulu daripada
   // stiknya (di Video 1 stiknya masih berayun 5 frame lagi). Dihitung sendiri di sini: paling jauh 5
-  // frame kemudian, dan berhenti sebelum langkah pertama yang tidak bisa dipakai, yaitu di luar
-  // adegannya, pemainnya tidak terlihat, atau tangannya sudah pergi lebih dari seperempat badan.
+  // frame kemudian (di ayunan pendek 2), dan berhenti sebelum langkah pertama yang tidak bisa dipakai, yaitu di
+  // luar adegannya, pemainnya tidak terlihat, atau tangannya sudah pergi lebih dari seperempat badan.
   // (Jarak mendatarnya dikalikan `aspect`, bentuk videonya, supaya diukur sama dengan jarak tegaknya.)
-  const settled = (poses, { finish, sceneEnd = poses.length - 1 }, aspect = 1) => {
+  const settled = (poses, phases, aspect = 1) => {
+    const { finish, sceneEnd = poses.length - 1 } = phases, most = isFull(poses, phases) ? 5 : 2;
     const usable = (i) => {
       if (i > sceneEnd || !poses[i] || !poses[finish]) return false;
       const [before, now] = [poses[finish], poses[i]];
@@ -29,7 +39,7 @@ export default async function run(h, fresh) {
       const gone = far([now[L_WRIST], now[R_WRIST]], [before[L_WRIST], before[R_WRIST]]);
       return gone <= far([before[L_HIP], before[R_HIP]], [before[L_SHOULDER], before[R_SHOULDER]]) / 4;
     };
-    return finish + [1, 2, 3, 4, 5, 6].findIndex((n) => n === 6 || !usable(finish + n));
+    return finish + [1, 2, 3, 4, 5, 6].findIndex((n) => n > most || !usable(finish + n));
   };
 
   // Yang harus SELALU benar, apa pun videonya: delapan posisi, urutannya selalu maju, posisi 1, 4,
@@ -269,12 +279,12 @@ export default async function run(h, fresh) {
     return `paling jauh bergeser ${worst} frame`;
   });
 
-  test("Posisi: dari atas atau ayunan pendek, tingginya tidak terukur: letaknya dari waktu", () => {
+  test("Posisi: dari atas, atau tangannya hampir tidak naik: tingginya tidak terukur, letaknya dari waktu", () => {
     const poses = sideFigure(swingPath());
     const phases = findSwingPhases(poses, [], 1);
     const flat = changePoints(poses, (p, id) => (id === L_WRIST || id === R_WRIST ? p : { ...p, y: 0.5 }));
-    const low = changePoints(poses, (p, id) => (id === L_WRIST || id === R_WRIST ? { ...p, y: Math.max(p.y, 0.6) } : p));
-    for (const [what, list] of [["dari atas", flat], ["ayunan pendek", low]]) {
+    const low = changePoints(poses, (p, id) => (id === L_WRIST || id === R_WRIST ? { ...p, y: Math.max(p.y, 0.66) } : p));
+    for (const [what, list] of [["dari atas", flat], ["hampir tidak naik", low]]) {
       const frames = swingPositions(list, phases);
       checkOrder(frames, phases, list);
       const part = (k, from, to) => (frames[k] - from) / (to - from);
@@ -283,24 +293,60 @@ export default async function run(h, fresh) {
     }
   });
 
-  test("Posisi: setengah ayunan, gambar 3 dan 5 di tengah jalan, bukan di dekat Top", () => {
-    // Di Top tangannya hanya sedikit di atas bahu. "Tangan setinggi bahu" di sini berarti hampir
-    // di Top, jadi tidak bisa dipakai untuk mencari tengah jalannya.
+  // Ayunan yang hanya sampai `up` dari jalan ke Top yang penuh. Seperti di ayunan setengah sungguhan siku depannya menekuk
+  // `bend` derajat, dan siku belakangnya menempel di rusuk.
+  const halfSwing = (view, up, bend) => {
+    const reach = (goal) => ({ x: h.ADDRESS.x + (goal.x - h.ADDRESS.x) * up, y: h.ADDRESS.y + (goal.y - h.ADDRESS.y) * up });
+    const top = reach(h.TOP), end = reach(h.FINISH);
+    const drawn = (view === "depan" ? frontFigure : sideFigure)([
+      ...h.hold(h.ADDRESS, 30), ...h.move(h.ADDRESS, top, 24), ...h.hold(top, 3),
+      ...h.move(top, h.ADDRESS, 9, h.easeIn), ...h.move(h.ADDRESS, end, 10, h.easeOut), ...h.hold(end, 45),
+    ]);
+    const [lead, rear] = view === "depan" ? [[12, 14, 16], 13] : [[11, 13, 15], 14];
+    const poses = h.smooth(drawn.map((pose) => {
+      const next = h.bendArm(pose, bend, lead);
+      next[rear] = { ...next[rear], y: 0.6 };
+      return next;
+    }));
+    const { frames, phases } = find(poses);
+    if (isFull(poses, phases)) throw new Error("contohnya bukan ayunan pendek");
+    const low = handY(poses[phases.address]), high = handY(poses[phases.top]);
+    return {
+      frames, phases,
+      part: (i) => (low - handY(poses[i])) / (low - high), // 0 = Address, 1 = Top
+      above: (i) => (poses[i][lead[1]].y - handY(poses[i])) / 0.19 + 0.05, // 0 = tangannya setinggi siku depan
+    };
+  };
+
+  test("Posisi: ayunan setengah, gambar 3 dan 5 saat lengan bawah depannya sejajar tanah", () => {
+    // Tangannya hampir tidak di atas bahu, jadi "tangan setinggi bahu" di sini berarti hampir di Top. Yang dicari saat
+    // tangannya setinggi siku depan. (Titik siku dari AI 5% terlalu tinggi: lihat ELBOW_HIGH di positions.js.)
     const parts = [];
-    for (const figure of [sideFigure, frontFigure]) {
-      for (const up of [0.5, 0.53, 0.56, 0.6]) { // bagian dari jalan ke Top yang penuh
-        const reach = (goal) => ({ x: h.ADDRESS.x + (goal.x - h.ADDRESS.x) * up, y: h.ADDRESS.y + (goal.y - h.ADDRESS.y) * up });
-        const top = reach(h.TOP), end = reach(h.FINISH);
-        const poses = h.smooth(figure([
-          ...h.hold(h.ADDRESS, 30), ...h.move(h.ADDRESS, top, 24), ...h.hold(top, 3),
-          ...h.move(top, h.ADDRESS, 9, h.easeIn), ...h.move(h.ADDRESS, end, 10, h.easeOut), ...h.hold(end, 45),
-        ]));
-        const { frames, phases } = find(poses);
-        const low = handY(poses[phases.address]), high = handY(poses[phases.top]);
+    for (const view of ["samping", "depan"]) {
+      for (const [up, bend] of [[0.55, 0], [0.6, 0], [0.55, 20], [0.6, 20], [0.5, 35], [0.55, 35], [0.6, 35], [0.5, 50], [0.55, 50]]) {
+        const { frames, phases, above, part } = halfSwing(view, up, bend);
+        for (const [k, before, after] of [[2, -1, 1], [4, 1, -1]]) {
+          if (above(frames[k] + before) > 0 || above(frames[k] + after) < 0) {
+            throw new Error(`${NAMES[k]} dari ${view} (${up}, siku ${bend}°): di frame ${frames[k]} tangannya ${h.round(above(frames[k]))} di atas siku`);
+          }
+          parts.push(Math.round(part(frames[k]) * 100));
+        }
+        if (phases.top - frames[2] < 5) throw new Error(`gambar 3 hampir sama dengan Top: ${frames.join(" ")}`);
+      }
+    }
+    return `${Math.min(...parts)}% sampai ${Math.max(...parts)}% jalan ke Top`;
+  });
+
+  test("Posisi: chip, gambar 3 dan 5 di tengah jalan", () => {
+    // Lengan bawahnya pun tidak pernah jelas melewati sejajar tanah.
+    const parts = [];
+    for (const view of ["samping", "depan"]) {
+      for (const [up, bend] of [[0.4, 0], [0.45, 0], [0.4, 20], [0.45, 20], [0.4, 35]]) {
+        const { frames, above, phases, part } = halfSwing(view, up, bend);
+        if (above(phases.top) >= 0.1) throw new Error("contohnya bukan chip");
         for (const k of [2, 4]) {
-          const part = (low - handY(poses[frames[k]])) / (low - high); // 0 = Address, 1 = Top
-          if (!(part > 0.3 && part < 0.75)) throw new Error(`${NAMES[k]} di ${Math.round(part * 100)}% jalan ke Top`);
-          parts.push(Math.round(part * 100));
+          if (!(part(frames[k]) > 0.5 && part(frames[k]) < 0.75)) throw new Error(`${NAMES[k]} di ${Math.round(part(frames[k]) * 100)}% jalan ke Top`);
+          parts.push(Math.round(part(frames[k]) * 100));
         }
       }
     }

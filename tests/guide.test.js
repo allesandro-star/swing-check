@@ -11,6 +11,7 @@
 
 export default async function run(h, fresh) {
   const { findSwingPhases } = await import("../phases.js" + fresh);
+  const { swingPositions } = await import("../positions.js" + fresh);
   const { scoreSwing } = await import("../score.js" + fresh);
   const { makeSession } = await import("../history.js" + fresh);
   const {
@@ -187,25 +188,31 @@ export default async function run(h, fresh) {
     }
   });
 
+  // Penilaian yang momennya bukan tepat di salah satu fase: sebutannya di tombolnya, dan di antara frame mana ia boleh
+  // diperlihatkan. `p` = keempat fasenya, `m` = kedelapan posisinya (positions.js).
+  const ELSEWHERE = {
+    "Jalur tangan saat downswing": ["saat downswing", (p) => [p.top + 1, p.impact - 1]],
+    "Lengan depan lurus setelah Impact": ["sesudah Impact", (p) => [p.impact + 1, p.impact + 6]],
+    "Lengan depan lurus saat Takeaway": ["saat Takeaway", (p, m) => [m[1] - 2, m[1] + 2]],
+    "Lengan depan lurus saat setengah backswing": ["saat setengah backswing", (p, m) => [m[2] - 4, m[2]]],
+    "Pinggul tidak maju ke target saat naik": ["saat setengah backswing", (p, m) => [m[2], m[2]]],
+    "Pinggul memimpin saat turun": ["saat setengah downswing", (p, m) => [m[4], m[4]]],
+    "Pinggul terus membuka sesudah Impact": ["tepat sesudah Impact", (p) => [p.impact + 3, p.impact + 6]],
+  };
+  const CHEST = "Dada berputar cukup saat naik"; // momennya diuji sendiri di bawah
   test("Garis bantu: momen yang ditampilkan sesuai dengan fasenya, dan disebut benar di tombolnya", () => {
-    const others = []; // yang momennya bukan salah satu fase
+    const seen = new Set();
     for (const [view, figure] of [["samping", sideFigure], ["depan", frontFigure]]) {
-      const { score, phases } = analyze(figure(swingPath()), view);
-      for (const metric of score.metrics) {
-        const { at } = metric.guide;
-        if (metric.when) others.push(`${metric.name}: ${metric.when}`);
-        if (metric.name === "Jalur tangan saat downswing") {
-          // Momen saat tangan melewati ketinggian tengah waktu turun: di antara Top dan Impact.
-          if (!(at > phases.top && at < phases.impact)) throw new Error(`jalur tangan: momen ${at}`);
-        } else if (metric.name === "Lengan depan lurus setelah Impact") {
-          if (!(at > phases.impact && at <= phases.impact + 6)) throw new Error(`setelah Impact: momen ${at}`);
-        } else {
-          expectEqual(`momen "${metric.name}" dari ${view}`, at, phases[metric.phase]); // memakai nama fasenya
-        }
+      const poses = figure(swingPath()), { score, phases } = analyze(poses, view), moments = swingPositions(poses, phases);
+      for (const { name, phase, when, guide: { at } } of score.metrics.filter((m) => m.name !== CHEST)) {
+        const [called, between] = ELSEWHERE[name] ?? [undefined, () => [phases[phase], phases[phase]]];
+        const [first, last] = between(phases, moments);
+        if (!(at >= first && at <= last)) throw new Error(`"${name}" dari ${view}: frame ${at}, seharusnya ${first} sampai ${last}`);
+        expectEqual(`sebutan momen "${name}"`, when, called);
+        if (called) seen.add(name);
       }
     }
-    expectEqual("sebutan momennya", others.join(", "),
-      "Jalur tangan saat downswing: saat downswing, Lengan depan lurus setelah Impact: sesudah Impact");
+    expectEqual("semuanya diuji", seen.size, Object.keys(ELSEWHERE).length);
   });
 
   // ---------- 2. Gambarnya cocok dengan angkanya ----------
@@ -219,6 +226,13 @@ export default async function run(h, fresh) {
     const v2 = [(q[0] - c[0]) * aspect, q[1] - c[1]];
     const cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2));
     return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+  };
+
+  // Titik `p` ada di dalam kipas? Sudutnya dihitung ke arah sisi yang benar (`side`), seperti kipas itu digambar.
+  const insideWedge = ({ c, toward, side, from, to }, p) => {
+    const turn = (q) => (toward[0] - c[0]) * (q[1] - c[1]) - (toward[1] - c[1]) * (q[0] - c[0]); // + atau - menurut sisinya
+    const angle = angleBetween(c, toward, p) * (turn(p) * turn(side) < 0 ? -1 : 1);
+    return angle >= from && angle <= to;
   };
 
   for (const aspect of [1, 9 / 16, 16 / 9]) {
@@ -456,6 +470,10 @@ export default async function run(h, fresh) {
       ["Pinggul bergeser ke arah target saat Impact", { shift: 0.8 }, false],
       ["Pinggul tidak bergeser ke belakang saat backswing", { sway: 0 }, true],
       ["Pinggul tidak bergeser ke belakang saat backswing", { sway: 0.35 }, false],
+      ["Pinggul tidak maju ke target saat naik", { drift: 0 }, true],
+      ["Pinggul tidak maju ke target saat naik", { drift: 0.2 }, false],
+      ["Pinggul memimpin saat turun", { shift: 0.3 }, true],
+      ["Pinggul memimpin saat turun", { drift: 0, shift: 0 }, false],
       ["Berat badan di kaki depan saat Finish", { shift: 0.2, finish: 0.3 }, true],
       ["Berat badan di kaki depan saat Finish", { shift: 0, finish: 0 }, false],
     ];
@@ -531,13 +549,15 @@ export default async function run(h, fresh) {
       });
       const metric = named(analyze(poses, "depan").score, "Badan berputar penuh sampai Finish");
       const before = shapesOf(metric, "line", "ref"), now = shapesOf(metric, "line", "now");
-      expectEqual("garis pembanding (bahu dan pinggul)", before.length, 2);
+      expectEqual("garis pembanding (kedua tepi bahu dan pinggul)", before.length, 4);
       expectEqual("garis yang dinilai (bahu dan pinggul)", now.length, 2);
-      before.forEach((ref, k) => {
-        const width = (l) => Math.abs(l.b[0] - l.a[0]), center = (l) => (l.a[0] + l.b[0]) / 2;
-        expectNear(`lebar pembanding ${k} = lebar saat Address`, width(ref), [FRONT_SHOULDER_WIDTH, 0.08][k], 0.001);
-        expectNear(`lebar yang masih tampak ${k} (${open})`, width(now[k]) / width(ref), open, 0.02);
-        expectNear(`digambar di tempat yang sama ${k}`, center(now[k]), center(ref), 0.001);
+      // Pembandingnya dua garis TEGAK: yang mendatar tertutup garis tebalnya kalau badannya belum berputar.
+      for (const { a, b } of before) expectNear("garis pembandingnya tegak", a[0], b[0], 1e-9);
+      now.forEach((line, k) => {
+        const [left, right] = before.slice(2 * k, 2 * k + 2).map(({ a }) => a[0]), wide = right - left;
+        expectNear(`lebar pembanding ${k} = lebar saat Address`, wide, [FRONT_SHOULDER_WIDTH, 0.08][k], 0.001);
+        expectNear(`lebar yang masih tampak ${k} (${open})`, Math.abs(line.b[0] - line.a[0]) / wide, open, 0.02);
+        expectNear(`digambar di tempat yang sama ${k}`, (line.a[0] + line.b[0]) / 2, (left + right) / 2, 0.001);
       });
       expectEqual("tulisan di video", shapesOf(metric, "label")[0].text, text);
       expectEqual("tulisan di daftar", metric.value, value);
@@ -545,6 +565,207 @@ export default async function run(h, fresh) {
       seen.push(`${value}: ${metric.score}`);
     }
     return seen.join("; ");
+  });
+
+  // ---------- Badan yang berputar tampak menyempit ----------
+  // Pegolf dari depan yang bahu dan pinggulnya tampak sekian kali selebar saat Address: share(frame) = [bahu, pinggul].
+  // Lebarnya ditulis langsung, jadi tidak bergantung pada putaran orang-orangannya sendiri.
+  const showing = (share) => (poses) => poses.map((pose, i) => {
+    const wide = share(i), copy = pose.slice(); // slice: titik yang tidak ada tetap tidak ada
+    [[11, 12, FRONT_SHOULDER_WIDTH / 2], [23, 24, 0.04]].forEach(([left, right, half], k) => {
+      const middle = (pose[left].x + pose[right].x) / 2, side = pose[left].x < pose[right].x ? -1 : 1;
+      copy[left] = { ...pose[left], x: middle + side * half * wide[k] };
+      copy[right] = { ...pose[right], x: middle - side * half * wide[k] };
+    });
+    return copy;
+  });
+  const cosine = (degrees) => Math.cos((degrees * Math.PI) / 180);
+  const bothHands = [["kanan", (poses) => poses], ["kidal", mirror]];
+
+  test("Garis bantu dari depan: bahunya muat di daerah hijau hanya kalau dadanya cukup berputar", () => {
+    const { top } = findSwingPhases(frontFigure(swingPath()));
+    const seen = [];
+    for (const [handed, turned] of bothHands) {
+      for (const degrees of [30, 52, 59, 61, 80]) {
+        const poses = turned(showing((i) => [i >= top - 1 && i <= top + 1 ? cosine(degrees) : 1, 1])(frontFigure(swingPath())));
+        const metric = named(analyze(poses, "depan").score, CHEST), what = `${degrees}°, ${handed}`;
+        const [zone] = shapesOf(metric, "band"), [now] = shapesOf(metric, "line", "now"), enough = degrees >= 60;
+        expectEqual(`muat di daerah hijau (${what})`, insideBand(zone, now.a[0]) && insideBand(zone, now.b[0]), enough);
+        expectEqual(`nilai 100? (${what})`, metric.score === 100, enough);
+        // Di bawah batasnya tidak pernah tertulis "60°", juga sesudah dibulatkan.
+        expectEqual(`angkanya cukup? (${what})`, numberIn(metric.value) >= 60, enough);
+        expectEqual(`angka di video (${what})`, shapesOf(metric, "label")[0].text, `${numberIn(metric.value)}°${enough ? "+" : ""}`);
+        const edges = shapesOf(metric, "line", "ref").map(({ a }) => a[0]);
+        expectNear(`kedua garis tegak = lebar saat Address (${what})`, Math.abs(edges[0] - edges[1]), FRONT_SHOULDER_WIDTH, 0.002);
+        if (handed === "kanan") seen.push(`${degrees}°: ${metric.value}, ${metric.score}`);
+      }
+    }
+    return seen.join("; ");
+  });
+
+  test("Garis bantu dari depan: angka putaran dada yang terdekat, jadi tanda ✓ tidak pernah di sebelah \"50°\"", () => {
+    // 54° bernilai 85. Dibulatkan ke bawah itu tertulis "kira-kira 50°", dengan tanda ✓, di sebelah "60° atau lebih".
+    const { top } = findSwingPhases(frontFigure(swingPath()));
+    let fine = 0;
+    for (let degrees = 3; degrees < 60; degrees++) {
+      const poses = showing((i) => [i >= top - 1 && i <= top + 1 ? cosine(degrees) : 1, 1])(frontFigure(swingPath()));
+      const { value, score } = named(analyze(poses, "depan").score, CHEST), shown = numberIn(value);
+      // Untuk 58° dan 59° yang terdekat 60°, tetapi itu sudah idealnya. Jadi tertulis 55°.
+      const wrong = Math.abs(shown - degrees) > (degrees < 58 ? 2 : 4) || shown === 60 || (score >= 85 && shown < 55);
+      if (wrong) throw new Error(`${degrees}°: ${value}, nilai ${score}`);
+      if (score >= 85) fine++;
+    }
+    expectEqual("berapa kali tanda ✓", fine, 6); // 54° sampai 59°
+  });
+
+  test("Garis bantu dari depan: saat dada paling jauh berputar disebut menurut letaknya dari Top", () => {
+    const { top } = findSwingPhases(frontFigure(swingPath()));
+    for (const [shift, called] of [[-6, "menjelang Top"], [0, undefined], [5, "sesudah Top"]]) {
+      const poses = showing((i) => [Math.abs(i - top - shift) <= 1 ? 0.4 : 0.9, 1])(frontFigure(swingPath()));
+      const { when, guide } = named(analyze(poses, "depan").score, CHEST);
+      expectEqual(`sebutannya (${shift} frame dari Top)`, when, called);
+      expectNear(`frame yang diperlihatkan (${shift})`, guide.at - top, shift, 1);
+    }
+  });
+
+  test("Garis bantu dari depan: pinggul sesudah Impact digambar selebar yang dinilai", () => {
+    const { impact } = findSwingPhases(frontFigure(swingPath()));
+    const seen = [];
+    for (const [handed, turned] of bothHands) {
+      // Lebarnya di frame ke-3 sampai ke-6 sesudah Impact. Yang dinilai rata-ratanya.
+      for (const widths of [[1, 1, 1, 1], [0.95, 0.9, 0.75, 0.4], [0.7, 0.62, 0.5, 0.4]]) {
+        const share = (i) => (i <= impact ? 1 : widths[Math.max(0, Math.min(3, i - impact - 3))]);
+        const poses = turned(showing((i) => [1, share(i)])(frontFigure(swingPath())));
+        const metric = named(analyze(poses, "depan").score, "Pinggul terus membuka sesudah Impact");
+        const [zone] = shapesOf(metric, "band"), [now] = shapesOf(metric, "line", "now"), what = `${widths.join(", ")}, ${handed}`;
+        const mean = widths.reduce((sum, width) => sum + width) / 4, drawn = Math.abs(now.b[0] - now.a[0]) / 0.08;
+        expectNear(`lebar yang digambar (${what})`, drawn, widths.reduce((a, b) => (Math.abs(b - mean) < Math.abs(a - mean) ? b : a)), 0.02);
+        expectEqual(`di daerah hijau (${what})`, insideBand(zone, now.a[0]) && insideBand(zone, now.b[0]), metric.score === 100);
+        if (handed === "kanan") seen.push(`${metric.value} ${metric.score}`);
+      }
+    }
+    return seen.join("; ");
+  });
+
+  // ---------- Kata dan angkanya tidak membantah nilainya ----------
+  test("Garis bantu dari depan: panjang ayunan naik, kata-katanya mengikuti nilainya", () => {
+    const WRISTS = [15, 16, 17, 18, 19, 20, 21, 22], figure = frontFigure(swingPath()), phases = findSwingPhases(figure);
+    for (const [degrees, value, label, tagged] of [
+      [60, "tangan masih di bawah bahu", "kurang jauh", true], [90, "tangan baru setinggi bahu", "kurang jauh", true],
+      [99.4, "tangan sedikit di atas bahu", "pas", false], // nilainya 84,7: tampak 85, jadi sudah bagus
+      [101, "tangan sedikit di atas bahu", "pas", false], [130, "tangan di atas bahu", "pas", false],
+      [167, "tangan hampir tepat di atas kepala", "pas", false], [178, "tangan hampir tepat di atas kepala", "terlalu jauh", false],
+      [184, "tangan melewati kepala, ke arah target", "terlalu jauh", false],
+    ]) {
+      // Tangannya di sekitar Top dipindahkan. 90° = setinggi bahu di sisi belakang (di kanan gambar), 180° = di atas kepala.
+      const poses = figure.map((pose, i) => (Math.abs(i - phases.top) > 6 ? pose : changePoints([pose], (p, id) => {
+        const neck = { x: (pose[11].x + pose[12].x) / 2, y: (pose[11].y + pose[12].y) / 2 }, turn = (degrees * Math.PI) / 180;
+        return WRISTS.includes(id) ? { ...p, x: neck.x + 0.2 * Math.sin(turn), y: neck.y + 0.2 * Math.cos(turn) } : p;
+      })[0]));
+      for (const [handed, turned] of bothHands) {
+        const metric = named(scoreSwing(turned(poses), phases, { angle: "depan" }, 1), "Panjang ayunan naik"), what = `${degrees}°, ${handed}`;
+        expectEqual(`katanya (${what})`, metric.value, value);
+        expectEqual(`di video (${what})`, shapesOf(metric, "label")[0].text, label);
+        expectEqual(`"pas" = bertanda ✓ (${what})`, label === "pas", metric.score >= 85);
+        expectEqual(`catatan untuk yang sengaja pendek (${what})`, Boolean(metric.tag), tagged);
+        const [zone] = shapesOf(metric, "wedge"), [now] = shapesOf(metric, "line", "now");
+        expectEqual(`di dalam kipas (${what})`, insideWedge(zone, now.b), metric.score === 100);
+      }
+    }
+  });
+
+  test("Garis bantu dari depan: condong saat Address, angkanya di sisi target dan tidak di atas garisnya", () => {
+    const seen = [];
+    for (const [handed, turned] of bothHands) {
+      const target = handed === "kanan" ? -1 : 1;
+      for (const slide of [-0.03, 0, 0.006, 0.03]) { // bahu dan kepala ke arah target, dibanding tinggi gambar
+        const poses = turned(changePoints(frontFigure(swingPath()), (p, id) => (id < 23 ? { ...p, x: p.x - slide } : p)));
+        const metric = named(analyze(poses, "depan").score, "Punggung tidak condong ke target saat Address"), what = `${slide}, ${handed}`;
+        const [now] = shapesOf(metric, "line", "now"), [straight] = shapesOf(metric, "line", "ref"), [label] = shapesOf(metric, "label");
+        expectEqual(`angkanya sama (${what})`, numberIn(label.text), numberIn(metric.value));
+        expectEqual(`di sisi target (${what})`, label.side[0], target);
+        expectEqual(`punggungnya di dalam kipas (${what})`, insideWedge(shapesOf(metric, "wedge")[0], now.b), metric.score === 100);
+        for (const { c } of [label, label.spare]) {
+          const beyond = (line) => (c[0] - (line.a[0] + ((line.b[0] - line.a[0]) * (c[1] - line.a[1])) / (line.b[1] - line.a[1]))) * target;
+          if (Math.min(beyond(now), beyond(straight)) < -2e-4) throw new Error(`${what}: tulisannya di antara kedua garisnya`);
+        }
+        if (handed === "kanan") seen.push(`${metric.value}: ${metric.score}`);
+      }
+    }
+    return seen.join("; ");
+  });
+
+  test("Garis bantu dari depan: pinggul yang \"melewati kaki\" tergambar melewati garis kakinya", () => {
+    // `open` = sejauh ini sendi pinggul depan mundur karena pinggulnya terbuka. Kalau kakinya juga lebar, yang paling jauh
+    // melewati batasnya tengah pinggulnya, dan sendi yang melewati kaki itu mendapat titik sendiri.
+    for (const [open, stance, words, dots] of [
+      [-0.004, 1.2, "sampai melewati kaki", 1], [0.022, 1.2, "sampai melewati kaki", 1],
+      [0.022, 1.6, "sampai pinggul {depan} melewati kaki", 2],
+    ]) {
+      const poses = frontFigure(swingPath(), { shift: 0.8, stance }), { impact } = findSwingPhases(poses);
+      const [left, right] = [poses[impact][23], poses[impact][24]]; // target di kiri: pinggul depan = 24
+      poses[impact][23] = { ...left, x: left.x - open };
+      poses[impact][24] = { ...right, x: right.x + open };
+      for (const [handed, turned] of bothHands) {
+        const metric = named(analyze(turned(poses), "depan").score, "Pinggul bergeser ke arah target saat Impact");
+        const side = handed === "kanan" ? "kanan" : "kiri", target = handed === "kanan" ? -1 : 1;
+        const said = words.replace("{depan}", side);
+        if (!metric.value.endsWith(`${said} ${side}`)) throw new Error(`${handed}, ${open}: ${metric.value}`);
+        const hips = shapesOf(metric, "dot", "now"), foot = shapesOf(metric, "line", "ref").at(-1).b[0];
+        expectEqual(`titiknya (${handed}, ${open})`, hips.length, dots);
+        if (!(Math.max(...hips.map(({ c }) => (c[0] - foot) * target)) > 0)) throw new Error("tidak ada titik di seberang garis kakinya");
+      }
+    }
+  });
+
+  test("Garis bantu dari depan: angka yang sama dengan batasnya ditulis \"hampir\" kalau nilainya belum 100", () => {
+    let close = 0, away = 0;
+    for (let shift = -0.5; shift <= 0.45; shift += 0.005) {
+      const { metrics } = analyze(frontFigure(swingPath(), { shift }), "depan").score;
+      for (const name of ["Pinggul memimpin saat turun", "Pinggul bergeser ke arah target saat Impact"]) {
+        const { value, ideal, score } = metrics.find((m) => m.name === name);
+        if (score === 100 || numberIn(value) !== numberIn(ideal)) continue;
+        // Yang mundur sejauh batasnya tidak "hampir" sampai: pinggulnya ke arah yang salah.
+        const back = /menjauhi|mundur/.test(value);
+        if (value.includes("hampir") === back) throw new Error(`${name}: ${value}, ideal ${ideal}, nilai ${score}`);
+        if (back) away++;
+        else close++;
+      }
+    }
+    if (!close || !away) throw new Error(`hampir ${close} kali, mundur ${away} kali: tes ini tidak menguji apa-apa`);
+    return `hampir ${close} kali, mundur ${away} kali`;
+  });
+
+  test("Garis bantu dari depan: \"melewati kaki\" tidak pernah ada di sebelah tanda ✓", () => {
+    let passed = 0, said = 0;
+    for (let shift = 0.2; shift <= 0.6; shift += 0.01) {
+      const metric = named(analyze(frontFigure(swingPath(), { shift }), "depan").score, "Pinggul bergeser ke arah target saat Impact");
+      const [hip] = shapesOf(metric, "dot", "now"), foot = shapesOf(metric, "line", "ref").at(-1).b[0]; // target di kiri
+      const fine = metric.score >= 85, called = metric.value.includes("melewati kaki");
+      if (fine && called) throw new Error(`${metric.value}, nilai ${metric.score}`);
+      if (fine && hip.c[0] < foot) passed++;
+      if (called) said++;
+    }
+    if (!passed || !said) throw new Error(`lewat tetapi bagus ${passed} kali, disebut ${said} kali: tes ini tidak menguji apa-apa`);
+    return `lewat tetapi bagus ${passed} kali, disebut ${said} kali`;
+  });
+
+  test("Garis bantu dari depan: di ujung-ujungnya pun kalimatnya tetap kalimat orang", () => {
+    const figure = frontFigure(swingPath()), { top, impact } = findSwingPhases(figure);
+    const said = (poses, name) => { const m = named(analyze(poses, "depan").score, name); return `${m.value} | ${shapesOf(m, "label")[0].text}`; };
+    // Dada yang tidak berputar sama sekali: bukan "kira-kira 0°".
+    expectEqual("dada diam", said(showing(() => [1, 1])(figure), CHEST), "hampir tidak berputar | 0°");
+    // Bahu depan yang lebih rendah: bukan "miring -10°".
+    expectEqual("bahu miring ke target", said(frontFigure(swingPath(), { tilt: -10 }), "Bahu belakang lebih rendah saat Impact"),
+      "miring 10° ke arah target (saat Address 8°) | 10°");
+    // Pinggul tepat di atas kakinya: bukan "kira-kira 0 cm dari kaki kanan". (Kaki depan pegolf ini yang kanan, di kiri gambar.)
+    const over = figure.map((pose, i) => (i <= impact + 5 ? pose : changePoints([pose], (p, id) =>
+      (id === 23 || id === 24 ? { ...p, x: p.x + pose[28].x - (pose[23].x + pose[24].x) / 2 } : p))[0]));
+    expectEqual("pinggul di atas kaki", said(over, "Berat badan di kaki depan saat Finish"), "pinggul tepat di atas kaki kanan | pas");
+    // Nilainya 84,8: yang tampak 85, dengan tanda ✓. Jadi kalimatnya juga yang bagus.
+    const opened = named(analyze(showing((i) => [i > top - 3 && i < top + 3 ? 0.4 : 1, i > impact ? 0.7415 : 1])(figure), "depan").score,
+      "Pinggul terus membuka sesudah Impact");
+    expectEqual("pinggul yang baru cukup membuka", `${opened.score} ${opened.value}`, "85 sudah membuka ke arah target");
   });
 
   test("Garis bantu dari depan: kepala yang naik tergambar setinggi angkanya, di luar daerah hijau", () => {

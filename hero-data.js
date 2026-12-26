@@ -8,7 +8,7 @@
 // Cara membaca satu baris di "frames": x,y titik pertama, x,y titik kedua, dan seterusnya,
 // sesuai urutan nama di "points". Satuannya bebas (bukan piksel): kotak gambarnya
 // selebar "width" dan setinggi "height"; x ke kanan, y ke bawah.
-// (Versi ?v=36. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
+// (Versi ?v=38. Dari nomor ini sw.js tahu kalau server masih memberi file yang lama.)
 export const SWING = {
   fps: 60,
   width: 720,

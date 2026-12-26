@@ -7,14 +7,15 @@
 //   paintSpark   : percikan api di bolanya; paintFlash: kilatnya; paintJolt: sentakannya
 //   paintPanel   : angka, judul, nama aplikasi, dan tanggal di bawahnya
 // Hitungannya (letak foto, titik-titik cahayanya) di share-light.js. Semua ukuran dalam piksel kartu.
-import { roundedRect } from "./guide-view.js?v=36";
-import { CARD_WIDTH, EDGE } from "./share-light.js?v=36";
-import { SANS, SERIF, clamp, mix, ease } from "./util.js?v=36";
+import { roundedRect } from "./guide-view.js?v=38";
+import { CARD_WIDTH, EDGE } from "./share-light.js?v=38";
+import { SANS, SERIF, clamp, mix, ease } from "./util.js?v=38";
 
 // DUA BENTUK KARTU. `area` = tempat pegolfnya, `sky` = langitnya digelapkan sampai di sini, `fade` = di sini
 // fotonya memudar, `ring` = pusat cincin angkanya, `foot` = garis tulisan paling bawah. Di "Story" bagian
 // paling atas dan paling bawah sengaja kosong: di sana Instagram dan WhatsApp menaruh tombolnya sendiri.
 // Foto boleh sampai ke sana (`top`), supaya tetap selebar kartunya. Tanpa foto cahayanya mulai di `bare`.
+// (Adegan waktu skornya muncul punya bentuk sendiri, seukuran tempatnya: layoutOf di reveal.js.)
 export const SHAPES = {
   story: { height: 1920, area: { top: 90, bare: 250, bottom: 1390, side: 60 }, sky: 380, fade: [1380, 1490], ring: 1566, foot: 1770 },
   feed: { height: 1350, area: { top: 56, bare: 56, bottom: 940, side: 60 }, sky: 130, fade: [930, 1020], ring: 1096, foot: 1276 },
@@ -50,24 +51,45 @@ const LIMBS = [  // tebalnya dibanding panjang badan, lalu pasangan titiknya (ki
 const TRUNK = [11, 12, 24, 23], TRUNK_EDGE = 0.5, NECK = 0.2;
 const HEAD = [0.25, 0.19], HEAD_FAR = 1.14; // panjang dan lebar kepalanya, dan letaknya: sedikit di atas telinga
 
-// Siluet lembut dari kerangka. Dipakai berulang-ulang (juga selama kartunya bergerak), jadi kanvasnya
-// dibuat sekali saja.
-export function silhouette(shape) {
-  const wide = CARD_WIDTH / SMALL, tall = SHAPES[shape].height / SMALL;
-  const sharp = canvasOf(wide, tall), soft = canvasOf(wide, tall);
-  const brush = sharp.getContext("2d"), fog = soft.getContext("2d");
-  brush.scale(1 / SMALL, 1 / SMALL);
-  brush.lineCap = brush.lineJoin = "round";
-  const xs = new Float32Array(33), ys = new Float32Array(33);
+// Badan dari kerangkanya: `xs[i]` dan `ys[i]` = letak titik nomor `i` di kanvas, `unit` = panjang badannya di
+// sana, `fat` = setebal ini lebih gemuk daripada badannya.
+export function paintBody(brush, xs, ys, unit, fat = 0) {
   const line = (thick, points) => {
-    brush.lineWidth = thick;
+    brush.lineWidth = (thick + fat) * unit;
     brush.beginPath();
     for (const i of points) brush.lineTo(xs[i], ys[i]);
     if (points === TRUNK) brush.closePath();
     brush.stroke();
   };
+  brush.lineCap = brush.lineJoin = "round";
+  for (const [thick, left, right] of LIMBS) {
+    line(thick, left);
+    line(thick, right);
+  }
+  line(TRUNK_EDGE, TRUNK);
+  brush.fill();
+  const neckX = (xs[11] + xs[12]) / 2, neckY = (ys[11] + ys[12]) / 2;
+  const upX = (xs[7] + xs[8]) / 2 - neckX, upY = (ys[7] + ys[8]) / 2 - neckY;
+  brush.lineWidth = (NECK + fat) * unit;
+  brush.beginPath();
+  brush.moveTo(neckX, neckY);
+  brush.lineTo(neckX + upX, neckY + upY);
+  brush.stroke();
+  brush.beginPath();
+  brush.ellipse(neckX + upX * HEAD_FAR, neckY + upY * HEAD_FAR, (HEAD[0] + fat / 2) * unit, (HEAD[1] + fat / 2) * unit, Math.atan2(upY, upX), 0, 7);
+  brush.fill();
+}
+
+// Siluet lembut dari kerangka. Dipakai berulang-ulang (juga selama kartunya bergerak), jadi kanvasnya
+// dibuat sekali saja.
+export function silhouette({ height }) {
+  const wide = CARD_WIDTH / SMALL, tall = height / SMALL;
+  const sharp = canvasOf(wide, tall), soft = canvasOf(wide, tall);
+  const brush = sharp.getContext("2d"), fog = soft.getContext("2d");
+  brush.scale(1 / SMALL, 1 / SMALL);
+  const xs = new Float32Array(33), ys = new Float32Array(33);
   return {
-    clear() { brush.clearRect(0, 0, CARD_WIDTH, SHAPES[shape].height); },
+    clear() { brush.clearRect(0, 0, CARD_WIDTH, height); },
     // Tambahkan satu badan: di antara kerangka `a` dan `b` (k = 0 sampai 1). `unit` = panjang badannya di
     // kartu, `fat` = setebal ini lebih gemuk daripada badannya.
     add(a, b, k, win, shift, unit, fat = 0) {
@@ -75,22 +97,7 @@ export function silhouette(shape) {
         xs[i] = win.X(mix(a[i].x, b[i].x, k) + shift.x);
         ys[i] = win.Y(mix(a[i].y, b[i].y, k) + shift.y);
       }
-      for (const [thick, left, right] of LIMBS) {
-        line((thick + fat) * unit, left);
-        line((thick + fat) * unit, right);
-      }
-      line((TRUNK_EDGE + fat) * unit, TRUNK);
-      brush.fill();
-      const neckX = (xs[11] + xs[12]) / 2, neckY = (ys[11] + ys[12]) / 2;
-      const upX = (xs[7] + xs[8]) / 2 - neckX, upY = (ys[7] + ys[8]) / 2 - neckY;
-      brush.lineWidth = (NECK + fat) * unit;
-      brush.beginPath();
-      brush.moveTo(neckX, neckY);
-      brush.lineTo(neckX + upX, neckY + upY);
-      brush.stroke();
-      brush.beginPath();
-      brush.ellipse(neckX + upX * HEAD_FAR, neckY + upY * HEAD_FAR, (HEAD[0] + fat / 2) * unit, (HEAD[1] + fat / 2) * unit, Math.atan2(upY, upX), 0, 7);
-      brush.fill();
+      paintBody(brush, xs, ys, unit, fat);
     },
     // Tambahkan badan dari garis tepinya (bodyEdge di share-light.js), `fat` piksel lebih gemuk.
     trace(edge, win, fat) {
@@ -122,17 +129,17 @@ const SHADE_DARK = 0.85;      // segelap ini...
 const SHADE_VEIL = 0.28;      // ...dan setebal ini kabutnya
 const POOL = 0.3;             // di sekitar pegolfnya sedikit lebih terang
 
-// MALAM di sekitar pegolfnya, untuk ditaruh di atas fotonya. `hip` = { x, y } pinggulnya di kartu, `unit` =
-// panjang badannya di kartu, `crown` = puncak badannya: langit yang gelap berhenti di sana.
+// MALAM di sekitar pegolfnya, untuk ditaruh di atas fotonya. `win` = letak fotonya di kartu, `hip` = { x, y }
+// pinggulnya, `unit` = panjang badannya, dan `crown` = puncak badannya: langit yang gelap berhenti di sana.
 //   around(body) : buat lubang berbentuk badannya (dari silhouette); orangnya sendiri tidak digelapkan
 //   shade(pen)   : gelapkan yang di luar lubang itu
 //   edges(pen)   : langit dan tepi fotonya memudar menjadi hijau tua
 export function nightOf(shape, win, hip, unit, crown = Infinity) {
-  const { height } = SHAPES[shape];
+  const { height } = shape;
   const [plain, dark, frame] = Array.from({ length: 3 }, () => canvasOf(CARD_WIDTH / SMALL, height / SMALL));
   const cut = dark.getContext("2d");
   paintPool(plain.getContext("2d"), height, hip, unit);
-  paintEdges(frame.getContext("2d"), shape, win, Math.max(0, Math.min(crown, SHAPES[shape].sky)));
+  paintEdges(frame.getContext("2d"), shape, win, Math.max(0, Math.min(crown, shape.sky)));
   const whole = (pen, layer, strong = 1) => {
     pen.globalAlpha = strong;
     pen.drawImage(layer, 0, 0, CARD_WIDTH, height);
@@ -164,8 +171,7 @@ function paintPool(pen, height, hip, unit) {
   for (let i = 0; i <= 8; i++) pool.addColorStop(i / 8, `rgba(0,0,0,${(POOL * Math.exp(-((i / 8) ** 2) * 2.8) * ease(2 - i / 4)).toFixed(3)})`);
   fill(pen, pool, 0, 0, CARD_WIDTH, height);
 }
-function paintEdges(pen, shape, win, sky) {
-  const { height, fade } = SHAPES[shape];
+function paintEdges(pen, { height, fade }, win, sky) {
   const right = win.left + win.width, bottom = win.top + win.height;
   const sideways = (from, to) => softStops(pen.createLinearGradient(from, 0, to, 0));
   const upright = (from, to, most) => softStops(pen.createLinearGradient(0, from, 0, to), most);
@@ -189,8 +195,8 @@ export const GHOST = "#9fe0c0"; // warna siluetnya
 export const GHOST_SOFT = 0.07; // selembut ini tepinya, dalam panjang badan
 
 // Malam hijau tua, dengan kabut yang lebih terang di belakang pegolfnya.
-export function mistOf(shape, middle) {
-  const { height } = SHAPES[shape], mist = canvasOf(CARD_WIDTH / SMALL, height / SMALL), pen = mist.getContext("2d");
+export function mistOf({ height }, middle) {
+  const mist = canvasOf(CARD_WIDTH / SMALL, height / SMALL), pen = mist.getContext("2d");
   pen.scale(1 / SMALL, 1 / SMALL);
   const glow = pen.createRadialGradient(middle.x, middle.y, 0, middle.x, middle.y, height * 0.55);
   for (const [at, color] of [[0, "#1f5342"], [0.35, "#18402f"], [0.7, "#112a20"], [1, `rgb(${DEEP})`]]) glow.addColorStop(at, color);
@@ -407,8 +413,7 @@ export const PANEL_MS = 1000;                // selama ini sampai semuanya diam
 
 // `facts` = { number, ring, parts, label, title, date } (lihat share-facts.js); `icon` = gambar ikon aplikasinya.
 // `ms` = sudah berapa lama tulisannya muncul; kosong = sudah selesai.
-export function paintPanel(pen, shape, facts, icon, ms = Infinity) {
-  const { ring: y, foot } = SHAPES[shape];
+export function paintPanel(pen, { ring: y, foot }, facts, icon, ms = Infinity) {
   // Setiap bagian naik sedikit sambil muncul, satu sesudah yang lain. Hasilnya: masih seberapa rendah.
   const rise = (from) => {
     const k = 1 - (1 - clamp((ms - from) / RISE_MS)) ** 3;

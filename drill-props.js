@@ -7,11 +7,14 @@
 //   dindingBelakang  (s) dinding 15 cm di belakang tumit, dengan ukuran emas di lantainya
 //   dindingDahi      (s) dinding di depan dahi, beralas handuk
 //   kursi            (s) sandaran kursi yang menyentuh bokong
+//   tas              (d) tas golf di sisi luar kaki depan, dengan garis emas dari pinggul ke tasnya
 //   selotip          (d) selotip di cermin, setinggi puncak "kepala" atau di depan "hidung"
 //   garis                garis pembanding, putus-putus seperti garis bantu di video. Pilihannya:
 //                          "kepala"       puncak kepala saat Address, selama matanya masih ke tempat bola
 //                          "wajah"    (d) lingkaran di tempat kepala saat Address
 //                          "bahu"     (d) selebar bahu, sampai ke tanah
+//                          "tengah"   (d) tegak di tengah kedua kaki, sampai ke dada
+//                          "bola"     (d) tegak dari tempat bola, sampai ke atas ikat pinggang
 //                          "bokong"   (s) tempat bokong saat Address
 //                          "sepatu"   (s) tegak di atas tali sepatu
 //                          "paha"     (s) tegak di depan paha belakang
@@ -29,15 +32,16 @@
 //   punggung         (d) panah emas ke arah yang dihadapi punggungnya, sejak badannya berputar menjauhi target
 //   berat            (d) berat badan di setiap kaki: makin besar cahayanya, makin berat
 //   bola, tempatBola, koin, bendera
-//   perut            (d) panah emas ke arah yang dihadapi perutnya, sejak pinggulnya membuka ke target
+//   perut            (d) panah emas ke arah yang dihadapi perutnya di Finish
+//   gesper           (d) panah yang sama untuk saat Impact: sudah tampil sejak pinggulnya mulai membuka ke target
 //   kaca                 kaca pembesar di atas bola selama badannya belum bergerak: ada "koin" di bawah
 //                        bolanya, atau "titik" di sisi bola yang jauh dari target (d)
 //   pandangan            garis dari matanya ke tempat bola, selama ia memang melihat ke sana
 //   bunyi                bunyi angin di jalur ujung stiknya, paling keras saat kunci yang memakai `hit`
 
-import { POSES, PLAIN, HEAD, SHOULDERS, STICK, beside, bodyWays, figurePoints, handsOf, lookAt } from "./figure.js?v=36";
-import { UNIT, COLORS, R, n1, at, between, capsule, golfer } from "./faults-view.js?v=36";
-import { sceneAt } from "./drill-moves.js?v=36";
+import { POSES, PLAIN, HEAD, SHOULDERS, STICK, beside, bodyWays, figurePoints, handsOf, lookAt } from "./figure.js?v=38";
+import { UNIT, COLORS, R, n1, at, between, capsule, golfer } from "./faults-view.js?v=38";
+import { sceneAt } from "./drill-moves.js?v=38";
 
 const WALL = "#a9d3bf"; // dinding dan kursi
 const TOUCH = 0.04;     // sedekat ini ke dinding = menyentuh
@@ -95,12 +99,25 @@ function wall({ put, side, id }, foot, inward) {
     line([[x, floor], [x, -400]], WALL, 1.6);
 }
 
+// Tepi luar sepatu depan. Sepatu itu terbuka ke target, jadi tepinya lebih jauh daripada sepatu belakang.
+const shoeEdge = ({ stance }) => (stance * SHOULDERS) / 2 + 0.19;
+
 // Bagian bokong yang paling dekat ke dinding di z: jaraknya, tingginya, dan sisi mana (0 = depan,
 // 1 = belakang, null = keduanya).
 function rump({ hipLead, hipTrail }, z) {
   const which = Math.abs(hipLead[2] - hipTrail[2]) < 0.05 ? null : hipLead[2] < hipTrail[2] ? 0 : 1;
   const hip = which ? hipTrail : hipLead;
   return { gap: hip[2] - R.hip - z, height: hip[1], which };
+}
+
+// Panah emas ke arah yang dihadapi perutnya: mendatar, dan tegak lurus pada garis pinggulnya. Panahnya muncul selama
+// pinggulnya membuka dari `from` sampai `full` derajat ke target. Sebelum itu ia menunjuk ke kamera, jadi tidak terbaca.
+function bellyArrow({ points: { hip, hipLead, hipTrail }, pose, put }, [from, full], ends) {
+  const open = part((-pose.hipTurn - from) / (full - from));
+  if (!open) return "";
+  const [x, , z] = hipLead.map((v, i) => v - hipTrail[i]), wide = Math.hypot(x, z);
+  const [start, tip] = ends.map((far) => put([hip[0] - (z / wide) * far, hip[1] + 0.12, hip[2] + (x / wide) * far]));
+  return `<g opacity="${n2(open)}">${arrow(start, tip)}</g>`;
 }
 
 // Pita yang melewati titik-titik `spots`, setebal dua kali `widths` di setiap titiknya.
@@ -127,8 +144,8 @@ function ribbon(spots, widths) {
 // ketiaknya), front (di depannya), dan reach = titik-titik 3D yang harus muat di dalam gambar.
 const PROPS = {
   dindingSamping(state, which) {
-    // Tepat di sisi luar sepatunya. Sepatu depan terbuka ke target, jadi tepinya lebih jauh.
-    const lead = which === "depan", foot = (state.pose.stance * SHOULDERS) / 2, x = lead ? foot + 0.19 : -foot - 0.09;
+    // Tepat di sisi luar sepatunya.
+    const lead = which === "depan", x = lead ? shoeEdge(state.pose) : -(state.pose.stance * SHOULDERS) / 2 - 0.09;
     const hip = lead ? state.points.hipLead : state.points.hipTrail;
     const gap = Math.abs(x) - hip[0] * Math.sign(x) - R.hip;
     return { back: wall(state, [x, 0, 0], Math.sign(x)), front: touchAt(state.put([x, hip[1] - 0.04, 0]), gap), reach: [[x * 1.75, 0, 0]] };
@@ -160,6 +177,26 @@ const PROPS = {
       front: touchAt(spot(RUMP, height), gap) + label, reach: [[0, 0, leg - 0.1], [0, 1.9, RUMP]],
     };
   },
+  // Tas yang berdiri: badannya, sakunya, tali di sisi luarnya, dan beberapa stik di dalamnya.
+  tas({ points: { hipLead }, pose, put }) {
+    const near = shoeEdge(pose), wide = 0.23, middle = near + wide, tall = 1.68;
+    const spot = (x, y) => put([middle + x * wide, y, 0]);
+    const ring = (y, from, to) => Array.from({ length: 13 }, (_, k) => {
+      const turn = from + ((to - from) * k) / 12;
+      return put([middle + Math.cos(turn) * wide, y, Math.sin(turn) * wide]);
+    });
+    const shape = (points, fill) => `<path d="M${points.map((p) => p.map(n1).join(" ")).join("L")}Z" fill="${WALL}" fill-opacity="${fill}" ` +
+      `stroke="${WALL}" stroke-width="1.6" stroke-linejoin="round"/>`;
+    const clubs = [[-0.45, -0.5, 2.12], [0.05, 0.1, 2.3], [0.5, 0.72, 2.16]].map(([low, high, top]) =>
+      line([spot(low, tall), spot(high, top)], WALL, 1.6) + line([spot(high, top), spot(high + 0.3, top + 0.03)], WALL, 4)).join("");
+    const bag = clubs + shape([...ring(tall, 0, Math.PI), ...ring(0.02, Math.PI, 0)], 0.16) + shape(ring(tall, 0, 2 * Math.PI), 0.2) +
+      shape([spot(-0.6, 0.72), spot(0.6, 0.72), spot(0.6, 0.2), spot(-0.6, 0.2)], 0.12) +
+      line(Array.from({ length: 9 }, (_, k) => spot(1 + 0.36 * Math.sin((k * Math.PI) / 8), 1.05 + 0.45 * Math.cos((k * Math.PI) / 8))), WALL, 1.6);
+    // Jarak dari pinggul ke tasnya: garis emas yang memanjang dan memendek bersama geraknya, sampai pinggulnya hampir menyentuh.
+    const edge = hipLead[0] + R.hip, height = hipLead[1] - 0.2, gap = near - edge, far = part((gap - 0.07) / 0.05);
+    const size = line([edge, near].map((x) => put([x, height, 0])), COLORS.shaft, 2, `opacity="${n2(far)}"`);
+    return { back: bag, front: (far ? size : "") + touchAt(put([near, height, 0]), gap), reach: [[middle + wide * 1.5, 2.36, 0]] };
+  },
   selotip({ put }, which) {
     const [x, y] = put(address.head), top = y - HEAD * UNIT - 2.4;
     const strip = which === "hidung" ? [[x, y - 11], [x, y + 11]] : [[x - 34, top], [x + 34, top]];
@@ -177,6 +214,9 @@ const PROPS = {
     if (which === "paha") return { front: upright([0, knTrail[1] + 0.1, knTrail[2] + R.knee], 1.5), reach: [] };
     if (which === "gantung") return { front: upright([0, 0.75, shTrail[2]], shTrail[1] - 0.85), reach: [] };
     if (which === "bahu") return { front: [SIDE, -SIDE].map((x) => upright([x, 0, 0], neck[1] * 0.98)).join(""), reach: [] };
+    // Kedua garis ini di bawah lengan dan stiknya, supaya stiknya tetap jelas.
+    if (which === "tengah") return { worn: upright([0, 0, 0], 2.15), reach: [] };
+    if (which === "bola") return { worn: upright(points.ball, 2.15), reach: [] };
     if (which === "tubuh") return { front: upright(hip, 1.4) + gold([put(hip), put(neck)]), reach: [[hip[0], hip[1] + 1.42, hip[2]]] };
     if (which === "kaki") return { front: gold([points.hipTrail, knTrail, points.anTrail].map(put)), reach: [] };
     if (which === "lengan") {
@@ -261,13 +301,8 @@ const PROPS = {
       `stroke="${COLORS.edge}" stroke-width="0.8"/>`;
     return { back: coin, reach: [[bx, 0, bz]] };
   },
-  // Panahnya mendatar, tegak lurus pada garis pinggulnya.
-  perut({ points: { hip, hipLead, hipTrail }, pose, put }) {
-    const open = part((-pose.hipTurn - 40) / 30);
-    const [x, , z] = hipLead.map((v, i) => v - hipTrail[i]), wide = Math.hypot(x, z);
-    const spot = (far) => put([hip[0] - (z / wide) * far, hip[1] + 0.12, hip[2] + (x / wide) * far]);
-    return { front: open ? `<g opacity="${n2(open)}">${arrow(spot(0.32), spot(1.15))}</g>` : "", reach: [[1.6, 1.8, 0]] };
-  },
+  perut: (state) => ({ front: bellyArrow(state, [40, 70], [0.32, 1.15]), reach: [[1.6, 1.8, 0]] }),
+  gesper: (state) => ({ front: bellyArrow(state, [26, 42], [0.42, 1.2]), reach: [[1.2, 1.8, 0]] }),
   // Kacanya menghilang begitu badannya mulai bergerak.
   kaca({ points: { ball }, scene, seconds, put, side }, what) {
     const spot = [-1.5, 0.5, 2.5], r = 17; // jatuh di tempat kosong, dari depan maupun dari samping

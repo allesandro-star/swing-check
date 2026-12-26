@@ -79,17 +79,30 @@ export default async function run(h, fresh) {
     expectNear("tepi kanan foto di pinggir kartu", win.left + win.width, CARD_WIDTH, 0.01);
   });
 
+  test("Kartu swing: kakinya terpotong tepi videonya? Gambarnya tetap sampai ke bawah tempatnya", () => {
+    const entry = swing((path) => sideFigure(path).map((pose) => pose.map((p) => ({ ...p, y: p.y + 0.25 }))), "samping", 0.5);
+    const path = handPath(entry), frame = lastOf(entry, path), { area } = SHAPES.story;
+    const foot = Math.max(...entry.drawn[frame].map((p) => p.y));
+    if (foot < 1.02) throw new Error(`kakinya masih di dalam gambarnya (${round(foot)}): tes ini tidak menguji apa-apa`);
+    const win = cardWindow(entry, frame, path, area, { height: 1920 });
+    expectNear("tepi bawah gambarnya", win.top + win.height, area.bottom, 0.01);
+    const ghost = cardWindow(entry, frame, path, area); // siluetnya tidak punya tepi: kakinya terlihat seluruhnya
+    if (ghost.Y(foot) > area.bottom) throw new Error("kaki siluetnya terpotong");
+  });
+
   // Sepatu yang ujungnya lebih rendah daripada titiknya, seperti saat tumitnya terangkat di Impact.
   test("Kartu swing: garis tepi badannya ikut menentukan potongannya, hanya di fotonya sendiri", () => {
-    const path = handPath(side), frame = lastOf(side, path), { area } = SHAPES.story;
-    const low = Math.max(...side.drawn[frame].map((p) => p.y)) + 0.08;
+    // Sedikit lebih tinggi di videonya: di bawah sepatunya masih ada gambarnya.
+    const golfer = { ...side, drawn: side.drawn.map((pose) => pose?.map((p) => ({ ...p, y: p.y - 0.1 }))) };
+    const path = handPath(golfer), frame = lastOf(golfer, path), { area } = SHAPES.story;
+    const low = Math.max(...golfer.drawn[frame].map((p) => p.y)) + 0.08;
     const outline = [[0.5, 0.3], [0.6, 0.6], [0.55, low]];
-    const entry = { ...side, body: { address: null, half: null, impact: { frame, seat: null, outline } } };
+    const entry = { ...golfer, body: { address: null, half: null, impact: { frame, seat: null, outline } } };
     expectEqual("di fotonya", bodyEdge(entry, frame), outline);
     expectEqual("di frame lain", bodyEdge(entry, frame - 1).length, 0);
-    expectEqual("siluetnya tidak terbaca", bodyEdge({ ...side, body: null }, frame).length, 0);
-    const shoeOf = (one) => cardWindow(one, frame, path, area, { height: 1920, ball: { x: 0.3, y: 0.9 } }).Y(low);
-    if (shoeOf(side) < area.bottom + 20) throw new Error("tanpa garis tepinya sepatunya juga terlihat: tes ini tidak menguji apa-apa");
+    expectEqual("siluetnya tidak terbaca", bodyEdge({ ...golfer, body: null }, frame).length, 0);
+    const shoeOf = (one) => cardWindow(one, frame, path, area, { height: 1920, ball: { x: 0.3, y: 0.8 } }).Y(low);
+    if (shoeOf(golfer) < area.bottom + 20) throw new Error("tanpa garis tepinya sepatunya juga terlihat: tes ini tidak menguji apa-apa");
     if (shoeOf(entry) > area.bottom + 1) throw new Error(`ujung sepatunya di ${round(shoeOf(entry))}, tempatnya sampai ${area.bottom}`);
   });
 
@@ -161,10 +174,10 @@ export default async function run(h, fresh) {
   test("Kartu swing: badan dan tangannya tidak digelapkan, sekelilingnya iya", () => {
     const path = handPath(side), frame = lastOf(side, path);
     const win = cardWindow(side, frame, path, SHAPES.feed.area, { height: 1920 }), unit = path.unit * win.scale;
-    const body = silhouette("feed"), pose = side.drawn[frame].map((p) => ({ ...p })), hip = { x: win.X(pose[23].x), y: win.Y(pose[23].y) };
+    const body = silhouette(SHAPES.feed), pose = side.drawn[frame].map((p) => ({ ...p })), hip = { x: win.X(pose[23].x), y: win.Y(pose[23].y) };
     for (const id of [19, 20]) pose[id].y += 0.3 * path.unit; // jarinya di bawah pergelangannya
     body.add(pose, pose, 0, win, still, unit);
-    const night = nightOf("feed", win, hip, unit), canvas = canvasOf(CARD_WIDTH, SHAPES.feed.height), pen = canvas.getContext("2d");
+    const night = nightOf(SHAPES.feed, win, hip, unit), canvas = canvasOf(CARD_WIDTH, SHAPES.feed.height), pen = canvas.getContext("2d");
     pen.fillStyle = "#c8c8c8";
     pen.fillRect(0, 0, canvas.width, canvas.height);
     night.around(body.soften("#000", 0.09 * unit));
@@ -184,7 +197,7 @@ export default async function run(h, fresh) {
     const win = cardWindow(side, frame, path, SHAPES.feed.area), unit = path.unit * win.scale;
     const edge = [[0.45, 0.4], [0.6, 0.4], [0.6, 0.8], [0.45, 0.8]];
     const coverOf = (used) => {
-      const body = silhouette("feed");
+      const body = silhouette(SHAPES.feed);
       if (used) { body.add(pose, pose, 0, win, still, unit); body.clear(); }
       body.trace(edge, win, 0);
       const page = body.soften("#000", 1), { data } = page.getContext("2d").getImageData(0, 0, page.width, page.height);
@@ -201,7 +214,7 @@ export default async function run(h, fresh) {
     // Pembulatan: di video 368 x 720 lebarnya menjadi 1079,9999999999998, bukan 1080.
     const aspect = 368 / 720, width = aspect * (CARD_WIDTH / aspect);
     for (const left of [0, CARD_WIDTH - width]) {
-      const night = nightOf("story", { left, top: 0, width, height: CARD_WIDTH / aspect }, { x: 540, y: 900 }, 300);
+      const night = nightOf(SHAPES.story, { left, top: 0, width, height: CARD_WIDTH / aspect }, { x: 540, y: 900 }, 300);
       const canvas = canvasOf(CARD_WIDTH, SHAPES.story.height), pen = canvas.getContext("2d");
       night.edges(pen);
       for (const x of [2, CARD_WIDTH - 3]) expectEqual(`gelapnya di x = ${x}`, pen.getImageData(x, 800, 1, 1).data[3], 0);
@@ -210,28 +223,29 @@ export default async function run(h, fresh) {
 
   test("Kartu swing: langit yang gelap berhenti di atas kepala dan tangannya", () => {
     const win = { left: 0, top: -200, width: CARD_WIDTH, height: 1920 };
-    for (const [shape, { height, sky }] of Object.entries(SHAPES)) {
+    for (const [name, shape] of Object.entries(SHAPES)) {
       const darkAt = (y, crown) => {
-        const canvas = canvasOf(CARD_WIDTH, height), pen = canvas.getContext("2d");
+        const canvas = canvasOf(CARD_WIDTH, shape.height), pen = canvas.getContext("2d");
         nightOf(shape, win, { x: 540, y: 600 }, 300, crown).edges(pen);
         return pen.getImageData(540, y, 1, 1).data[3] / 255;
       };
-      const head = Math.round(sky / 2);
+      const head = Math.round(shape.sky / 2);
       if (darkAt(head) < 0.3) throw new Error("langitnya tidak gelap di sana: tes ini tidak menguji apa-apa");
-      if (darkAt(head + 5, head) > 0.02) throw new Error(`${shape}: kepalanya ${round(darkAt(head + 5, head))} gelap`);
-      if (darkAt(5, head) < 0.5) throw new Error(`${shape}: langit di atasnya hanya ${round(darkAt(5, head))} gelap`);
+      if (darkAt(head + 5, head) > 0.02) throw new Error(`${name}: kepalanya ${round(darkAt(head + 5, head))} gelap`);
+      if (darkAt(5, head) < 0.5) throw new Error(`${name}: langit di atasnya hanya ${round(darkAt(5, head))} gelap`);
     }
   });
 
   test("Kartu swing: sepatunya tidak ikut memudar, juga kalau videonya habis tepat di bawahnya", () => {
-    for (const [shape, { height, area, fade }] of Object.entries(SHAPES)) {
+    for (const [name, shape] of Object.entries(SHAPES)) {
+      const { height, area, fade } = shape;
       for (const below of [30, 900]) { // sekian piksel di bawah sepatunya videonya habis
         const bottom = area.bottom + below, win = { left: 0, top: 0, width: CARD_WIDTH, height: bottom };
         const canvas = canvasOf(CARD_WIDTH, height), pen = canvas.getContext("2d");
         nightOf(shape, win, { x: 540, y: 600 }, 300).edges(pen);
         const dark = (y) => pen.getImageData(540, y, 1, 1).data[3] / 255;
-        if (dark(area.bottom - 10) > 0.1) throw new Error(`${shape}: sepatunya ${round(dark(area.bottom - 10))} memudar`);
-        if (dark(Math.min(bottom, fade[1]) + 5) < 0.99) throw new Error(`${shape}: tepi bawah videonya terlihat`);
+        if (dark(area.bottom - 10) > 0.1) throw new Error(`${name}: sepatunya ${round(dark(area.bottom - 10))} memudar`);
+        if (dark(Math.min(bottom, fade[1]) + 5) < 0.99) throw new Error(`${name}: tepi bawah videonya terlihat`);
       }
     }
   });
@@ -569,6 +583,62 @@ export default async function run(h, fresh) {
       // Pemutar di luar iPhone mempercayai angka ini: 0 = terangnya 16 sampai 235.
       expectEqual("batas terangnya", text.charCodeAt(text.indexOf("nclx") + 10), 0);
     });
+
+    // Satu gambar tampil dari 0,2 sampai 0,467 detik (merahnya 133), lalu yang emas (233). Safari tidak mengabarkan gambar
+    // yang sudah tampil sekali lagi.
+    const url = URL.createObjectURL(file), clip = await openClip(url, document.body);
+    const hop = async (time) => {
+      const from = performance.now(), landed = await clip.jump(time), ms = performance.now() - from;
+      return { landed, ms, red: clip.photo(320).getContext("2d").getImageData(9, 9, 1, 1).data[0] };
+    };
+    const hops = [["dari jauh", 133, await hop(0.44)], ["gambar yang sama", 133, await hop(0.46)], ["gambar di sebelahnya", 233, await hop(0.48)]];
+    clip.video.playbackRate = 4;
+    await clip.video.play().catch(() => {});
+    for (let n = 0; n < 100 && !clip.video.paused; n++) await wait(30);
+    hops.push(["sesudah diputar sampai habis", 133, await hop(0.46)]);
+    const overtaken = clip.jump(2);
+    hops.push(["menyusul lompatan yang belum sampai", 133, await hop(0.44)]);
+    const dropped = await overtaken;
+    // Safari kadang tidak mengabarkan sebuah gambar yang baru, terutama di HP yang sibuk. Ditiru: kabar berikutnya hilang.
+    await clip.jump(0.92);
+    const { video } = clip, ask = video.requestVideoFrameCallback;
+    let lost = false;
+    video.requestVideoFrameCallback = (tell) => ask.call(video, (...news) => {
+      if (lost) tell(...news);
+      lost = true;
+    });
+    hops.push(["kabar gambarnya hilang", 133, await hop(0.21)]);
+    delete video.requestVideoFrameCallback;
+    test("Film kartu: lompatan di dalam gambar yang sama cepat selesai, dan gambar yang lama tidak pernah dikira sudah baru", () => {
+      for (const [name, red, seen] of hops) {
+        expectEqual(`${name}: sampai`, seen.landed, true);
+        expectNear(`${name}: merahnya`, seen.red, red, 8);
+      }
+      if (!view.hidden) {
+        expectEqual("yang sama: tidak menunggu gambar baru", hops[1][2].ms < 800, true);
+        // Di layar rekam videonya baru dibuka saat skornya datang, dan reveal.js hanya menunggu 0,8 detik.
+        expectEqual("kabarnya hilang: segera dicoba lagi", lost && hops.at(-1)[2].ms < 800, true);
+      }
+      expectEqual("yang disusul", dropped, false);
+    });
+    clip.close();
+
+    // Dibuka jauh sebelum dipakai, lalu tidak jadi: sebelum videonya terbuka, dan sesudahnya.
+    const given = [];
+    for (const opened of [false, true]) {
+      const stop = new AbortController(), coming = openClip(url, document.body, stop.signal);
+      const video = document.querySelector(".share-video");
+      if (opened) await coming;
+      stop.abort();
+      const came = await coming.then(() => true, () => false);
+      given.push([came, opened, video.isConnected, video.hasAttribute("src")]);
+    }
+    test("Film kartu: yang dibatalkan ditutup, juga kalau videonya belum terbuka", () => {
+      for (const [came, opened, inPage, inMemory] of given) {
+        expectEqual(`terbuka: ${opened}`, `${came} ${inPage} ${inMemory}`, `${opened} false false`);
+      }
+    });
+    URL.revokeObjectURL(url);
   }
 
   // Layarnya sendiri, dengan kartu tiruan yang bergerak `long` ms.

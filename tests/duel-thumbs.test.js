@@ -171,7 +171,7 @@ export default async function run(h, fresh) {
   });
   check("di akhir yang paling pas dari setiap pemain, tanpa gambar untuk dibagikan", whole, (saw) => {
     expectEqual("paling pas", saw.facts.join(" | "), "Paling pasTepat di Top | Paling pas0,05 detik terlalu cepat");
-    expectEqual("tombolnya", saw.buttons.join(), "Tanding ulang,Nilai swing-mu");
+    expectEqual("tombolnya", saw.buttons.join(), "Tanding ulang,Rekam swing-mu");
   });
 
   const again = await scene(async () => {

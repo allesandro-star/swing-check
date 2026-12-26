@@ -1,7 +1,7 @@
 // CARA MEREKAM: dua sudut yang paling banyak bisa dinilai, dengan gambar letak HP-nya.
 // Setiap sudut punya dua gambar: yang terlihat di layar HP, dan letak HP-nya dilihat dari atas.
 // Untuk pegolf kidal semuanya dicerminkan.
-import { plainPicture } from "./faults-view.js?v=36";
+import { plainPicture } from "./faults-view.js?v=38";
 
 const WAYS = [
   {
@@ -16,7 +16,7 @@ const WAYS = [
 const RULES = [
   ["3 meter", "kira-kira 4 langkah besar"],
   ["Setinggi tangan", "sandarkan, jangan dipegang"],
-  ["Diam 1 detik", "di Address dan di Finish"],
+  ["Diam 1 detik", "sebelum dan sesudah mengayun"],
 ];
 
 export function fillGuide(root, mirror) {

@@ -9,16 +9,16 @@
 //   mirror-draw.js    kerangka dan bingkainya       mirror-photo.js   membuat fotonya
 //   mirror-guide.js   sasaran hijau di badannya     mirror-album.js   memamerkan dan membagikan fotonya
 //   mirror-camera.js  membuka dan mematikan kamera
-import { aiAwake, aiReady, findBody, warmUpAi } from "./ai.js?v=36";
-import { calmMotion, make, wait, L_WRIST, R_WRIST, clamp } from "./util.js?v=36";
-import { plainPicture } from "./faults-view.js?v=36";
-import { FAST, mirrorCoach, mirrorWords } from "./mirror.js?v=36";
-import { cameraFrame, drawBody, drawEdges, drawScan, handTrails, livingBody } from "./mirror-draw.js?v=36";
-import { closingFrame, liveTargets } from "./mirror-guide.js?v=36";
-import { cameraAllowed, mirrorCamera } from "./mirror-camera.js?v=36";
-import { mirrorSound } from "./mirror-sound.js?v=36";
-import { makePhoto, photoPraise } from "./mirror-photo.js?v=36";
-import { mirrorAlbum } from "./mirror-album.js?v=36";
+import { aiAwake, aiReady, findBody, warmUpAi } from "./ai.js?v=38";
+import { calmMotion, make, wait, L_WRIST, R_WRIST, clamp } from "./util.js?v=38";
+import { plainPicture } from "./faults-view.js?v=38";
+import { FAST, mirrorCoach, mirrorWords } from "./mirror.js?v=38";
+import { cameraFrame, drawBody, drawEdges, drawScan, handTrails, livingBody } from "./mirror-draw.js?v=38";
+import { closingFrame, liveTargets } from "./mirror-guide.js?v=38";
+import { cameraAllowed, darkCheck, mirrorCamera, TROUBLE } from "./mirror-camera.js?v=38";
+import { mirrorSound } from "./mirror-sound.js?v=38";
+import { makePhoto, photoPraise } from "./mirror-photo.js?v=38";
+import { mirrorAlbum } from "./mirror-album.js?v=38";
 
 const FASTEST = 1 / 30;     // detik antara dua bacaan AI, paling cepat
 const NOBODY = 0.2;         // selama tidak ada orang cukup 5 kali sedetik: menghemat baterai
@@ -29,16 +29,9 @@ const COUNT_MS = 800;       // hitungan 3, 2, 1
 
 // Kameranya mati, dan kenapa: [besar, kecil, tombolnya].
 const RESTING = {
-  refused: ["Kameranya belum diizinkan", "Coba lagi, lalu pilih Izinkan.", "Coba lagi"],
-  // Ditolak dua kali: browsernya mengingat jawaban yang pertama, dan mungkin tidak bertanya lagi.
-  blocked: ["Kameranya masih ditolak", "Izinkan kamera di setelan browsermu, lalu muat ulang.", "Muat ulang"],
-  missing: ["Tidak ada kamera di sini", "Buka halaman ini di HP-mu.", "Coba lagi"],
-  taken: ["Kameranya sedang dipakai", "Tutup aplikasi lain yang memakai kamera.", "Coba lagi"],
-  browser: ["Browser ini tidak bisa membuka kamera", "Buka halaman ini di Safari atau Chrome.", ""],
-  stopped: ["Kameranya berhenti", "", "Nyalakan lagi"],
+  ...TROUBLE,
   gone: ["Cerminnya istirahat", "Tidak ada orang, jadi kameranya dimatikan.", "Nyalakan lagi"],
   gallery: ["Pilih video swing-mu", "", "Kembali ke cermin"],
-  ai: ["AI-nya tidak bisa jalan di sini", "Perbarui browsermu, lalu buka lagi halaman ini.", "Coba lagi"],
 };
 // Kalimat yang kalimat kecilnya ikut diucapkan.
 const SAY_BOTH = ["muka", "dekat", "teman", "mundur", "tangan", "turun", "sisi"];
@@ -69,7 +62,7 @@ export function showMirror(screen, app) {
 
   const body = livingBody(), frame = cameraFrame(), trails = handTrails();
   const targets = liveTargets(), closing = closingFrame(), coach = mirrorCoach(), sound = mirrorSound();
-  const camera = mirrorCamera(video, () => rest("stopped"));
+  const camera = mirrorCamera(video, () => rest("stopped")), isDark = darkCheck(video);
   const album = mirrorAlbum(screen, start); // lembar fotonya ditutup: cerminnya jalan lagi
   const listening = new AbortController(); // melepas semua pendengar di bawah sekaligus
   const on = (target, event, run) => target.addEventListener(event, run, { signal: listening.signal });
@@ -227,14 +220,7 @@ export function showMirror(screen, app) {
     if (!video.videoWidth) return;
     const aspect = video.videoWidth / video.videoHeight;
     frame.fit(width, height, aspect, camera.front);
-    video.style.width = `${aspect * height}px`;
-    video.style.height = `${height}px`;
-    placeVideo();
-  }
-  function placeVideo() {
-    const size = frame.k / stage.clientHeight;
-    const left = frame.flip ? frame.left + frame.aspect * frame.k : frame.left;
-    video.style.transform = `translate(${left}px, ${frame.top}px) scale(${frame.flip ? -size : size}, ${size})`;
+    frame.place(video);
   }
 
   // SELURUH BADANNYA TERLIHAT? Baru dipercaya sesudah sebentar: orang yang berdiri tepat di tepi gambar
@@ -346,20 +332,6 @@ export function showMirror(screen, app) {
     else if (now - lastSeen > GONE_SECONDS) rest("gone");
   }
 
-  // Gambarnya hampir hitam? Diperiksa sekali sedetik, dari gambar yang dikecilkan sampai 8 × 8 titik.
-  // (Sengaja kanvas biasa: kenapa, lihat viewCanvas di frames.js.)
-  const eye = Object.assign(make("canvas"), { width: 8, height: 8 }).getContext("2d");
-  let dark = false, darkAt = 0;
-  function isDark(now) {
-    if (now - darkAt < 1) return dark;
-    darkAt = now;
-    eye.drawImage(video, 0, 0, 8, 8);
-    const { data } = eye.getImageData(0, 0, 8, 8);
-    let sum = 0;
-    for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] * 2 + data[i + 2];
-    return (dark = sum / data.length < 24);
-  }
-
   // Kameranya sudah menyala, AI-nya belum siap. Cerminnya tetap jalan, dan yang ditunggu diceritakan.
   function waitForAi() {
     const { percent, failed } = app.ai();
@@ -399,7 +371,7 @@ export function showMirror(screen, app) {
     if (!calm) trails.step(body, now);
     targets.step(guided, body, dt);
     closing.step(guided && whole ? body.box() : null, guided?.hold ?? 0, dt);
-    if (frame.step(dt, calm)) placeVideo();
+    if (frame.step(dt, calm)) frame.place(video);
     sweep(now, calm);
 
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);

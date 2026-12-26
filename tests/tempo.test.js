@@ -83,7 +83,7 @@ export default async function run(h, fresh) {
     // Tempo di batas wajar bernilai 85 sampai 99. Kartunya bilang "Masih wajar, tetapi di batas", dan
     // daftarnya memberi tanda centang. Dulu penjelasan di daftarnya bilang sebaliknya ("Itu yang perlu
     // diubah, bukan backswing-mu"). Sekarang keduanya memakai kalimat yang sama, juga kalau temponya ideal.
-    const edge = [h.swingPath(1, 20, 6, 12), h.swingPath(1, 22, 12, 7), h.swingPath(1, 34, 0, 7)];
+    const edge = [h.swingPath(1, 19, 6, 12), h.swingPath(1, 21, 12, 7), h.swingPath(1, 34, 0, 7)];
     const seen = [];
     for (const [path, start] of [...edge.map((path) => [path, "Masih wajar, tetapi di batas"]), [h.swingPath(), "Pas."]]) {
       for (const handed of ["kanan", "kidal"]) {
